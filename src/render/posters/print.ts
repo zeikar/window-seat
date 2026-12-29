@@ -21,7 +21,7 @@ export type PrintContext = Pick<
   | 'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textAlign' | 'textBaseline' | 'globalAlpha'
   | 'beginPath' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'bezierCurveTo' | 'arc' | 'ellipse' | 'rect' | 'closePath' | 'fill' | 'stroke' | 'clip'
   | 'fillRect' | 'fillText' | 'strokeText' | 'measureText' | 'setLineDash' | 'createLinearGradient' | 'createRadialGradient'
-  | 'save' | 'restore' | 'translate' | 'rotate' | 'scale' | 'transform' | 'setTransform'
+  | 'save' | 'restore' | 'translate' | 'rotate' | 'scale' | 'transform' | 'setTransform' | 'globalCompositeOperation'
 >;
 
 /** The faces the sheets are set in (render/fonts.ts). */
@@ -85,11 +85,15 @@ export class Print {
   readonly random: Random;
   private readonly metrics = new Map<string, readonly [width: number, left: number, right: number]>();
 
-  /** `words`: whether the faces are there; without them bars stand for the lines. */
+  /**
+   * `words`: whether the faces are there; without them bars stand for the lines. `rough`: the quick printing at
+   * the start, too small for the pen's finest lines.
+   */
   constructor(
     readonly c: PrintContext,
     readonly words: boolean,
     seed: number,
+    readonly rough = false,
   ) {
     this.random = createRandom(seed);
     c.textAlign = 'left';
@@ -139,6 +143,13 @@ export class Print {
   /** The whole sheet, and past its edges, where a smaller picture of it takes them in. */
   ground(paint: Paint): void {
     this.box(-20, -20, SHEET_WIDTH + 40, SHEET_HEIGHT + 40, paint);
+  }
+
+  /** Tint what is printed so far with the paper: a figure and its sky are drawn on pure white, and the paper is a step under it. */
+  onPaper(): void {
+    this.c.globalCompositeOperation = 'multiply';
+    this.ground(POSTER.print.paper);
+    this.c.globalCompositeOperation = 'source-over';
   }
 
   box(x: number, y: number, w: number, h: number, paint: Paint, opacity = 1): void {
@@ -372,9 +383,14 @@ export class Print {
   finish(): void {
     const ink = POSTER.print;
     this.ground(this.down(0, SHEET_HEIGHT, [ink.film, 0, 0.1], [ink.film, 0.5, 0.05], [ink.edge, 1, 0.09]));
-    const sweep = this.c.createLinearGradient(0, 0, SHEET_WIDTH, SHEET_HEIGHT * 0.5);
     const at = 0.25 + this.random.next() * 0.5;
-    this.ground(this.blend(sweep, [[ink.gloss, 0, 0], [ink.gloss, at - 0.16, 0], [ink.gloss, at, 0.055], [ink.gloss, at + 0.1, 0], [ink.gloss, 1, 0]]));
-    this.ground(this.across(0, SHEET_WIDTH, [ink.edge, 0, 0.1], [ink.edge, 0.025, 0], [ink.edge, 0.975, 0], [ink.edge, 1, 0.12]));
+    const [to, foot] = [SHEET_WIDTH, SHEET_HEIGHT * 0.5];
+    // Each is laid only where it shows: a gradient over the whole sheet costs as much as a drawing.
+    const sweep = this.blend(this.c.createLinearGradient(0, 0, to, foot), [[ink.gloss, 0, 0], [ink.gloss, at - 0.16, 0], [ink.gloss, at, 0.055], [ink.gloss, at + 0.1, 0], [ink.gloss, 1, 0]]);
+    const [near, far] = [at - 0.16, at + 0.1].map((share) => (share * (to * to + foot * foot)) / to);
+    const drift = ((SHEET_HEIGHT + 40) * foot) / to;
+    this.box(near! - drift, -20, far! - near! + drift + 20, SHEET_HEIGHT + 40, sweep);
+    const edges = this.across(0, SHEET_WIDTH, [ink.edge, 0, 0.1], [ink.edge, 0.025, 0], [ink.edge, 0.975, 0], [ink.edge, 1, 0.12]);
+    for (const x of [-20, SHEET_WIDTH * 0.975]) this.box(x, -20, SHEET_WIDTH * 0.025 + 20, SHEET_HEIGHT + 40, edges);
   }
 }

@@ -1,5 +1,5 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
-import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_FACES_LATE_S } from './config';
+import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_LATE_S } from './config';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
@@ -8,7 +8,8 @@ import { Atmosphere } from './render/atmosphere/luts';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
-import { keepLoadingFont, loadPosterFonts, loadStationFont } from './render/fonts';
+import { loadPosterFonts, loadStationFont } from './render/fonts';
+import { importAgain, keepLoading } from './render/loading';
 import { Posters } from './render/posters/Posters';
 import { frontUpload, posterUpload } from './render/posters/upload';
 import { Fronts } from './render/fronts/Fronts';
@@ -127,7 +128,7 @@ let motion = motionPrefs(prefersReducedMotion(window));
 // leaves the rider's choice and auto's record alone.
 const qualityChoice = measuring ? 'low' : resolveQuality(window.location.search, readStoredQuality(storage), defaultQuality(import.meta.env.MODE));
 const initialPreset = startPreset(qualityChoice, storage);
-// The carriage's advertisements (#285): the line's seed hangs them, without their words until the faces come (below). A
+// The carriage's advertisements (#285): the line's seed hangs them, without their words and figures until those come (below). A
 // new printing goes up a sheet at a time, between frames, and changes the night glass's picture of the carriage, and a stopped loop's frame.
 const posters = new Posters(textures.posters, seed, initialPreset, {
   upload: posterUpload(() => engine.renderer),
@@ -335,27 +336,31 @@ watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isCo
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards, which paint
 // their names once it is there; a stopped loop draws them now.
-void keepLoadingFont(
+void keepLoading(
   () => loadStationFont(document.fonts),
   (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
 ).then(() => engine.redraw());
+// The advertisements' faces beside it, and the drawings of their figures, a chunk of their own, for sheets that hang small and
+// wordless meanwhile. They are printed at full size once both are there, or without what fails or is still not there some
+// seconds into the ride, and again when it comes. What is drawn of the platforms waits for the faces alone. The first picture never waits for them.
 const facesLate = (): void => {
   fronts.fontsLate();
-  posters.fontsLate();
+  posters.late();
 };
-// The advertisements' faces beside it, for sheets that hang wordless meanwhile: small ones at first, and at
-// their full size where a face fails, or is still not there some seconds into the ride. The first picture never waits for them.
-void keepLoadingFont(
-  loadPosterFonts(document.fonts),
-  (error) => {
-    console.warn('window-seat: the advertisements\' fonts did not load; they are asked for again', error);
-    void pictured.then(facesLate);
-  },
-).then(() => pictured).then(() => {
+const asksAgain = (what: string, late: () => void) => (error: unknown): void => {
+  console.warn(`window-seat: the advertisements' ${what} did not load; they are asked for again`, error);
+  void pictured.then(late);
+};
+void keepLoading(loadPosterFonts(document.fonts), asksAgain('fonts', facesLate)).then(() => pictured).then(() => {
   fronts.fontsReady();
   posters.fontsReady();
 });
-void pictured.then(() => setTimeout(facesLate, POSTER_FACES_LATE_S * 1000));
+const loadFigures = importAgain(() => import('./render/posters/figures/figures'));
+void keepLoading(async () => {
+  const { drawFigure } = await loadFigures();
+  void pictured.then(() => posters.figuresReady(drawFigure));
+}, asksAgain('figures', () => posters.late()));
+void pictured.then(() => setTimeout(facesLate, POSTER_LATE_S * 1000));
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);

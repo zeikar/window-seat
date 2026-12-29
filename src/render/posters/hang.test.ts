@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { atlasSize, posterUv } from './atlas';
-import { fitBeside, hangPosters, POSTER_PLACES, ROW_PLACES } from './hang';
+import { fitBeside, hangPosters, OVER_SIDES, POSTER_PLACES, ROW_PLACES, SEEN_PLACES } from './hang';
 import { SHEETS, type Sheet } from './sheets';
 
 const SEEDS = Array.from({ length: 400 }, (_, i) => i * 7919);
+/** The first lines of all, and as many spread over the seeds there are, to the last one. */
+const MANY = [...Array.from({ length: 1000 }, (_, i) => i), ...Array.from({ length: 1000 }, (_, i) => (i * 2654435761) % 2 ** 32), 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 1];
 
 describe('hangPosters', () => {
   it('hangs a sheet of its own in every place, the same for a seed each time', () => {
@@ -28,9 +30,54 @@ describe('hangPosters', () => {
     for (const seed of SEEDS) for (const name of hangPosters(seed).slice(ROW_PLACES)) expect((SHEETS[name] as Sheet).whole, name).toBe(true);
   });
 
+  it('finds its order at once: no seed sends it searching through dead ends', () => {
+    // The last five took hundreds of thousands of tries, up to half a second, before the search gave up early.
+    for (const seed of [...MANY, 27010, 14697, 3826000443, 2718100166, 2552690372]) {
+      const work = { tries: 0 };
+      hangPosters(seed, work);
+      expect(work.tries, `seed ${seed}`).toBeLessThan(2000);
+    }
+  });
+
   it('lets every sheet come over the middle of the window', () => {
     const middle = new Set(SEEDS.flatMap((seed) => hangPosters(seed).slice(ROW_PLACES / 2 - 4, ROW_PLACES / 2 + 4)));
     expect(middle.size).toBe(Object.keys(SHEETS).length);
+  });
+});
+
+describe('the figures in the row', () => {
+  const figures = (seed: number): boolean[] => hangPosters(seed).map((name) => (SHEETS[name] as Sheet).figure !== undefined);
+
+  it('has one or two in what an ordinary window shows, for every seed', () => {
+    for (const seed of MANY) {
+      const row = figures(seed).slice(0, ROW_PLACES);
+      const whole = row.slice(SEEN_PLACES.from, SEEN_PLACES.to + 1).filter(Boolean).length;
+      const cut = row.slice(SEEN_PLACES.from - 1, SEEN_PLACES.to + 2).filter(Boolean).length;
+      expect(whole, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect(cut, `seed ${seed}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('never hangs two side by side, nor one at each side of the window', () => {
+    for (const seed of MANY) {
+      const all = figures(seed);
+      for (let i = 1; i < ROW_PLACES; i++) expect(all[i - 1]! && all[i]!, `seed ${seed}, place ${i}`).toBe(false);
+      expect(all.slice(ROW_PLACES).filter(Boolean).length, `seed ${seed}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('hangs none over one beside the window', () => {
+    for (const seed of MANY) {
+      const all = figures(seed);
+      OVER_SIDES.forEach((places, side) => {
+        if (all[ROW_PLACES + side]) expect(places.some((place) => all[place]), `seed ${seed}`).toBe(false);
+      });
+    }
+  });
+
+  it('lets each of them come before an ordinary window', () => {
+    const met = new Set(MANY.flatMap((seed) => hangPosters(seed).slice(SEEN_PLACES.from, SEEN_PLACES.to + 1)).filter((name) => (SHEETS[name] as Sheet).figure));
+    expect(met.size).toBe(Object.values(SHEETS).filter((sheet) => (sheet as Sheet).figure).length);
   });
 });
 

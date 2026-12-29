@@ -1,9 +1,12 @@
 import { POSTER } from '../../palette';
+import { contour, drawn, ink, shape, type Dot } from './pen';
 import { SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH, type Print } from './print';
 
 /*
  * The advertisements in the carriage: one summer of a small railway's country, and nobody's in particular. Every
- * name, place and thing for sale is made up; no person is drawn, and no telephone number or address given.
+ * name, place and thing for sale is made up, and no telephone number or address given. Six have a figure, a drawing of
+ * its own (figures/), and here the type in the room it leaves; the others are drawn here with the pen (pen.ts): the form,
+ * two flat tones with a crisp edge, one light, and a line in a dark version of the colour it bounds.
  * Each is a drawing on a Print, in its inks (palette.ts, POSTER). A new character in a line needs the
  * faces' subsets built again (scripts/subset-font.ts; a test holds the two together).
  *
@@ -11,12 +14,24 @@ import { SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH, type Print } from './print';
  * sells it stands below that line, whole; above it goes the rest of the picture and what is read from near.
  */
 
+/** A part of a sheet, in its units. */
+export type Box = readonly [left: number, top: number, right: number, bottom: number];
+
+/** A sheet's figure (figures/): the colours of the ground under the drawing, from the top down, which hang alone until it has come; her face from the eyes to the chin; and what else no word may stand on, her head with its hair and hat, and her hands with what they hold. */
+export interface Figure {
+  readonly ground: readonly [high: number, middle: number, low: number];
+  readonly face: Box;
+  readonly clear: readonly Box[];
+}
+
 /** What two sheets beside each other must not share: the kind of thing, and the ground's tone. */
 export interface Sheet {
   readonly kind: 'railway' | 'outing' | 'food' | 'town' | 'learning' | 'reading' | 'house';
   readonly tone: 'white' | 'cream' | 'yellow' | 'green' | 'blue' | 'dark';
   /** Crowded enough to hang beside the window, where a sheet is seen whole. */
   readonly whole?: true;
+  /** Never two of them side by side (hang.ts). */
+  readonly figure?: Figure;
   readonly draw: (p: Print) => void;
 }
 
@@ -25,6 +40,11 @@ const H = SHEET_HEIGHT;
 const TAU = Math.PI * 2;
 
 // ---- Shared pieces ----
+
+/** An oval's outline, for the pen to go round. */
+function ring(x: number, y: number, rx: number, ry = rx): Dot[] {
+  return Array.from({ length: 12 }, (_, i): Dot => [x + Math.cos((i / 12) * TAU) * rx, y + Math.sin((i / 12) * TAU) * ry]);
+}
 
 /** A search box with its button, as at the foot of any advertisement: its right end at `x`. */
 function searchBox(p: Print, words: string, x: number, y: number, size: number, ink: number): void {
@@ -38,183 +58,54 @@ function searchBox(p: Print, words: string, x: number, y: number, size: number, 
   p.line('検索', x - size * 1.35, y + size * 0.37, { face: 'gothic', size, weight: 700, ink: POSTER.print.white, align: 'centre' });
 }
 
-/** A burst of fireworks: rays of dots from a pale core, thinning outward. */
-function burst(p: Print, x: number, y: number, r: number, colour: number, core: number, rays: number): void {
+/** Leaves in clumps along a line of heights, down to `foot`: the shade's tone, and the tops the light falls on. */
+function foliage(p: Print, heights: readonly (readonly [number, number])[], foot: number, size: number, lit: number, shade: number): void {
   const { c, random } = p;
-  p.oval(x, y, r * 1.5).fill(p.round(x, y, r * 1.5, [colour, 0, 0.34], [colour, 0.5, 0.1], [colour, 1, 0]));
-  for (let ring = 0; ring < 2; ring++) {
-    c.beginPath();
-    for (let i = 0; i < rays; i++) {
-      const turn = ((i + ring * 0.5) / rays) * TAU + (random.next() - 0.5) * 0.08;
-      const [from, to] = ring === 0 ? [0.34, 0.97] : [0.2, 0.62];
-      const reach = r * (0.94 + random.next() * 0.1);
-      c.moveTo(x + Math.cos(turn) * reach * from, y + Math.sin(turn) * reach * from);
-      c.quadraticCurveTo(
-        x + Math.cos(turn) * reach * (from + to) * 0.5,
-        y + Math.sin(turn) * reach * (from + to) * 0.5 - r * 0.02,
-        x + Math.cos(turn) * reach * to,
-        y + Math.sin(turn) * reach * to + r * 0.05,
-      );
-    }
-    p.stroke(ring === 0 ? colour : core, r * (ring === 0 ? 0.03 : 0.022), ring === 0 ? 0.85 : 0.7);
+  const clumps: (readonly [number, number, number])[] = [];
+  for (let i = 1; i < heights.length; i++) {
+    const [[x0, y0], [x1, y1]] = [heights[i - 1]!, heights[i]!];
+    for (let x = x0; x < x1; x += size * (0.5 + random.next() * 0.45)) clumps.push([x, y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) + random.next() * size * 0.5, size * (0.6 + random.next() * 0.5)]);
   }
-  // A bead of light at the end of every ray, and a smaller one farther in.
-  c.beginPath();
-  for (let i = 0; i < rays; i++) {
-    const turn = (i / rays) * TAU;
-    for (const [at, bead] of [[1.02, 0.036], [0.8, 0.026]] as const) {
-      const [bx, by] = [x + Math.cos(turn) * r * at, y + Math.sin(turn) * r * at + r * 0.05 * at];
-      c.moveTo(bx + r * bead, by);
-      c.arc(bx, by, r * bead, 0, TAU);
-    }
+  if (p.rough) {
+    p.corners([...heights, [heights.at(-1)![0], foot], [heights[0]![0], foot]]).fill(lit);
+    return;
   }
-  p.fill(core, 0.95);
-  p.oval(x, y, r * 0.16).fill(p.round(x, y, r * 0.16, [core, 0, 1], [core, 1, 0]));
-}
-
-/** A cloud heaped up from round lumps on a flat foot: white, its undersides shaded. */
-function heapedCloud(p: Print, x: number, foot: number, w: number, h: number, body: number, shade: number): void {
-  const lumps = [[-0.42, 0.14, 0.13], [-0.26, 0.3, 0.17], [-0.08, 0.56, 0.2], [0.06, 0.8, 0.17], [0.2, 0.52, 0.2], [0.36, 0.24, 0.15], [0, 0.26, 0.24], [0.46, 0.1, 0.09], [-0.16, 0.12, 0.16], [0.2, 0.14, 0.17]] as const;
-  p.inside(
-    () => {
-      const { c } = p;
-      c.beginPath();
-      for (const [dx, dy, r] of lumps) {
-        c.moveTo(x + dx * w + r * w, foot - dy * h);
-        c.ellipse(x + dx * w, foot - dy * h, r * w, Math.min(r * w, h * 0.26), 0, 0, TAU);
-      }
-      c.rect(x - w * 0.52, foot - h * 0.1, w * 1.06, h * 0.1);
-    },
-    () => {
-      p.box(x - w, foot - h * 1.3, w * 2, h * 1.3, body);
-      for (const [dx, dy, r] of lumps) p.oval(x + dx * w + r * w * 0.34, foot - dy * h + h * 0.13, r * w * 0.95, h * 0.16).fill(shade, 0.34);
-      for (const [dx, dy, r] of lumps) p.oval(x + dx * w - r * w * 0.16, foot - dy * h - h * 0.03, r * w * 0.8, h * 0.17).fill(body, 0.75);
-      p.box(x - w, foot - h * 0.4, w * 2, h * 0.42, p.down(foot - h * 0.4, foot, [shade, 0, 0], [shade, 1, 0.75]));
-    },
-  );
+  for (const [paint, dx, dy, by] of [[shade, 0, 0, 1], [lit, -0.1, -0.22, 0.88]] as const) {
+    p.corners(paint === shade ? [...heights, [heights.at(-1)![0], foot], [heights[0]![0], foot]] : []);
+    for (const [x, y, r] of clumps) {
+      c.moveTo(x + dx * r + r * by, y + dy * r);
+      c.arc(x + dx * r, y + dy * r, r * by, 0, TAU);
+    }
+    p.fill(paint);
+  }
 }
 
 // ---- The sheets ----
 
 function fireworks(p: Print): void {
   const k = POSTER.fireworks;
-  const { c, random } = p;
-  const bank = 226;
-  p.ground(p.down(0, bank, k.top, k.low));
-  c.beginPath();
-  for (let i = 0; i < 60; i++) {
-    const [x, y] = [random.next() * W, random.next() * bank * 0.8];
-    // None among the characters of the two columns, where it would be read as a stroke.
-    if (x > 500 && x < 592) continue;
-    c.moveTo(x + 1, y);
-    c.arc(x, y, 0.8 + random.next() * 0.6, 0, TAU);
-  }
-  p.fill(k.type, 0.6);
-  const shells = [[176, 104, 96, k.gold, 30], [354, 78, 62, k.coral, 24], [44, 60, 42, k.blue, 18], [424, 158, 34, k.blue, 16]] as const;
-  for (const [x, y, r, colour, rays] of shells) burst(p, x, y, r, colour, k.core, rays);
-  // The far bank, a low bridge at its end, and the lamps along it.
-  p.ridge([[-20, 204], [60, 192], [150, 206], [250, 199], [360, 210], [470, 196], [620, 205]], bank + 6, k.hill);
-  p.box(392, 205, 228, 6, k.low);
-  for (let i = 0; i < 5; i++) p.box(402 + i * 46, 208, 6, 20, k.low);
-  for (let i = 0; i < 13; i++) p.oval(16 + i * 30 + random.next() * 12, 222, 1.9).fill(k.gold, 0.9);
-  // The river: the bursts again, broken into dashes, brightest right under them.
-  p.box(-20, bank, W + 40, H - bank + 20, p.down(bank, H, k.low, k.river, k.top));
-  for (const [x, , r, colour] of shells) {
-    p.box(x - r * 1.3, bank, r * 2.6, H - bank, p.across(x - r * 1.3, x + r * 1.3, [colour, 0, 0], [colour, 0.5, 0.42], [colour, 1, 0]));
-    for (let i = 0; i < r * 0.85; i++) {
-      const down = random.next() ** 1.3;
-      const [y, half] = [bank + 4 + down * (H - bank), (5 + random.next() * 17) * (0.6 + down)];
-      const px = x + (random.next() + random.next() - 1) * r * (0.75 + down * 0.4);
-      p.box(px - half, y, half * 2, 1.6 + down * 2.6, i % 4 === 0 ? k.core : colour, 0.75 - down * 0.35);
-    }
-  }
-  // A deeper water behind the type.
-  p.box(-20, 256, W + 40, 164, p.down(256, 400, [k.top, 0, 0], [k.top, 0.35, 0.5], [k.top, 1, 0.72]));
-  p.box(-24, bank, 200, 110, p.round(76, 250, 98, [k.top, 0, 0.85], [k.top, 0.5, 0.7], [k.top, 1, 0]));
-  p.column('川面にひらく', 566, 14, { face: 'mincho', size: 28, ink: k.type, tight: 0.4, track: 0.03 });
-  p.column('夏の大輪', 526, 44, { face: 'mincho', size: 28, ink: k.type, tight: 0.4, track: 0.14 });
-  p.line('霧瀬川花火大会', 30, 330, { face: 'mincho', size: 74, ink: k.type, track: 0.03, fit: 540 });
-  p.line([['8', 1.75], ['月', 1], ['8', 1.75], ['日(土)', 1]], 32, 380, { face: 'gothic', size: 26, weight: 800, ink: k.gold, track: 0.02 });
-  p.line('午後7時30分から', 214, 379, { face: 'gothic', size: 22, weight: 700, ink: k.type });
-  p.line('第46回', 32, 257, { face: 'mincho', size: 24, ink: k.gold, track: 0.05 });
-  p.line('約5,000発・雨のときは9日(日)', 570, 255, { face: 'gothic', size: 14, weight: 600, ink: k.type, align: 'right' });
-  p.line('会場 霧瀬駅から歩いて8分', 570, 379, { face: 'gothic', size: 14, weight: 600, ink: k.type, align: 'right', fit: 168 });
+  p.column('川面にひらく', 566, 14, { face: 'mincho', size: 21, ink: k.type, tight: 0.5 });
+  p.column('夏の大輪', 536, 34, { face: 'mincho', size: 21, ink: k.type, tight: 0.4, track: 0.06 });
+  // The river's name, the hour and the way there end where the title does.
+  const wide = p.line('花火大会', 22, 325, { face: 'mincho', size: 69, weight: 900, ink: k.type, track: 0.07 });
+  p.line('霧瀬川', 22 + wide, 254, { face: 'mincho', size: 55, weight: 900, ink: k.type, track: 0.04, align: 'right' });
+  p.line('第46回', 50, 252, { face: 'mincho', size: 26, weight: 800, ink: k.type, track: 0.02 });
+  p.line([['8', 1.65], ['月', 0.9], ['8', 1.65], ['日(土)', 0.9]], 24, 377, { face: 'gothic', size: 23, weight: 800, ink: k.gold, track: 0.02 });
+  p.line('午後7時30分から', 22 + wide, 355, { face: 'gothic', size: 18, weight: 700, ink: k.type, align: 'right' });
+  p.line('霧瀬駅から歩いて8分', 22 + wide, 377, { face: 'gothic', size: 15.5, weight: 700, ink: k.type, align: 'right', tight: 0.4 });
 }
 
 function dayTicket(p: Print): void {
   const k = POSTER.dayTicket;
-  const { c } = p;
-  p.ground(k.ground);
-  p.dabs(0, 0, W, H, 22, 420, 34, k.deep, 0.18);
-  p.line('霧瀬鉄道 全線', 34, 52, { face: 'round', size: 31, ink: k.type, tight: 0.3, track: 0.03 });
-  p.line('一日 乗り降り自由！', 33, 118, { face: 'round', size: 58, ink: k.type, tight: 0.45, fit: 534 });
-  p.line('どの駅で降りても、何度乗っても同じ値段です', 36, 151, { face: 'gothic', size: 17, weight: 700, ink: k.type });
-  p.line('7月18日(土)〜8月31日(月) 駅の窓口と車内で発売中', 36, 175, { face: 'gothic', size: 14, weight: 500, ink: k.type });
-  // The line, from side to side behind the ticket, a dot for every station.
-  const track = [[-20, 236], [70, 214], [190, 200], [330, 206], [450, 196], [620, 226]] as const;
-  p.curve(track, true).stroke(k.rail, 13);
-  p.curve(track, true).stroke(k.type, 7);
-  for (const [x, y] of [[28, 224], [100, 208], [174, 201], [256, 202], [338, 206], [420, 198], [500, 199], [574, 213]] as const) {
-    p.oval(x, y, 8.5).fill(k.type);
-    p.oval(x, y, 5).fill(k.band);
-  }
-  p.at(300, 306, -0.022, 1, () => {
-    const [w, h] = [532, 158];
-    const card = () => {
-      // Its corners cut round, and the ticket collector's notch in its lower edge, clear of the fares.
-      const [l, t, r, b] = [-w / 2, -h / 2, w / 2, h / 2];
-      c.beginPath();
-      c.moveTo(l + 9, t);
-      c.lineTo(r - 9, t);
-      c.quadraticCurveTo(r, t, r, t + 9);
-      c.lineTo(r, b - 9);
-      c.quadraticCurveTo(r, b, r - 9, b);
-      c.lineTo(l + 60, b);
-      c.lineTo(l + 54, b - 20);
-      c.lineTo(l + 38, b - 20);
-      c.lineTo(l + 32, b);
-      c.lineTo(l + 9, b);
-      c.quadraticCurveTo(l, b, l, b - 9);
-      c.lineTo(l, t + 9);
-      c.quadraticCurveTo(l, t, l + 9, t);
-      c.closePath();
-    };
-    c.save();
-    c.translate(5, 8);
-    card();
-    p.fill(k.rail, 0.55);
-    c.restore();
-    card();
-    p.fill(k.cardEdge);
-    p.inside(
-      () => {
-        c.translate(0, -2.5);
-        card();
-      },
-      () => {
-        p.box(-w / 2, -h / 2, w, h, k.card);
-        // The fine waves of a ticket's ground.
-        c.beginPath();
-        for (let row = 0; row < 15; row++) {
-          const y = -h / 2 + 6 + row * 11.5;
-          c.moveTo(-w / 2, y);
-          for (let x = -w / 2; x < w / 2; x += 23) c.quadraticCurveTo(x + 5.75, y - 7, x + 11.5, y);
-          for (let x = -w / 2; x < w / 2; x += 23) {
-            c.moveTo(x + 11.5, y);
-            c.quadraticCurveTo(x + 17.25, y + 7, x + 23, y);
-          }
-        }
-        p.stroke(k.wave, 1.4, 0.9);
-        p.box(-w / 2, 14, w, 11, k.band);
-      },
-    );
-    p.line('夏のいちにち切符', -238, -8, { face: 'gothic', size: 53, weight: 800, ink: k.ink, tight: 0.5, track: 0.02, fit: 390 });
-    p.line([['おとな', 0.62], ['1,200', 1.12], ['円', 0.62]], -150, 64, { face: 'gothic', size: 36, weight: 900, ink: k.ink, track: 0.01 });
-    p.line([['こども', 0.62], ['600', 1.12], ['円', 0.62]], 246, 64, { face: 'gothic', size: 36, weight: 900, ink: k.ink, track: 0.01, align: 'right' });
-    p.rounded(172, -62, 72, 60, 6).stroke(k.band, 2.5);
-    p.line('霧瀬', 208, -36, { face: 'gothic', size: 23, weight: 700, ink: k.band, align: 'centre', track: 0.08 });
-    p.line('鉄道', 208, -11, { face: 'gothic', size: 23, weight: 700, ink: k.band, align: 'centre', track: 0.08 });
-  });
+  p.line('霧瀬鉄道 全線', 32, 44, { face: 'round', size: 24, ink: k.type, tight: 0.3, track: 0.03 });
+  p.line('一日 乗り降り自由！', 30, 107, { face: 'round', size: 65, ink: k.type, tight: 0.5, fit: 542 });
+  p.line('どの駅で降りても、何度乗っても同じ値段です', 570, 140, { face: 'gothic', size: 18, weight: 800, ink: k.deep, align: 'right' });
+  p.line('7月18日(土)〜8月31日(月) 駅の窓口と車内で発売中', 570, 164, { face: 'gothic', size: 14, weight: 600, ink: k.deep, align: 'right' });
+  // Printed on the card she holds up, in its two fields.
+  p.line('霧瀬鉄道', 234, 245, { face: 'gothic', size: 15, weight: 700, ink: k.ink, track: 0.16 });
+  p.line('夏のいちにち切符', 399, 288, { face: 'gothic', size: 43, weight: 900, ink: k.ink, tight: 0.5, align: 'centre', fit: 334 });
+  p.line([['おとな ', 0.62], ['1,200', 1.2], ['円', 0.62]], 234, 354, { face: 'gothic', size: 32, weight: 900, ink: k.ink, track: 0.01, fit: 168 });
+  p.line([['こども ', 0.62], ['600', 1.2], ['円', 0.62]], 564, 354, { face: 'gothic', size: 32, weight: 900, ink: k.ink, track: 0.01, align: 'right', fit: 136 });
 }
 
 function mannersCicada(p: Print): void {
@@ -223,12 +114,21 @@ function mannersCicada(p: Print): void {
   p.ground(k.paper);
   p.box(-20, 372, W + 40, 48, k.rule);
   // The telephone, upright as a trunk, switched off.
-  p.rounded(470, 66, 92, 330, 15).fill(k.phoneEdge);
-  p.rounded(466, 62, 92, 330, 15).fill(k.phone);
-  p.rounded(473, 74, 78, 330, 8).fill(p.down(74, 400, k.screen, k.phoneEdge));
-  p.corners([[473, 74], [530, 74], [473, 240]]).fill(k.wing, 0.09);
-  p.rounded(500, 66.5, 24, 3.6, 2).fill(k.phoneEdge);
-  p.rounded(561, 118, 4, 30, 2).fill(k.phoneEdge);
+  p.rounded(466, 62, 96, 330, 15).fill(k.phoneEdge);
+  p.rounded(466, 62, 91, 330, 14).fill(k.phone);
+  p.rounded(473, 74, 78, 330, 8).fill(k.screen);
+  p.inside(
+    () => p.rounded(473, 74, 78, 330, 8),
+    () => {
+      // The carriage's window in the dark glass, and the insect's shade on it.
+      p.corners([[473, 74], [536, 74], [473, 196]]).fill(k.glint);
+      p.corners([[546, 74], [551, 74], [551, 96], [473, 246], [473, 214]]).fill(k.glint);
+      shape(p, [[480, 226, 1], [492, 218], [502, 232], [506, 270], [498, 318], [488, 340], [470, 330, 1], [470, 230, 1]]).fill(k.phoneLine);
+    },
+  );
+  p.rounded(500, 66.5, 24, 3.6, 2).fill(k.phoneLine);
+  p.rounded(562, 118, 4, 30, 2).fill(k.phoneLine);
+  ink(p, k.phoneLine, [[[466, 400, 1.6], [466, 78, 1.4], [470.4, 66.4, 1.4], [481, 62, 1.4], [547, 62, 2], [557.6, 66.4, 2.4], [562, 78, 2.6], [562, 400, 2.6]], [[473, 400, 1.2], [473, 82, 1], [481, 74, 1], [543, 74, 1], [551, 82, 0.8], [551, 400, 0.8]]]);
   p.box(-20, 372, W + 40, 48, k.rule);
   // The cicada on its edge, head up.
   p.at(464, 262, 0.07, 1.3, () => {
@@ -275,43 +175,69 @@ function onsenInn(p: Print): void {
   p.dabs(0, 10, W, 130, 14, 260, 13, k.disc, 0.16);
   p.oval(196, 122, 120).fill(p.round(196, 122, 120, [k.disc, 0, 0.8], [k.disc, 0.3, 0.35], [k.disc, 1, 0]));
   p.oval(196, 122, 27).fill(k.disc);
-  p.ridge([[-20, 150], [70, 120], [150, 146], [260, 118], [390, 150], [500, 122], [620, 150]], 230, k.far);
-  p.ridge([[-20, 178], [90, 158], [210, 176], [330, 152], [450, 178], [620, 150]], 240, k.near);
-  p.ridge([[-20, 196], [60, 184], [160, 196], [300, 186], [430, 198], [540, 180], [620, 186]], 240, k.wood);
+  // Two ranges against the sun: each with its shade on the side away from it, and the light along its crest.
+  const far = [[-20, 150], [22, 139], [52, 122], [70, 120], [104, 137], [146, 150], [214, 148], [262, 133], [290, 114], [308, 112], [338, 126], [392, 144], [440, 138], [486, 114], [512, 106], [544, 119], [620, 146]] as const;
+  p.ridge(far, 230, k.far);
+  p.inside(
+    () => p.corners([...far, [620, 230], [-20, 230]]),
+    () => shape(p,
+      [[62, 116, 1], [56, 134], [66, 148], [48, 164], [52, 230, 1], [-30, 230, 1], [-30, 130, 1]],
+      [[300, 106, 1], [308, 126], [300, 140], [322, 156], [316, 230, 1], [352, 230, 1], [360, 166], [394, 144, 1], [360, 128]],
+      [[510, 100, 1], [522, 124], [512, 140], [540, 158], [532, 230, 1], [640, 230, 1], [630, 110, 1]],
+    ).fill(k.farShade),
+  );
+  ink(p, k.disc, [[[72, 121, 0.4], [104, 138, 2], [146, 150.4, 0.4]], [[232, 144, 0.3], [262, 134, 1.8], [298, 113, 0.4]], [[448, 134, 0.3], [486, 115, 1.8], [510, 107, 0.4]]], 0.8);
+  foliage(p, [[-20, 180], [60, 164], [110, 160], [200, 178], [300, 162], [340, 154], [420, 174], [540, 158], [630, 150]], 240, 11, k.near, k.nearShade);
+  foliage(p, [[-20, 196], [90, 190], [190, 199], [310, 190], [420, 200], [540, 186], [630, 184]], 240, 9, k.wood, k.woodShade);
   // The bath: the sky in its water, its far stones along the rim.
   p.box(-20, 206, W + 40, 214, p.down(206, 400, k.waterPale, [k.water, 0.4], [k.waterDeep, 1]));
   p.oval(196, 226, 96, 34).fill(p.round(196, 226, 96, [k.disc, 0, 0.5], [k.disc, 1, 0]));
   p.dabs(20, 222, W - 40, 150, 26, 120, 3, k.disc, 0.32);
   p.dabs(0, 270, W, 120, 16, 170, 7, k.waterDeep, 0.35);
-  const stone = (x: number, y: number, w: number, h: number): void => {
-    p.curve([[x - w, y + h * 0.5], [x - w * 0.86, y - h * 0.4], [x - w * 0.3, y - h], [x + w * 0.42, y - h * 0.86], [x + w * 0.95, y - h * 0.16], [x + w, y + h * 0.5]]).fill(k.rock);
-    p.curve([[x - w * 0.78, y - h * 0.34], [x - w * 0.28, y - h * 0.9], [x + w * 0.4, y - h * 0.76], [x + w * 0.1, y - h * 0.36], [x - w * 0.4, y - h * 0.2]]).fill(k.rockTop);
-    p.oval(x, y + h * 0.52, w * 0.98, h * 0.16).fill(k.rockFoot, 0.85);
+  // The stones: each an outline of its own, one flat plane of it to the evening sky.
+  const STONES: readonly (readonly [outline: readonly Dot[], top: readonly Dot[]])[] = [
+    // A tall one, two that lie flat, one that leans.
+    [[[-1, 0.5, 1], [-0.86, -0.5], [-0.5, -1.05], [0.1, -1.2], [0.66, -0.8], [0.94, -0.1], [1, 0.5, 1]], [[-0.86, -0.56, 1], [-0.5, -1.05], [0.1, -1.2], [0.66, -0.8, 1], [0.3, -0.66], [-0.2, -0.72], [-0.5, -0.4, 1]]],
+    [[[-1, 0.5, 1], [-0.96, -0.3], [-0.6, -0.78], [0.3, -0.86], [0.84, -0.6], [1, 0, 1], [0.98, 0.5, 1]], [[-0.96, -0.3, 1], [-0.6, -0.78], [0.3, -0.86], [0.84, -0.6], [1, -0.04, 1], [0.4, -0.22], [-0.3, -0.12]]],
+    [[[-1, 0.5, 1], [-0.98, 0], [-0.72, -0.6, 1], [0.1, -0.76], [0.8, -0.7, 1], [0.98, -0.1], [1, 0.5, 1]], [[-0.98, -0.1, 1], [-0.72, -0.6, 1], [0.1, -0.76], [0.8, -0.7, 1], [0.62, -0.3], [-0.2, -0.16]]],
+    [[[-1, 0.5, 1], [-0.8, -0.2], [-0.24, -0.84], [0.4, -1.1, 1], [0.92, -0.5], [1, 0.5, 1]], [[-0.8, -0.2, 1], [-0.24, -0.84], [0.4, -1.1, 1], [0.44, -0.6], [0, -0.2], [-0.56, 0.1]]],
+  ];
+  const stone = (kind: number, x: number, y: number, w: number, h: number): void => {
+    const at = (dots: readonly Dot[]): Dot[] => dots.map(([dx, dy, corner = 0]) => [x + dx * w, y + dy * h, corner]);
+    const [body, top] = STONES[kind % STONES.length]!;
+    p.oval(x, y + h * 0.52, w * 1.02, h * 0.2).fill(k.rockFoot, 0.7);
+    drawn(p, at(body), k.rock, k.rockFoot, 1.8, () => {
+      shape(p, at(top)).fill(k.rockTop);
+      p.box(x - w, y + h * 0.36, w * 2, h * 0.2, k.water, 0.35);
+    });
   };
-  for (let x = -10; x < 620; ) {
-    const w = 22 + random.next() * 24;
-    stone(x + w, 208 + random.next() * 5, w * 1.12, 12 + random.next() * 11);
-    x += w * 1.75;
+  for (let [x, i] = [-24, 0]; x < 620; i++) {
+    const [w, h, step] = ([[17, 24, 1.5], [36, 13, 1.66], [28, 15, 1.7], [23, 19, 1.6]] as const)[(i * 3 + 1) % 4]!;
+    const size = 0.85 + random.next() * 0.35;
+    stone((i * 3 + 1) % 4, x + w * size, 209 + random.next() * 4, w * size, h * size);
+    x += w * size * step;
   }
-  stone(8, 398, 76, 40);
-  stone(596, 300, 40, 38);
-  stone(566, 392, 88, 44);
-  // The bucket on the near stone, a cloth folded over its edge.
-  p.at(68, 338, -0.05, 1, () => {
-    p.corners([[-30, -30], [30, -30], [25, 24], [-25, 24]]).fill(p.across(-30, 30, k.bucket, [k.bucket, 0.55], [k.bucketDark, 1]));
-    for (const x of [-18, -6, 6, 18]) p.corners([[x, -30], [x * 0.84, 24]], true).stroke(k.bucketDark, 1.2, 0.7);
-    p.oval(0, -30, 30, 7).fill(k.bucketDark);
-    p.oval(0, -30, 30, 7).stroke(k.bucket, 3);
-    p.box(-28.5, -14, 57, 4.5, k.hoop);
-    p.box(-26.5, 9, 53, 4.5, k.hoop);
-    p.curve([[4, -36], [26, -37], [28, -30], [27, -8], [9, -8], [8, -29]]).fill(k.type);
-  });
   for (let i = 0; i < 7; i++) {
     const [x, y] = [90 + i * 74 + random.next() * 30, 262 + random.next() * 50];
     p.oval(x, y, 90, 34).fill(p.round(x, y, 90, [k.steam, 0, 0.26], [k.steam, 1, 0]));
   }
   // Dusk gathers over the water where the type stands.
   p.box(-20, 222, W + 40, 200, p.down(222, 300, [k.waterDeep, 0, 0], [k.waterDeep, 1, 0.42]));
+  stone(1, 8, 398, 76, 44);
+  stone(0, 596, 300, 34, 34);
+  stone(2, 562, 394, 92, 48);
+  // The bucket on the near stone, a cloth folded over its edge.
+  p.at(68, 338, -0.05, 1, () => {
+    drawn(p, [[-30, -30, 1], [30, -30, 1], [25, 24, 1], [0, 28], [-25, 24, 1]], k.bucket, k.bucketLine, 1.9, () => {
+      shape(p, [[10, -34, 1], [14, 0], [7, 34, 1], [40, 34, 1], [40, -34, 1]]).fill(k.bucketDark);
+      ink(p, k.bucketLine, [-18, -6, 6, 18].map((x) => [[x, -30, 0.5], [x * 0.92, 0, 1.1], [x * 0.84, 26, 0.5]] as const), 0.6);
+      p.box(-24, -26, 4, 50, k.type, 0.35);
+    });
+    drawn(p, ring(0, -30, 30, 7), k.bucketDark, k.bucketLine, 1.7);
+    p.oval(0, -30, 26, 5).fill(k.bucketLine, 0.55);
+    for (const [y, half] of [[-14, 28.6], [9, 26.4]] as const) drawn(p, [[-half, y, 1], [0, y + 3], [half, y, 1], [half - 0.6, y + 5, 1], [0, y + 8], [0.6 - half, y + 5, 1]], k.hoop, k.bucketLine, 1);
+    drawn(p, [[4, -36, 1], [16, -39], [27, -36, 1], [29, -22], [27, -6, 1], [17, -9], [9, -5, 1], [8, -22]], k.type, k.bucketLine, 1.3, () => shape(p, [[19, -40, 1], [17, -22], [20, 0, 1], [36, 0, 1], [36, -40, 1]]).fill(k.near, 0.45));
+  });
   p.column('湯あがりに、', 548, 196, { face: 'mincho', size: 33, ink: k.type, tight: 0.7, track: 0.02 });
   p.column('まだ日がある。', 503, 196, { face: 'mincho', size: 33, ink: k.type, tight: 0.7, fit: 198 });
   p.line('霧瀬温泉', 126, 266, { face: 'mincho', size: 28, ink: k.type, track: 0.16 });
@@ -399,33 +325,44 @@ function weeklyMagazine(p: Print): void {
 
 function cramSchool(p: Print): void {
   const k = POSTER.cramSchool;
-  const { c } = p;
   p.ground(k.ground);
-  // The steps, from the lower left up out of the sheet.
+  // The steps, from the lower left up out of the sheet, the light on their treads.
   const tread = 66;
   for (let i = 0; i < 10; i++) {
     const [x, y] = [150 + i * tread, 252 - i * 27];
     p.box(x, y, W, 27, k.riser);
-    p.box(x, y, W, 11, k.step);
-    p.box(x, y, 3, 27, k.riser);
+    p.box(x, y, W, 10, k.step);
+    p.box(x, y, W, 2.6, k.stepLight);
+    ink(p, k.line, [[[x, y + 27, 2.2], [x, y, 1.6]], [[x, y, 1.4], [x + tread, y, 0.8]], [[x, y + 11, 0.6], [x + tread + 40, y + 11, 1.2]]]);
   }
   // The leaf of the calendar that waits at their top.
   p.at(396, 86, 0.06, 1.42, () => {
-    p.box(-41, -47, 88, 100, k.riser, 0.7);
-    p.box(-46, -52, 88, 100, k.leaf);
-    p.box(-46, -52, 88, 24, k.leafTop);
+    p.box(-41, -47, 88, 100, k.line, 0.35);
+    const leaf: Dot[] = [[-46, -52, 1], [42, -52, 1], [42, 28, 1], [19, 48, 1], [-46, 48, 1]];
+    drawn(p, leaf, k.leaf, k.line, 1.5, () => {
+      p.box(-46, -52, 88, 24, k.leafTop);
+      p.box(-46, -30, 88, 2.4, k.leafDark);
+      shape(p, [[-50, 40, 1], [-10, 43], [22, 40, 1], [22, 60, 1], [-50, 60, 1]]).fill(k.leafShade);
+    });
     p.line('8月', -2, -34, { face: 'gothic', size: 18, weight: 800, ink: k.leaf, align: 'centre' });
     p.line('31', -2, 34, { face: 'gothic', size: 62, weight: 900, ink: k.leafTop, align: 'centre' });
-    c.beginPath();
-    p.corners([[42, 48], [18, 48], [42, 26]]).fill(k.wood);
+    // Its corner, curling.
+    drawn(p, [[42, 28, 1], [32, 26], [18, 29, 1], [21, 40], [19, 48, 1]], k.leafShade, k.line, 1.2);
+    for (const x of [-26, 22]) drawn(p, ring(x, -52, 3.4, 6), k.lead, k.line, 1);
   });
-  // A pencil leaning on the lowest step.
+  // A pencil leaning on the lowest step, its three sides in three tones.
   p.at(86, 168, 0.42, 1.34, () => {
-    p.box(-9, -100, 18, 132, k.shaft);
-    p.box(3, -100, 6, 132, k.shaftDark);
-    p.box(-9, -112, 18, 13, k.leafTop);
-    p.corners([[-9, 32], [9, 32], [0, 62]]).fill(k.wood);
-    p.corners([[-3.2, 51.5], [3.2, 51.5], [0, 62]]).fill(k.lead);
+    drawn(p, [[-9, 32, 1], [9, 32, 1], [0, 62, 1]], k.wood, k.line, 1.2, () => {
+      p.corners([[3, 28], [12, 28], [0, 64]]).fill(k.step);
+      p.corners([[-4, 50], [4, 50], [0, 64]]).fill(k.lead);
+    });
+    drawn(p, [[-9, -99, 1], [9, -99, 1], [9, 32, 1], [6, 36], [3, 32, 1], [0, 37], [-3.4, 32, 1], [-6, 36], [-9, 32, 1]], k.shaft, k.shaftLine, 1.6, () => {
+      p.box(-10, -100, 5.6, 140, k.shaftLight);
+      p.box(3.4, -100, 7, 140, k.shaftDark);
+      p.box(-3, -92, 1.8, 96, k.white, 0.7);
+    });
+    drawn(p, [[-9, -108, 1], [9, -108, 1], [9, -99, 1], [-9, -99, 1]], k.leafShade, k.line, 1.2, () => p.box(3, -110, 8, 14, k.lead, 0.35));
+    drawn(p, [[-8.4, -108, 1], [-8, -118], [0, -122], [8, -118], [8.4, -108, 1]], k.leafTop, k.line, 1.3, () => shape(p, [[3, -126, 1], [4, -106, 1], [14, -106, 1], [14, -126, 1]]).fill(k.leafDark));
   });
   // The band.
   p.box(-20, 258, W + 40, 162, k.band);
@@ -463,24 +400,31 @@ function barleyTea(p: Print): void {
   glass(0);
   p.fill(k.glass, 0.75);
   p.inside(
-    () => glass(8),
+    () => glass(7),
     () => {
       p.box(0, 92, 260, 300, p.down(92, 380, k.teaPale, [k.tea, 0.3], [k.teaDeep, 1]));
       p.oval(134, 92, 74, 8).fill(k.teaPale);
+      // The tea is darkest down its shaded side, with a crisp edge.
+      shape(p, [[176, 90, 1], [168, 180], [174, 270], [158, 400, 1], [240, 400, 1], [240, 90, 1]]).fill(k.teaDeep, 0.42);
       for (const [x, y, turn, s] of [[104, 128, 0.32, 1], [166, 150, -0.24, 0.92], [116, 212, 0.62, 0.96]] as const) {
         p.at(x, y, turn, s, () => {
-          p.rounded(-32, -32, 64, 64, 11).fill(k.ice, 0.34);
-          p.rounded(-32, -32, 64, 64, 11).stroke(k.ice, 3, 0.75);
-          p.corners([[-20, 14], [-20, -20], [14, -20]], true).stroke(k.ice, 5, 0.7);
-          p.corners([[22, -8], [22, 22], [-8, 22]], true).stroke(k.teaDeep, 4, 0.2);
+          // A cube of ice: the face to us, the bright one on top, the one turned from the light.
+          drawn(p, [[-32, -22, 1], [-20, -34, 1], [33, -30, 1], [33, 20, 1], [22, 32, 1], [-30, 30, 1]], k.teaPale, k.iceLine, 1.5, () => {
+            p.corners([[-32, -22], [-20, -34], [33, -30], [22, -19]]).fill(k.ice, 0.92);
+            p.corners([[22, -19], [33, -30], [33, 20], [22, 32]]).fill(k.tea, 0.9);
+            shape(p, [[-26, 24, 1], [-22, -8], [0, -14, 1], [-10, 4], [-14, 26, 1]]).fill(k.ice, 0.5);
+          });
+          ink(p, k.ice, [[[-31, -21, 1], [-4, -20, 2.2], [22, -18, 1.4]], [[22, -18, 1.4], [22, 4, 1.8], [22, 30, 0.6]]], 0.9);
         });
       }
       p.box(74, 92, 12, 290, k.ice, 0.22);
     },
   );
-  glass(0);
-  p.stroke(k.glassEdge, 3, 0.8);
-  p.corners([[70, 0], [77, 330]], true).stroke(k.glass, 6, 0.8);
+  // The glass's own line, thin to the light and heavy from it.
+  ink(p, k.glassLine, [
+    [[134 - side(-20), -20, 1.6], [134 - side(180), 180, 1.3], [134 - side(364), 364, 1.6], [84, 381, 2.4], [134, 383, 3], [184, 381, 3.4], [134 + side(364), 364, 3.2], [134 + side(180), 180, 2.6], [134 + side(-20), -20, 2.4]],
+  ]);
+  ink(p, k.glass, [[[64, 4, 2], [70, 140, 8], [74, 226, 6], [76, 250, 0.4]], [[76, 270, 0.4], [77, 296, 5], [79, 318, 0.4]], [[198, 10, 0.6], [194, 90, 3], [190, 200, 0.6]]], 0.95);
   // Drops on the cold outside, one of them run down.
   for (let i = 0; i < 30; i++) {
     const [x, y, r] = [66 + random.next() * 136, 110 + random.next() * 250, 1.8 + random.next() * 2.8];
@@ -504,9 +448,9 @@ function barleyTea(p: Print): void {
     c.lineTo(555, 158);
     c.closePath();
   };
-  p.oval(538, 384, 50, 6).fill(k.glassEdge, 0.5);
+  p.oval(546, 384, 52, 6).fill(k.glassEdge, 0.7);
   bottle();
-  p.fill(p.across(500, 576, k.teaDeep, [k.tea, 0.28], [k.tea, 0.7], [k.teaDeep, 1]));
+  p.fill(k.tea);
   p.inside(bottle, () => {
     p.box(496, 236, 84, 112, k.label);
     c.beginPath();
@@ -516,12 +460,16 @@ function barleyTea(p: Print): void {
       c.lineTo(x - 5, y + 15);
     }
     p.stroke(k.white, 1.3, 0.45);
-    p.box(500, 158, 8, 230, k.white, 0.25);
     p.box(516, 243, 44, 98, k.white);
+    shape(p, [[546, 150, 1], [548, 196], [566, 222], [562, 300], [564, 390, 1], [590, 390, 1], [590, 150, 1]]).fill(k.teaDeep, 0.55);
+    ink(p, k.glass, [[[526, 164, 1], [527, 186, 4], [507, 214, 4.6], [506, 232, 2]], [[506, 354, 2], [506, 372, 4]]], 0.85);
   });
   p.column('夕立麦茶', 538, 248, { face: 'mincho', size: 25, ink: k.label, fit: 90 });
-  p.rounded(517, 138, 42, 21, 4).fill(k.cap);
-  p.box(517, 154, 42, 3, k.white, 0.4);
+  contour(p, [[521, 158, 1], [521, 182], [512, 200], [501, 220], [500, 300], [500, 374], [510, 383], [538, 384], [566, 383], [576, 374], [576, 300], [575, 220], [564, 200], [555, 182], [555, 158, 1]], k.line, 2.2);
+  drawn(p, [[517, 142, 1], [538, 137], [559, 142, 1], [559, 158, 1], [538, 160], [517, 158, 1]], k.cap, k.capLine, 1.9, () => {
+    p.box(544, 130, 20, 40, k.capLine, 0.6);
+    p.box(522, 130, 4, 40, k.white, 0.5);
+  });
   p.line('からん、ごくり。', 252, 118, { face: 'gothic', size: 30, weight: 600, ink: k.ink, tight: 0.3, track: 0.1 });
   p.line('麦茶は、', 234, 256, { face: 'gothic', size: 56, weight: 900, ink: k.ink, tight: 0.55 });
   p.line('音で飲む。', 234, 319, { face: 'gothic', size: 56, weight: 900, ink: k.ink, tight: 0.65, fit: 244 });
@@ -531,55 +479,15 @@ function barleyTea(p: Print): void {
 
 function ramune(p: Print): void {
   const k = POSTER.ramune;
-  const { c } = p;
-  p.ground(k.ground);
-  p.dabs(0, 60, W, 340, 14, 460, 30, k.deep, 0.16);
-  // The bottle, over the sheet's full height: lip, pinched neck with its marble, shoulders and body.
-  const x = 520;
-  const bottle = (out: number): void => {
-    c.beginPath();
-    c.moveTo(x - 21 - out, 24);
-    c.lineTo(x - 21 - out, 92);
-    c.bezierCurveTo(x - 21 - out, 108, x - 33 - out, 112, x - 33 - out, 128);
-    c.bezierCurveTo(x - 33 - out, 150, x - 15 - out, 150, x - 15 - out, 164);
-    c.bezierCurveTo(x - 15 - out, 184, x - 47 - out, 192, x - 47 - out, 232);
-    c.lineTo(x - 47 - out, 430);
-    c.lineTo(x + 47 + out, 430);
-    c.lineTo(x + 47 + out, 232);
-    c.bezierCurveTo(x + 47 + out, 192, x + 15 + out, 184, x + 15 + out, 164);
-    c.bezierCurveTo(x + 15 + out, 150, x + 33 + out, 150, x + 33 + out, 128);
-    c.bezierCurveTo(x + 33 + out, 112, x + 21 + out, 108, x + 21 + out, 92);
-    c.lineTo(x + 21 + out, 24);
-    c.closePath();
-  };
-  bottle(0);
-  p.fill(k.edge);
-  p.inside(
-    () => bottle(-5),
-    () => {
-      p.box(x - 60, 0, 120, 420, k.bottle);
-      p.box(x + 18, 0, 40, 420, k.edge, 0.45);
-      p.box(x - 60, 176, 120, 3, k.edge, 0.8);
-      for (const [bx, by, r] of [[-22, 352, 4], [10, 366, 3], [24, 340, 3.5], [-8, 380, 5], [-30, 384, 3], [4, 214, 3.4], [-14, 200, 2.6]] as const) p.oval(x + bx, by, r).stroke(k.marble, 1.8, 0.9);
-    },
-  );
-  p.oval(x, 133, 17).fill(k.marble);
-  p.oval(x + 2, 136, 14).fill(k.ground, 0.22);
-  p.oval(x - 6, 126, 4.5).fill(k.white);
-  p.rounded(x - 26, 10, 52, 22, 5).fill(k.cap);
-  p.rounded(x - 42, 236, 84, 92, 3).fill(k.label);
-  p.inside(
-    () => p.rounded(x - 42, 236, 84, 92, 3),
-    () => heapedCloud(p, x + 2, 332, 104, 92, k.white, k.bottle),
-  );
-  p.corners([[x - 36, 226], [x - 36, 400]], true).stroke(k.white, 5, 0.65);
-  p.corners([[x - 14, 38], [x - 14, 88]], true).stroke(k.white, 4, 0.7);
-  p.line('びん入り 200ml 150円', 36, 56, { face: 'gothic', size: 18, weight: 700, ink: k.white });
-  p.line('びんは売店へお返しください', 36, 82, { face: 'gothic', size: 14, weight: 500, ink: k.white });
-  p.line('ビー玉は、', 28, 256, { face: 'gothic', size: 66, weight: 900, ink: k.white, tight: 0.6 });
-  p.line('出せません。', 28, 328, { face: 'gothic', size: 66, weight: 900, ink: k.white, tight: 0.6 });
-  p.line('でも、いい音がします。', 32, 374, { face: 'gothic', size: 24, weight: 700, ink: k.white, tight: 0.4 });
-  p.column('入道ラムネ', 443, 206, { face: 'round', size: 33, ink: k.white, fit: 176 });
+  p.line('びん入り 200ml 150円', 30, 46, { face: 'gothic', size: 18, weight: 700, ink: k.type });
+  p.line('びんは売店へお返しください', 30, 70, { face: 'gothic', size: 14, weight: 500, ink: k.type });
+  // The sky drawn a little over the cloud's foot, where the lines end on it.
+  p.box(100, 218, 224, 202, p.round(212, 330, 112, [k.sky, 0, 0.62], [k.sky, 0.55, 0.5], [k.sky, 1, 0]));
+  p.line('ビー玉は、', 22, 243, { face: 'gothic', size: 56, weight: 900, ink: k.type, tight: 0.6 });
+  p.line('出せません。', 22, 303, { face: 'gothic', size: 56, weight: 900, ink: k.type, tight: 0.6, fit: 280 });
+  p.line('でも、いい音がします。', 25, 337, { face: 'gothic', size: 21, weight: 700, ink: k.type, tight: 0.4 });
+  p.rounded(24, 350, 178, 38, 19).fill(k.type);
+  p.line('入道ラムネ', 113, 380, { face: 'round', size: 30, ink: k.edge, align: 'centre', track: 0.04 });
 }
 
 function clinic(p: Print): void {
@@ -587,13 +495,8 @@ function clinic(p: Print): void {
   const { c } = p;
   p.ground(k.paper);
   p.box(-20, -20, 32, H + 40, k.green);
-  p.rounded(38, 36, 44, 44, 6).fill(k.green);
-  // A stethoscope.
-  p.curve([[47, 43], [46, 51], [49, 58], [54.5, 60.5], [60, 58], [63, 51], [62, 43]], true).stroke(k.white, 3.4);
-  p.curve([[54.5, 60.5], [55, 68], [61, 73], [68, 72], [71.5, 65], [71.5, 60]], true).stroke(k.white, 3.4);
-  p.oval(71.5, 55, 4.6).stroke(k.white, 3.2);
-  p.line('がまんせず、', 96, 54, { face: 'round', size: 23, ink: k.ink, tight: 0.3 });
-  p.line('早めにお越しください。', 96, 84, { face: 'round', size: 23, ink: k.ink, tight: 0.3, fit: 226 });
+  p.line('がまんせず、', 38, 54, { face: 'round', size: 24, ink: k.ink, tight: 0.3 });
+  p.line('早めにお越しください。', 38, 86, { face: 'round', size: 24, ink: k.ink, tight: 0.3, fit: 270 });
   p.line('木曜・日曜・祝日は休み', 38, 154, { face: 'gothic', size: 17, weight: 600, ink: k.ink, tight: 0.2 });
   p.line('受付は終了の30分前まで', 38, 126, { face: 'gothic', size: 17, weight: 600, ink: k.ink, tight: 0.2 });
   // The week's hours.
@@ -616,21 +519,55 @@ function clinic(p: Print): void {
   }
   p.stroke(k.green, 1.4);
   p.line('熱中症・夏かぜのご相談', 36, 243, { face: 'round', size: 46, ink: k.ink, tight: 0.55, fit: 476 });
-  // The band, a slope across it, the swallow over the slope.
+  // The band, and in it the slope the name speaks of: its lane, a few roofs, a pole, the swallow over them.
   p.box(12, 268, W, 152, k.pale);
-  p.corners([[12, 408], [620, 338], [620, 420], [12, 420]]).fill(k.slope);
+  p.ridge([[12, 398], [150, 392], [300, 380], [420, 362], [520, 340], [620, 312]], 420, k.slope);
+  p.inside(
+    () => p.corners([[12, 398], [150, 392], [300, 380], [420, 362], [520, 340], [620, 312], [620, 420], [12, 420]]),
+    () => {
+      shape(p, [[640, 330, 1], [560, 352], [486, 376], [420, 420, 1], [640, 420, 1]]).fill(k.slopeShade);
+      shape(p, [[640, 366, 1], [560, 378], [500, 396], [470, 420, 1], [546, 420, 1], [580, 402], [640, 388, 1]]).fill(k.paper);
+    },
+  );
+  ink(p, k.slopeLine, [[[300, 380, 0.3], [420, 362, 1.4], [520, 340, 1.6], [620, 312, 1.6]]]);
+  ink(p, k.slopeLine, [[[588, 246, 2.2], [589, 330, 3]], [[576, 256, 1.6], [600, 254, 1.6]], [[588, 254, 0.6], [604, 262, 0.8], [622, 262, 0.6]], [[577, 256, 0.6], [560, 286, 0.7], [548, 330, 0.5]]]);
+  const house = (x: number, y: number, s: number): void => p.at(x, y, 0, s, () => {
+    // A gable to us in the light, the long roof going back from it in the shade.
+    drawn(p, [[-20, -14, 1], [0, -30, 1], [34, -34, 1], [48, -16, 1], [44, -14, 1], [44, 8, 1], [-16, 12, 1], [-16, -12, 1]], k.paper, k.slopeLine, 1.7, () => {
+      p.corners([[16, -14], [50, -18], [50, 14], [16, 14]]).fill(k.slope);
+      p.corners([[0, -30], [36, -36], [50, -16], [19, -12]]).fill(k.roof);
+      p.corners([[-22, -12], [0, -31], [21, -12], [15, -10], [0, -23], [-16, -9]]).fill(k.roofShade);
+      p.box(-7, -9, 11, 11, k.roofShade);
+      p.box(26, -7, 11, 8, k.roofShade);
+    });
+    ink(p, k.slopeLine, [[[0, -30, 0.8], [19, -13, 1.3]], [[16, -13, 0.8], [16, 9, 1.2]]]);
+  });
+  house(566, 332, 0.7);
+  house(524, 366, 0.92);
   p.rounded(36, 284, 160, 34, 17).fill(k.green);
   p.line('内科・小児科', 116, 309, { face: 'round', size: 23, ink: k.white, align: 'centre', tight: 0.4 });
   p.line('霧瀬駅から歩いて3分', 210, 309, { face: 'gothic', size: 21, weight: 700, ink: k.ink, tight: 0.3 });
   p.line('つばめ坂医院', 34, 379, { face: 'round', size: 64, ink: k.ink, tight: 0.3, fit: 372 });
-  p.at(520, 318, -0.32, 1.12, () => {
-    p.curve([[-6, 4], [-26, -18], [-52, -34], [-62, -34], [-44, -18], [-24, 6], [-8, 14]]).fill(k.bird);
-    p.curve([[4, 2], [16, -28], [36, -54], [44, -58], [36, -34], [26, -10], [14, 8]]).fill(k.bird);
-    p.curve([[-16, 14], [2, 0], [24, -4], [36, 0], [40, 5], [26, 11], [6, 16], [-14, 18]]).fill(k.bird);
-    p.corners([[-10, 12], [-46, 16], [-60, 10], [-44, 21], [-62, 30], [-38, 24], [-8, 18]]).fill(k.bird);
-    p.curve([[-6, 15], [10, 9], [28, 8], [22, 12], [8, 17]]).fill(k.breast);
-    p.oval(33, 6, 5, 3.4, 0.2).fill(k.throat);
-    p.corners([[38, 1], [47, 5], [38, 6]]).fill(k.bird);
+  p.at(503, 311, -0.32, 0.9, () => {
+    const far: Dot[] = [[-6, 4, 1], [-26, -18], [-52, -34], [-64, -35, 1], [-44, -18], [-24, 6], [-8, 14, 1]];
+    const near: Dot[] = [[4, 2, 1], [16, -28], [36, -54], [47, -61, 1], [37, -34], [27, -10], [14, 8, 1]];
+    for (const wing of [far, near]) {
+      drawn(p, wing, k.bird, k.birdLine, 1.1, () => {
+        // The light along each leading edge, and the long feathers under it.
+        const [a, b, d, e] = [wing[0]!, wing[1]!, wing[2]!, wing[3]!];
+        ink(p, k.birdLight, [[[a[0], a[1], 0.4], [b[0], b[1], 5], [d[0], d[1], 5], [e[0], e[1], 0.4]]]);
+        const [f, g] = [wing[4]!, wing[5]!];
+        ink(p, k.birdLine, [[[f[0], f[1], 0.3], [(a[0] + f[0]) / 2, (a[1] + f[1]) / 2, 1], [a[0], a[1], 0.3]], [[g[0], g[1], 0.3], [(a[0] + g[0]) / 2, (a[1] + g[1]) / 2, 1], [a[0], a[1], 0.3]]]);
+      });
+    }
+    drawn(p, [[-10, 12, 1], [-46, 15], [-62, 9, 1], [-44, 21, 1], [-64, 31, 1], [-38, 25], [-8, 18, 1]], k.bird, k.birdLine, 1);
+    drawn(p, [[-16, 14, 1], [2, 0], [24, -4], [36, 0], [41, 4, 1], [26, 11], [6, 16], [-14, 18, 1]], k.bird, k.birdLine, 1.1, () => {
+      shape(p, [[-8, 17, 1], [10, 9], [30, 7], [26, 14], [6, 20, 1]]).fill(k.breast);
+      p.oval(34, 6, 6, 4.4, 0.2).fill(k.throat);
+      ink(p, k.birdLight, [[[-6, 7, 0.4], [10, 1, 3], [26, -1, 0.4]]]);
+    });
+    p.oval(32, 1.4, 1.2).fill(k.breast);
+    shape(p, [[39, 1, 1], [49, 5, 1], [39, 6.4, 1]]).fill(k.birdLine);
   });
 }
 
@@ -644,42 +581,53 @@ function creditBank(p: Print): void {
   p.line('8月31日(月)まで 窓口は午後3時まで', 218, 112, { face: 'gothic', size: 18, weight: 600, ink: k.ink, tight: 0.3 });
   p.box(218, 130, 336, 1.4, k.goldDark, 0.6);
   // The tin, full, and one coin that will not go in.
-  p.oval(118, 366, 88, 12).fill(k.goldDark, 0.35);
-  p.at(118, 176, 0.12, 1, () => {
-    p.oval(0, 0, 25).fill(k.goldDark);
-    p.oval(-1.5, -1, 23).fill(k.gold);
-    p.oval(-1.5, -1, 17).stroke(k.goldDark, 2, 0.8);
-    p.corners([[-10, -12], [-13, 2]], true).stroke(k.ground, 4, 0.7);
+  p.oval(128, 367, 92, 12).fill(k.tableShade);
+  const wall: Dot[] = [[44, 194, 1], [44, 360, 1], [66, 370], [118, 375], [170, 370], [192, 360, 1], [192, 194, 1]];
+  drawn(p, wall, k.tin, k.line, 2.6, () => {
+    p.box(44, 246, 148, 80, k.band);
+    shape(p, [[44, 242, 1], [118, 256], [192, 242, 1], [192, 236, 1], [44, 236, 1]], [[44, 310, 1], [118, 324], [192, 310, 1], [192, 330, 1], [44, 330, 1]]).fill(k.tin);
+    // One shade down the side away from the light; one light down the other.
+    shape(p, [[156, 180, 1], [158, 280], [150, 380, 1], [200, 380, 1], [200, 180, 1]]).fill(k.tinShade, 0.5);
+    p.box(54, 190, 9, 190, k.shine, 0.5);
+    p.box(66, 190, 3, 190, k.shine, 0.35);
+    ink(p, k.line, [[[44, 243, 1], [118, 257, 1.6], [192, 243, 1.4]], [[44, 309, 1], [118, 323, 1.6], [192, 309, 1.4]], [[44, 354, 0.6], [118, 368, 1.2], [192, 354, 1]]], 0.75);
   });
-  p.box(44, 196, 148, 166, p.across(44, 192, k.tinPale, [k.tin, 0.3], [k.tin, 0.62], [k.tinDark, 1]));
-  p.oval(118, 362, 74, 13).fill(p.across(44, 192, k.tinPale, [k.tin, 0.3], [k.tin, 0.62], [k.tinDark, 1]));
-  p.oval(118, 196, 74, 14).fill(k.tinDark);
-  p.oval(118, 194, 72, 12.5).fill(k.tinPale);
-  p.box(92, 190.5, 52, 6.5, k.tinDark);
+  p.line('ちょきん', 116, 299, { face: 'round', size: 31, ink: k.line, align: 'centre' });
+  drawn(p, ring(118, 194, 75, 13.5), k.tinPale, k.line, 2, () => {
+    ink(p, k.shine, [[[52, 193, 0.6], [78, 184.6, 3], [110, 182.6, 0.6]]], 0.8);
+  });
+  drawn(p, [[91, 191, 1], [118, 189.6], [145, 191, 1], [145, 197, 1], [118, 198.4], [91, 197, 1]], k.line, k.line, 1);
+  // The coin's lower part is in the slot, its upper before the lid.
   p.inside(
-    () => p.box(90, 150, 60, 43.5, k.gold, 0),
-    () => undefined,
+    () => {
+      c.beginPath();
+      c.rect(80, 150, 76, 43.5);
+    },
+    () => {
+      p.at(118, 176, 0.12, 1, () => {
+        drawn(p, ring(-1.5, -1, 23), k.gold, k.goldLine, 1.6, () => shape(p, [[12, -26, 1], [10, 0], [-6, 26, 1], [30, 26, 1], [30, -26, 1]]).fill(k.goldDark, 0.55));
+        contour(p, ring(-1.5, -1, 17), k.goldDark, 1.8);
+        ink(p, k.shine, [[[-9, -16, 0.4], [-15, -8, 4], [-17, 2, 0.4]]]);
+      });
+    },
   );
-  p.box(44, 246, 148, 62, p.across(44, 192, k.band, [k.band, 0.6], [k.table, 1]));
-  p.line('ちょきん', 118, 289, { face: 'round', size: 31, ink: k.tinDark, align: 'centre' });
-  for (const y of [208, 350]) p.box(44, y, 148, 3, k.tinDark, 0.5);
-  const coin = (x: number, y: number, r: number, face: number, edge: number, hole = false): void => {
-    p.oval(x, y + 4, r, r * 0.36).fill(edge);
-    p.oval(x, y, r, r * 0.36).fill(face);
-    p.oval(x, y, r * 0.74, r * 0.26).stroke(edge, 1.6);
-    if (hole) p.oval(x, y, r * 0.24, r * 0.09).fill(edge);
+  const coin = (x: number, y: number, r: number, face: number, edge: number, line: number, hole = false): void => {
+    drawn(p, [[x - r, y, 1], [x - r, y + 4], [x - r * 0.6, y + 4 + r * 0.3], [x, y + 4 + r * 0.36], [x + r * 0.6, y + 4 + r * 0.3], [x + r, y + 4], [x + r, y, 1]], edge, line, 1.3);
+    drawn(p, ring(x, y, r, r * 0.36), face, line, 1.2, () => ink(p, k.shine, [[[x - r * 0.8, y, 0.4], [x - r * 0.5, y - r * 0.2, 2.2], [x, y - r * 0.28, 0.4]]], 0.9));
+    contour(p, ring(x, y, r * 0.72, r * 0.25), edge, 1.3);
+    if (hole) p.oval(x, y, r * 0.24, r * 0.09).fill(line);
   };
-  for (const [x, y, r, s] of [[214, 372, 22, 1], [28, 384, 21, 0], [72, 392, 19, 1], [168, 390, 22, 0]] as const) coin(x, y, r, s ? k.silver : k.gold, s ? k.silverDark : k.goldDark, r < 21.5);
-  for (let i = 0; i < 2; i++) coin(214 + (random.next() - 0.5) * 5, 364 - i * 8, 22, k.gold, k.goldDark);
-  c.save();
+  for (const [x, y, r, s] of [[214, 372, 22, 1], [28, 384, 21, 0], [72, 392, 19, 1], [168, 390, 22, 0]] as const) coin(x, y, r, s ? k.silver : k.gold, s ? k.silverDark : k.goldDark, s ? k.silverLine : k.goldLine, r < 21.5);
+  for (let i = 0; i < 2; i++) coin(214 + (random.next() - 0.5) * 5, 364 - i * 8, 22, k.gold, k.goldDark, k.goldLine);
   p.at(292, 384, -0.03, 1, () => {
-    p.box(-44, -6, 96, 12, k.pencil);
-    p.box(-44, 1, 96, 5, k.pencilDark);
-    p.box(-56, -6, 12, 12, k.tin);
-    p.corners([[52, -6], [52, 6], [74, 0]]).fill(k.wood);
-    p.corners([[67, -2], [67, 2], [74, 0]]).fill(k.lead);
+    p.oval(12, 9, 66, 3).fill(k.tableShade);
+    drawn(p, [[52, -6, 1], [52, 6, 1], [74, 0, 1]], k.wood, k.goldLine, 1.2, () => p.corners([[66, -4], [66, 4], [76, 0]]).fill(k.lead));
+    drawn(p, [[-44, -6, 1], [52, -6, 1], [55, -3], [52, 0, 1], [55, 3], [52, 6, 1], [-44, 6, 1]], k.pencil, k.goldLine, 1.4, () => {
+      p.box(-44, 2, 104, 6, k.pencilDark);
+      p.box(-40, -4, 80, 1.6, k.shine, 0.8);
+    });
+    drawn(p, [[-56, -6, 1], [-44, -6, 1], [-44, 6, 1], [-56, 6, 1], [-59, 0]], k.tin, k.line, 1.3);
   });
-  c.restore();
   p.line('夏のこども口座', 216, 236, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55, fit: 354 });
   p.line('キャンペーン', 216, 298, { face: 'gothic', size: 55, weight: 900, ink: k.ink, tight: 0.55, fit: 354 });
   p.line([['500', 1.25], ['円から えんぴつ', 0.9], ['1', 1.25], ['本プレゼント！', 0.9]], 218, 333, { face: 'gothic', size: 23, weight: 800, ink: k.tinDark, tight: 0.4, fit: 354 });
@@ -731,54 +679,56 @@ function maize(p: Print): void {
   const k = POSTER.farmShop;
   const { c } = p;
   p.at(0, 0, 0.5, 1, () => {
-    p.curve([[-13, 26], [-15, -6], [-8, -34], [0, -40], [8, -34], [15, -6], [13, 26]]).fill(k.maize);
-    c.beginPath();
-    for (let row = 0; row < 9; row++) {
-      for (let i = -2; i <= 2; i++) {
-        const [x, y] = [i * 5.4 * (1 - Math.max(0, 3 - row) * 0.16), -31 + row * 6.4];
-        c.moveTo(x + 2.4, y);
-        c.ellipse(x, y, 2.2, 2.6, 0, 0, TAU);
+    drawn(p, [[-13, 26], [-15, -6], [-8, -34], [0, -40], [8, -34], [15, -6], [13, 26]], k.maize, k.maizeLine, 1.6, () => {
+      shape(p, [[5, -44, 1], [7, -10], [3, 30, 1], [24, 30, 1], [24, -44, 1]]).fill(k.maizeDark, 0.6);
+      c.beginPath();
+      for (let row = 0; row < 9; row++) {
+        const narrow = 1 - Math.max(0, 3 - row) * 0.16;
+        c.moveTo(-15 * narrow, -34 + row * 6.4);
+        c.quadraticCurveTo(0, -30 + row * 6.4, 15 * narrow, -34 + row * 6.4);
       }
-    }
-    p.fill(k.maizeDark, 0.55);
-    p.curve([[-15, -8], [-22, 14], [-10, 40], [0, 44], [-4, 18]]).fill(k.leaf);
-    p.curve([[15, -2], [23, 16], [10, 40], [-2, 44], [4, 20]]).fill(k.green);
+      for (const x of [-8, -2.8, 2.8, 8]) {
+        c.moveTo(x * 0.4, -40);
+        c.quadraticCurveTo(x, -20, x, 28);
+      }
+      p.stroke(k.maizeLine, 0.9, 0.55);
+      ink(p, k.box, [[[-8, -26, 0.4], [-10.5, -12, 3], [-10.5, 0, 0.4]]], 0.85);
+    });
+    drawn(p, [[-15, -8, 1], [-22, 14], [-10, 40], [0, 44, 1], [-3, 18]], k.leaf, k.line, 1.6, () => shape(p, [[-14, -10, 1], [-12, 14], [-2, 46, 1], [6, 40, 1], [2, 10]]).fill(k.green));
+    drawn(p, [[15, -2, 1], [23, 16], [10, 40], [-2, 44, 1], [4, 20]], k.green, k.line, 1.7, () => shape(p, [[13, -4, 1], [10, 18], [-4, 46, 1], [-2, 14]]).fill(k.leaf));
   });
 }
 
 function tomatoes(p: Print): void {
   const k = POSTER.farmShop;
   for (const [x, y, r] of [[18, -6, 20], [-19, 0, 23], [10, 18, 21]] as const) {
-    p.oval(x, y, r, r * 0.9).fill(k.tomatoDark);
-    p.oval(x - 1.5, y - 1.5, r * 0.93, r * 0.82).fill(k.tomato);
-    p.oval(x - r * 0.4, y - r * 0.36, r * 0.24, r * 0.15, -0.6).fill(k.box, 0.75);
+    drawn(p, ring(x, y, r, r * 0.88), k.tomato, k.tomatoLine, 1.7, () => {
+      shape(p, [[x + r * 0.5, y - r, 1], [x + r * 0.56, y - r * 0.1], [x + r * 0.1, y + r * 0.5], [x - r * 0.7, y + r * 0.62], [x - r, y + r, 1], [x + r, y + r, 1], [x + r, y - r, 1]]).fill(k.tomatoDark);
+      p.oval(x - r * 0.46, y - r * 0.3, r * 0.24, r * 0.14, -0.7).fill(k.box, 0.95);
+    });
     for (let i = 0; i < 5; i++) {
-      p.at(x + 2, y - r * 0.62, (i / 5) * TAU, r / 20, () => p.corners([[0, 0], [3, -5], [0, -13], [-3, -5]]).fill(k.green));
+      p.at(x + 2, y - r * 0.62, (i / 5) * TAU + 0.3, r / 20, () => drawn(p, [[0, 0, 1], [3.4, -5], [0, -13, 1], [-3.4, -5]], k.green, k.line, 1));
     }
   }
 }
 
 function melon(p: Print): void {
   const k = POSTER.farmShop;
-  const { c } = p;
-  p.inside(
-    () => p.oval(-8, -6, 36, 33),
-    () => {
-      p.box(-60, -60, 110, 110, k.melon);
-      c.beginPath();
-      for (let i = -2; i <= 2; i++) {
-        c.moveTo(-8 + i * 5, -42);
-        for (let s = 1; s <= 6; s++) c.lineTo(-8 + i * 17 * Math.sin((s / 6) * Math.PI * 0.94 + 0.09) + (s % 2 ? 3 : -3), -42 + s * 12);
-      }
-      p.stroke(k.melonDark, 5.5);
-      p.oval(-20, -20, 9, 5, -0.6).fill(k.box, 0.4);
-    },
-  );
+  drawn(p, ring(-8, -6, 36, 33), k.melon, k.line, 2, () => {
+    for (let i = -2; i <= 2; i++) {
+      ink(p, k.melonDark, [Array.from({ length: 8 }, (_, s) => [-8 + i * 17 * Math.sin((s / 7) * Math.PI * 0.96 + 0.06) + (s % 2 ? 2.4 : -2.4), -42 + s * 10.4, s % 2 ? 4 : 7] as const)]);
+    }
+    shape(p, [[16, -44, 1], [16, -8], [-6, 14], [-40, 20, 1], [-40, 40, 1], [40, 40, 1], [40, -44, 1]]).fill(k.melonDark, 0.4);
+    p.oval(-24, -20, 8, 4.4, -0.8).fill(k.box, 0.8);
+  });
   p.at(22, 20, 0.16, 1, () => {
-    p.oval(0, 0, 29, 27, 0, 0, Math.PI).fill(k.melonDark);
-    p.oval(0, 0, 25, 23, 0, 0, Math.PI).fill(k.rind);
-    p.oval(0, 0, 22, 19.5, 0, 0, Math.PI).fill(k.melonFlesh);
+    const half = (rx: number, ry: number): Dot[] => [[-rx, 0, 1], [rx, 0, 1], [rx * 0.86, ry * 0.52], [rx * 0.5, ry * 0.87], [0, ry], [-rx * 0.5, ry * 0.87], [-rx * 0.86, ry * 0.52]];
+    drawn(p, half(29, 27), k.melonDark, k.line, 1.7);
+    shape(p, half(25.4, 23.6)).fill(k.rind);
+    shape(p, half(22.6, 20)).fill(k.melonFlesh);
+    p.inside(() => shape(p, half(22.6, 20)), () => shape(p, [[8, -4, 1], [6, 8], [-10, 16], [-20, 24, 1], [30, 24, 1], [30, -4, 1]]).fill(k.tomatoDark, 0.45));
     for (const [x, y] of [[-12, 5], [-4, 11], [5, 6], [13, 5], [2, 2]] as const) p.oval(x, y, 1.6, 2.6).fill(k.seed);
+    ink(p, k.box, [[[-20, 2, 0.4], [-8, 1.8, 2], [6, 2, 0.4]]], 0.8);
   });
 }
 
@@ -786,9 +736,11 @@ function cucumbers(p: Print): void {
   const k = POSTER.farmShop;
   for (let i = 0; i < 3; i++) {
     p.at(-13 + i * 14, (i - 1) * 4, 0.42 + i * 0.05, 1, () => {
-      p.curve([[-6, -26], [0, -30], [6, -26], [7, 6], [5, 28], [0, 31], [-5, 28], [-7, 6]]).fill(k.deep);
-      p.corners([[-2.5, -24], [-2.5, 24]], true).stroke(k.leaf, 2.4, 0.8);
-      p.oval(0, 30, 3, 2.4).fill(k.maize);
+      drawn(p, [[-6, -26], [0, -30], [6, -26], [7, 6], [5, 28], [0, 31], [-5, 28], [-7, 6]], k.green, k.line, 1.6, () => {
+        shape(p, [[1, -34, 1], [2.4, 0], [0, 34, 1], [12, 34, 1], [12, -34, 1]]).fill(k.deep);
+        ink(p, k.leaf, [[[-3, -25, 0.5], [-3.6, -8, 2.6], [-3.4, 8, 0.6]], [[-3.2, 13, 0.4], [-3, 20, 2], [-2.6, 25, 0.4]]]);
+      });
+      p.oval(0, 31, 3, 2.4).fill(k.maize);
     });
   }
 }
@@ -797,21 +749,24 @@ function aubergines(p: Print): void {
   const k = POSTER.farmShop;
   for (const [x, turn] of [[-14, 0.35], [13, 0.1]] as const) {
     p.at(x, 0, turn, 1, () => {
-      p.curve([[-6, -16], [6, -16], [13, 6], [10, 24], [0, 30], [-10, 24], [-13, 6]]).fill(k.plum);
-      p.curve([[4, -14], [13, 6], [10, 24], [2, 29], [7, 8]]).fill(k.plumDark);
-      p.oval(-6, 8, 2.4, 9, 0.15).fill(k.box, 0.45);
-      p.corners([[-9, -16], [-4, -8], [0, -15], [5, -8], [9, -16], [3, -22], [2, -31], [-2, -31], [-3, -22]]).fill(k.deep);
+      drawn(p, [[-6, -16], [6, -16], [13, 6], [10, 24], [0, 30], [-10, 24], [-13, 6]], k.plum, k.plumLine, 1.6, () => {
+        shape(p, [[3, -20, 1], [6, 6], [-2, 22], [-12, 28], [-10, 36, 1], [20, 36, 1], [20, -20, 1]]).fill(k.plumDark);
+        ink(p, k.box, [[[-6.4, -4, 0.4], [-8, 6, 3.4], [-7, 17, 0.4]]], 0.85);
+      });
+      drawn(p, [[-9, -16, 1], [-4, -7, 1], [0, -14, 1], [5, -7, 1], [9, -16, 1], [3, -22], [2.4, -31, 1], [-2.4, -31, 1], [-3, -22]], k.deep, k.line, 1.2, () => p.box(-6, -34, 5, 24, k.green));
     });
   }
 }
 
 function soya(p: Print): void {
   const k = POSTER.farmShop;
-  p.curve([[2, 32], [-2, 8], [2, -32]], true).stroke(k.deep, 3);
+  ink(p, k.deep, [[[2, 33, 3.4], [-2, 8, 3], [2, -32, 1.6]]]);
   for (const [x, y, turn] of [[-13, -14, -0.9], [12, -20, 0.8], [-13, 12, -1.1], [13, 6, 1], [2, -30, 0.1]] as const) {
     p.at(x, y, turn, 1, () => {
-      p.curve([[-5, -15], [4, -17], [7, -4], [6, 11], [0, 18], [-6, 10], [-6, -4]]).fill(k.leaf);
-      for (const by of [-9, 0, 9]) p.oval(0, by, 4.2, 4).fill(k.green, 0.75);
+      drawn(p, [[-5, -15], [4, -17], [7, -4], [6, 11], [0, 18], [-6, 10], [-6, -4]], k.leaf, k.line, 1.4, () => {
+        shape(p, [[3, -20, 1], [4, 0], [0, 20, 1], [10, 20, 1], [10, -20, 1]]).fill(k.green);
+        for (const by of [-9, 0, 9]) p.oval(-1.4, by, 2.6, 2.6).fill(k.rind, 0.55);
+      });
     });
   }
 }
@@ -819,11 +774,12 @@ function soya(p: Print): void {
 function peaches(p: Print): void {
   const k = POSTER.farmShop;
   for (const [x, y, r] of [[15, -5, 19], [-14, 7, 22]] as const) {
-    p.at(x, y - r * 0.86, 0.8, r / 20, () => p.curve([[0, 2], [6, -9], [1, -20], [-5, -9]]).fill(k.leaf));
-    p.oval(x, y, r, r * 0.93).fill(k.peachDark);
-    p.oval(x - r * 0.1, y - r * 0.06, r * 0.9, r * 0.86).fill(k.peach);
-    p.oval(x + r * 0.26, y + r * 0.1, r * 0.62, r * 0.7).fill(k.peachDark, 0.3);
-    p.curve([[x + r * 0.04, y - r * 0.9], [x + r * 0.34, y - r * 0.2], [x + r * 0.12, y + r * 0.62]], true).stroke(k.peachDark, 2.2);
+    p.at(x, y - r * 0.86, 0.8, r / 20, () => drawn(p, [[0, 2, 1], [6, -9], [1, -20, 1], [-5, -9]], k.leaf, k.line, 1.2, () => p.corners([[0, 4], [1, -22], [10, -20], [10, 4]]).fill(k.green)));
+    drawn(p, [[x, y - r * 0.82, 1], [x + r * 0.6, y - r * 0.84], [x + r, y - r * 0.1], [x + r * 0.62, y + r * 0.72], [x, y + r * 0.96], [x - r * 0.66, y + r * 0.7], [x - r, y - r * 0.1], [x - r * 0.6, y - r * 0.84]], k.peach, k.peachLine, 1.6, () => {
+      shape(p, [[x + r * 0.62, y - r, 1], [x + r * 0.62, y - r * 0.1], [x + r * 0.2, y + r * 0.5], [x - r * 0.7, y + r * 0.6], [x - r, y + r, 1], [x + r, y + r, 1], [x + r, y - r, 1]]).fill(k.peachDark, 0.8);
+      p.oval(x - r * 0.52, y - r * 0.34, r * 0.24, r * 0.15, -0.7).fill(k.box, 0.85);
+    });
+    ink(p, k.peachLine, [[[x, y - r * 0.82, 1.6], [x + r * 0.3, y - r * 0.24, 1.2], [x + r * 0.22, y + r * 0.42, 0.3]]]);
   }
 }
 
@@ -873,45 +829,89 @@ function farmShop(p: Print): void {
 
 function flats(p: Print): void {
   const k = POSTER.flats;
-  const { c, random } = p;
   p.ground(p.down(0, 330, k.high, k.low));
-  p.dabs(0, 60, 380, 240, 12, 260, 16, k.low, 0.2);
-  // The block: seven floors, its long side in the last light, its end in the shade.
+  // One long evening cloud, lit from below.
+  shape(p, [[-20, 150, 1], [40, 143], [92, 145], [130, 130], [164, 127], [196, 134], [238, 126], [276, 135], [330, 139], [396, 148, 1], [320, 153], [210, 157], [96, 158], [-20, 164, 1]], [[60, 118, 1], [120, 113], [176, 116], [214, 120, 1], [150, 122], [60, 118, 1]]).fill(k.cloud);
+  shape(p, [[-20, 164, 1], [60, 153], [130, 151], [206, 150], [290, 147], [396, 148, 1], [320, 153], [210, 158], [96, 160]], [[74, 119, 1], [140, 119], [214, 120, 1], [150, 123]]).fill(k.cloudLit);
+  // The block from a little below: its lines fall from the near corner to both sides, the more the higher they are.
   const [x0, x1, top, floor] = [404, 566, 34, 44];
-  p.corners([[x1, top], [620, top + 26], [620, 420], [x1, 420]]).fill(k.deep);
-  p.box(x0, top, x1 - x0, 400, k.wall);
-  p.box(x0 - 5, top - 7, x1 - x0 + 10, 8, k.roof);
+  const eye = 386;
+  const up = (x: number, y: number): readonly [number, number] => [x, y + (x < x1 ? ((x1 - x) / (x1 - x0)) * 9 : ((x - x1) / 54) * 26) * ((eye - y) / (eye - top))];
+  const face = (...points: readonly (readonly [number, number])[]): Print => p.corners(points.map(([x, y]) => up(x, y)));
+  // A ruled line, turning sharp corners.
+  const line = (w: number, ...points: readonly (readonly [number, number])[]): (readonly (readonly [number, number, number])[])[] =>
+    points.slice(1).map((to, i) => [[...up(...points[i]!), w * 0.8], [...up(...to), w]] as const);
+  face([x1, top], [640, top], [640, 420], [x1, 420]).fill(k.deep);
+  face([x0, top], [x1, top], [x1, 420], [x0, 420]).fill(k.wall);
+  const outer: (readonly (readonly [number, number, number])[])[] = [];
+  const inner: (readonly (readonly [number, number, number])[])[] = [];
   for (let f = 0; f < 7; f++) {
-    const y = top + 9 + f * floor;
+    const y = top + 10 + f * floor;
     for (let bay = 0; bay < 3; bay++) {
-      const x = x0 + 8 + bay * 51.5;
-      const lit = random.next() < 0.36;
-      p.box(x, y, 45, 29, k.shade);
-      p.box(x + 4, y + 3, 37, 26, lit ? k.lamp : k.pane);
-      if (lit) p.box(x + 4, y + 3, 37, 26, p.down(y, y + 29, [k.wall, 0, 0], [k.wall, 1, 0.5]));
-      p.box(x + 21.5, y + 3, 2, 26, k.shade);
-      p.box(x - 3, y + 18, 51, 13, k.roof);
-      p.box(x - 3, y + 29.5, 51, 2.5, k.shade);
+      const x = x0 + 9 + bay * 51;
+      const state = (f * 2 + bay * 3 + (f > 3 ? 1 : 0)) % 4;
+      const [l, r, foot] = [x + 2, x + 42, y + 30];
+      // Behind each balcony a window: lamplight past a curtain, or dark with the sky in it.
+      if (state === 1) {
+        face([l, y], [r, y], [r, foot], [l, foot]).fill(k.lamp);
+        face([l, y], [l + 11, y], [l + 7, foot], [l, foot]).fill(k.curtain);
+        face([r - 6, y], [r, y], [r, foot], [r - 4, foot]).fill(k.curtain);
+      } else {
+        face([l, y], [r, y], [r, foot], [l, foot]).fill(k.pane);
+        if (state !== 3) face([l + 20, y], [l + 32, y], [l + 12, foot], [l, foot]).fill(k.paneSky);
+        else face([l, y], [l + 14, y], [l + 14, foot], [l, foot]).fill(k.curtainShade);
+      }
+      inner.push(...line(1.3, [l, y], [r, y], [r, y + 17]), ...line(1, [(l + r) / 2, y], [(l + r) / 2, y + 17]));
+      // What dries on it: two shirts and a towel on their pole, or a pot's green.
+      if (f === 4 && bay === 1 || f === 6 && bay === 0) {
+        inner.push(...line(1.2, [x - 1, y + 5], [x + 45, y + 5]));
+        for (const [dx, w, h, tone] of [[4, 9, 15, k.curtain], [16, 9, 14, k.linen], [30, 8, 18, k.curtain]] as const) face([x + dx, y + 5], [x + dx + w, y + 5], [x + dx + w, y + 5 + h], [x + dx, y + 5 + h]).fill(tone);
+      }
+      if (f === 5 && bay === 2 || f === 3 && bay === 0) foliage(p, [[x + 24, y + 13 + (f === 3 ? 6 : 1)], [x + 38, y + 13 + (f === 3 ? 6 : 1)]], y + 24, 4.6, k.hedge, k.hedgeDark);
+      // The balcony before it; under its slab one clean shade across the wall, cut slantwise.
+      face([x - 4, y + 34], [x + 48, y + 34], [x + 48, y + 43], [x + 6, y + 43]).fill(k.shade);
+      face([x - 4, y + 17], [x + 48, y + 17], [x + 48, y + 35], [x - 4, y + 35]).fill(k.roof);
+      face([x - 4, y + 17], [x + 48, y + 17], [x + 48, y + 20], [x - 4, y + 20]).fill(k.railLit);
+      face([x - 4, y + 31], [x + 48, y + 31], [x + 48, y + 35], [x - 4, y + 35]).fill(k.slab);
+      inner.push(...line(1.1, [x - 4, y + 17], [x + 48, y + 17], [x + 48, y + 35]), ...line(1.3, [x - 4, y + 35], [x + 48, y + 35]));
     }
-    p.box(x1 + 14, y + 12, 12, 17, f % 3 === 1 ? k.lamp : k.pane);
+    // The stair's window in the end wall.
+    face([x1 + 14, y + 6], [x1 + 27, y + 6], [x1 + 27, y + 24], [x1 + 14, y + 24]).fill(f % 3 === 1 ? k.lamp : k.pane);
+    inner.push(...line(1.1, [x1 + 14, y + 6], [x1 + 27, y + 6], [x1 + 27, y + 24]));
   }
-  // The covered way from its door to the sheet's left edge, which is the station's side.
-  p.box(-20, 384, W + 40, 40, k.floor);
-  p.ridge([[-20, 372], [60, 366], [150, 374], [240, 367], [330, 374], [410, 368]], 386, k.hedge);
-  c.beginPath();
-  for (let x = 12; x < 440; x += 44) p.box(x, 350, 4, 36, k.shade);
-  p.corners([[-20, 344], [470, 340], [476, 352], [-20, 356]]).fill(k.roof);
-  p.box(-20, 355, 496, 3, k.lamp, 0.85);
-  p.box(446, 318, 58, 68, k.shade);
-  p.box(451, 323, 48, 63, k.lamp);
-  p.box(474, 323, 2, 63, k.shade);
-  p.at(491, 366, 0.16, 1, () => {
-    p.corners([[-4, -15], [4, -15], [0.8, 17], [-0.8, 17]]).fill(k.umbrella);
-    p.corners([[0, -15], [0, -24], [5, -24]], true).stroke(k.umbrella, 2);
+  face([x0 - 5, top - 8], [x1 + 3, top - 8], [x1 + 3, top], [x0 - 5, top]).fill(k.railLit);
+  face([x1 + 3, top - 8], [640, top - 8], [640, top], [x1 + 3, top]).fill(k.slab);
+  outer.push(...line(1.6, [x0 - 5, top], [x0 - 5, top - 8], [x1 + 3, top - 8], [x1 + 3, top], [x0 - 5, top]), ...line(2, [x1 + 3, top - 8], [640, top - 8]), ...line(2, [x1, top], [x1, 400]),
+    // Broken where the last light falls on it.
+    ...line(1.4, [x0, top + 4], [x0, top + 90]), ...line(1.4, [x0, top + 128], [x0, top + 190]), ...line(1.4, [x0, top + 236], [x0, 400]));
+  if (!p.rough) ink(p, k.line, inner, 0.85);
+  ink(p, k.line, outer);
+  // The covered way from its door to the sheet's left edge, which is the station's side: its floor, the lamps' pool on it.
+  p.box(-20, 380, W + 40, 44, k.floor);
+  foliage(p, [[-20, 366], [70, 360], [160, 368], [250, 361], [340, 367], [420, 362]], 382, 7, k.hedge, k.hedgeDark);
+  p.corners([[-20, 388], [452, 384], [512, 384], [540, 424], [-20, 424]]).fill(k.pool);
+  p.corners([[-20, 340], [474, 336], [482, 349], [-20, 353]]).fill(k.roof);
+  p.corners([[-20, 353], [482, 349], [470, 359], [-20, 362]]).fill(k.slab);
+  for (let x = 12; x < 440; x += 53) {
+    p.box(x, 360, 5, 27, k.shade);
+    p.box(x, 360, 1.8, 27, k.railLit);
+    p.corners([[x + 16, 355.6], [x + 34, 355.4], [x + 32, 358.6], [x + 18, 358.8]]).fill(k.lamp);
+  }
+  ink(p, k.line, [[[-20, 340, 1.2], [474, 336, 1.4], [482, 349, 2]], [[-20, 353, 1.4], [482, 349, 1.6]], [[-20, 362, 1.6], [470, 359, 1.8], [482, 349, 1.4]], ...Array.from({ length: 9 }, (_, i) => [[17 + i * 53, 361, 1], [17 + i * 53, 387, 1.3]] as const)]);
+  // Its door, and an umbrella nobody needed.
+  const door: Dot[] = [[448, 318, 1], [506, 316, 1], [506, 388, 1], [448, 388, 1]];
+  drawn(p, door, k.shade, k.line, 1.8, () => {
+    p.corners([[453, 323], [501, 322], [501, 388], [453, 388]]).fill(k.lamp);
+    p.corners([[453, 323], [464, 323], [453, 350]]).fill(k.curtain);
+    p.box(476, 322, 2.4, 66, k.shade);
+  });
+  p.at(496, 366, 0.13, 1, () => {
+    drawn(p, [[-5.4, -13, 1], [0, -17], [5.4, -13, 1], [3.4, 6], [0.8, 19, 1], [-0.8, 19, 1], [-3.4, 6]], k.umbrella, k.line, 1.3, () => shape(p, [[1, -20, 1], [2, -4], [0, 20, 1], [8, 20, 1], [8, -20, 1]]).fill(k.umbrellaDark));
+    ink(p, k.line, [[[-2, -13, 0.4], [-1.4, 2, 0.9], [-0.4, 16, 0.4]], [[0, -17, 1.8], [0, -26, 2], [3.4, -30, 2.2], [6.6, -27, 2], [6.4, -23, 1.2]], [[-4.6, -4, 0.8], [0, -2.6, 1.4], [4.6, -4, 0.8]]]);
   });
   p.line('改札まで屋根つき通路 雨の日も傘いらず', 32, 60, { face: 'gothic', size: 18, weight: 600, ink: k.type });
   p.line('モデルルーム公開中(土・日・祝)', 32, 88, { face: 'gothic', size: 15, weight: 500, ink: k.type });
-  p.line('絵は完成予想図です', 32, 392, { face: 'gothic', size: 9, weight: 500, ink: k.type });
+  p.line('絵は完成予想図です', 32, 397, { face: 'gothic', size: 9, weight: 500, ink: k.type });
   p.line([['霧瀬駅 徒歩', 1], ['1', 1.7], ['分', 1]], 31, 236, { face: 'mincho', size: 43, weight: 700, ink: k.type, tight: 0.3, fit: 356 });
   p.box(32, 251, 356, 1.6, k.gold);
   p.line('ヒヨリテ霧瀬', 31, 299, { face: 'mincho', size: 45, weight: 900, ink: k.gold, tight: 0.25, track: 0.06, fit: 356 });
@@ -920,95 +920,22 @@ function flats(p: Print): void {
 
 function drivingSchool(p: Print): void {
   const k = POSTER.drivingSchool;
-  const { c } = p;
-  p.ground(p.down(0, 200, k.high, k.low));
-  heapedCloud(p, 120, 172, 190, 120, k.white, k.low);
-  heapedCloud(p, 470, 170, 120, 58, k.white, k.low);
-  p.box(-20, 170, W + 40, 40, k.sea);
-  p.box(-20, 178, W + 40, 2, k.white, 0.5);
-  p.box(120, 188, 260, 2, k.white, 0.4);
-  p.ridge([[-20, 206], [120, 200], [300, 205], [460, 192], [620, 200]], 430, k.grass);
-  p.dabs(0, 220, W, 180, 26, 130, 9, k.grassDark, 0.35);
-  // The road, from the near left up to the right.
-  p.corners([[-20, 330], [330, 262], [560, 190], [582, 190], [470, 300], [200, 430], [-20, 430]]).fill(k.road);
-  c.beginPath();
-  for (const [ax, ay, bx, by] of [[-20, 384, 60, 364], [104, 352, 180, 330], [222, 316, 290, 292]] as const) {
-    c.moveTo(ax, ay);
-    c.lineTo(bx, by);
-  }
-  p.stroke(k.dash, 6);
-  for (const [x, y, s] of [[246, 390, 1], [284, 380, 0.88]] as const) {
-    p.at(x, y, 0, s, () => {
-      p.box(-17, 0, 34, 5, k.cone);
-      p.corners([[-12, 0], [12, 0], [3.5, -36], [-3.5, -36]]).fill(k.cone);
-      p.corners([[-8.6, -10], [8.6, -10], [6.3, -20], [-6.3, -20]]).fill(k.white);
-    });
-  }
-  // The school's car, nobody to be seen in it.
-  p.at(116, 352, -0.13, 1.06, () => {
-    p.oval(2, 27, 92, 8).fill(k.tyre, 0.35);
-    p.curve([[-87, 18], [-89, 2], [-86, -14], [-72, -20], [-50, -22], [-32, -46], [8, -50], [38, -46], [58, -20], [80, -15], [89, -3], [88, 18]]).fill(k.car);
-    p.corners([[-88, 6], [89, 6], [88, 19], [-88, 19]]).fill(k.carShade);
-    p.box(-88, -4, 176, 7, k.stripe);
-    p.corners([[-46, -21], [-28, -41], [-3, -43], [-3, -21]]).fill(p.down(-43, -21, k.paneTop, k.pane));
-    p.corners([[3, -21], [3, -43], [34, -40], [49, -21]]).fill(p.down(-43, -21, k.paneTop, k.pane));
-    p.box(-7, -61, 26, 12, k.tag);
-    for (const x of [-52, 52]) {
-      p.oval(x, 18, 17).fill(k.tyre);
-      p.oval(x, 18, 9).fill(k.carShade);
-      p.oval(x, 18, 3).fill(k.tyre);
-    }
-    p.oval(82, -4, 5, 4).fill(k.tag);
-  });
-  p.line('普通車 AT・MT', 30, 40, { face: 'gothic', size: 22, weight: 800, ink: k.edge });
-  p.line('学割あり・送迎バス無料', 30, 68, { face: 'gothic', size: 18, weight: 700, ink: k.edge });
-  p.line('夏休みに', 26, 258, { face: 'gothic', size: 50, weight: 900, ink: k.white, tight: 0.55, slant: 0.18, edge: [k.edge, 7] });
-  p.line('普通免許！', 236, 262, { face: 'gothic', size: 72, weight: 900, ink: k.white, tight: 0.45, slant: 0.18, edge: [k.edge, 7], fit: 350 });
-  p.corners([[342, 288], [586, 288], [578, 328], [334, 328]]).fill(k.tag);
-  p.line('夏の短期コース 受付中', 460, 318, { face: 'gothic', size: 28, weight: 900, ink: k.white, align: 'centre', tight: 0.4, fit: 224 });
-  p.line('燕ヶ浜自動車学校', 580, 378, { face: 'gothic', size: 34, weight: 900, ink: k.edge, align: 'right', tight: 0.2, edge: [k.white, 5], fit: 262 });
+  p.line('普通車 AT・MT', 30, 40, { face: 'gothic', size: 22, weight: 800, ink: k.white });
+  p.line('学割あり・送迎バス無料', 30, 66, { face: 'gothic', size: 18, weight: 700, ink: k.white });
+  p.line('夏休みに', 27, 239, { face: 'gothic', size: 43, weight: 900, ink: k.white, tight: 0.55, slant: 0.14, edge: [k.edge, 5] });
+  p.line('普通免許！', 20, 310, { face: 'gothic', size: 63, weight: 900, ink: k.white, tight: 0.5, slant: 0.14, edge: [k.edge, 6], fit: 300 });
+  p.corners([[24, 326], [262, 326], [256, 353], [18, 353]]).fill(k.leaf);
+  p.line('夏の短期コース 受付中', 140, 347, { face: 'gothic', size: 21, weight: 900, ink: k.edge, align: 'centre', tight: 0.4, fit: 222 });
+  p.line('燕ヶ浜自動車学校', 22, 387, { face: 'gothic', size: 29, weight: 800, ink: k.white, tight: 0.2, edge: [k.edge, 2.5] });
 }
 
 function paperbacks(p: Print): void {
   const k = POSTER.paperbacks;
-  const { c } = p;
-  p.ground(p.down(0, 340, k.high, k.low));
-  p.dabs(0, 120, W, 200, 14, 280, 15, k.page, 0.16);
-  p.box(-20, 344, W + 40, 80, p.down(344, 400, k.ground, k.groundDark));
-  // The lighthouse where the line ends.
-  p.corners([[64, 345], [67, 316], [75, 316], [78, 345]]).fill(k.tower);
-  p.box(66.5, 326, 9, 6, k.ribbon);
-  p.box(66, 309, 10, 8, k.beam);
-  p.corners([[64, 310], [71, 303], [78, 310]]).fill(k.ribbon);
-  p.corners([[66, 311], [-20, 296], [-20, 318]]).fill(p.across(66, -20, [k.beam, 0, 0.7], [k.beam, 1, 0]));
-  p.corners([[76, 311], [190, 298], [190, 322]]).fill(p.across(76, 190, [k.beam, 0, 0.7], [k.beam, 1, 0]));
-  // The single rail line, out of the book and away.
-  p.curve([[462, 372], [360, 374], [240, 362], [130, 351], [74, 346]], true).stroke(k.rail, 3.4);
-  p.curve([[462, 384], [350, 387], [220, 370], [120, 353], [74, 346]], true).stroke(k.rail, 3.4);
-  c.beginPath();
-  for (let i = 0; i < 24; i++) {
-    const at = (i / 24) ** 1.35;
-    const [x, y, h] = [452 - at * 368, 380 - at * 33, 9 * (1 - at) + 1];
-    c.moveTo(x + h * 0.4, y - h);
-    c.lineTo(x - h * 0.4, y + h);
-  }
-  p.stroke(k.rail, 2.4, 0.6);
-  // The book, face down like a roof, open at the last page read.
-  p.oval(500, 386, 92, 7).fill(k.groundDark, 0.9);
-  p.corners([[402, 382], [494, 212], [508, 212], [596, 382], [584, 384], [501, 230], [414, 384]]).fill(k.pageEdge);
-  p.corners([[410, 380], [501, 226], [588, 380]]).fill(k.groundDark);
-  p.corners([[410, 380], [501, 226], [501, 380]]).fill(k.beam, 0.32);
-  for (let i = 0; i < 3; i++) p.corners([[407 + i * 5, 381], [499 + i, 216 + i * 5]], true).stroke(k.page, 2.6);
-  for (let i = 0; i < 3; i++) p.corners([[592 - i * 5, 381], [503 - i, 216 + i * 5]], true).stroke(k.page, 2.6);
-  p.corners([[392, 380], [402, 384], [501, 214], [501, 200]]).fill(k.coverPale);
-  p.corners([[608, 380], [598, 384], [501, 214], [501, 200]]).fill(k.cover);
-  p.corners([[493, 212], [501, 199], [509, 212], [501, 221]]).fill(k.spine);
-  p.curve([[501, 218], [505, 250], [497, 276], [503, 302]], true).stroke(k.ribbon, 4.5);
-  p.line('一冊に一枚、しおりつき。', 34, 48, { face: 'gothic', size: 17, weight: 500, ink: k.ink });
-  p.line('お近くの書店で', 34, 74, { face: 'gothic', size: 17, weight: 500, ink: k.ink });
-  p.line('読み終えたら、', 32, 238, { face: 'mincho', size: 45, weight: 700, ink: k.ink, tight: 0.35, track: 0.03 });
-  p.line('終点だった。', 112, 292, { face: 'mincho', size: 45, weight: 700, ink: k.ink, tight: 0.35, track: 0.03 });
-  p.line([['灯台文庫 ', 1.1], ['夏の48冊', 1]], 104, 332, { face: 'mincho', size: 26, weight: 800, ink: k.cover, track: 0.04 });
+  p.line('一冊に一枚、しおりつき。', 570, 48, { face: 'mincho', size: 17, weight: 600, ink: k.type, align: 'right', track: 0.06, tight: 0.3 });
+  p.line('お近くの書店で', 570, 74, { face: 'mincho', size: 17, weight: 600, ink: k.type, align: 'right', track: 0.06 });
+  p.line('読み終えたら、', 292, 230, { face: 'mincho', size: 41, weight: 700, ink: k.ink, tight: 0.4, track: 0.04, fit: 290 });
+  p.line('終点だった。', 292, 284, { face: 'mincho', size: 41, weight: 700, ink: k.ink, tight: 0.3, track: 0.04 });
+  p.line([['灯台文庫 ', 1.15], ['夏の48冊', 1]], 292, 350, { face: 'mincho', size: 28, weight: 800, ink: k.type, track: 0.075 });
 }
 
 function stampRally(p: Print): void {
@@ -1109,18 +1036,17 @@ function stampRally(p: Print): void {
   // The prize, in the corner.
   p.at(560, 338, -0.3, 1, () => {
     const r = 82;
-    const wedge = (reach: number): void => {
-      c.beginPath();
-      c.moveTo(0, -r * 0.62);
-      c.arc(0, -r * 0.62, reach, Math.PI * 0.24, Math.PI * 0.8);
-      c.closePath();
-    };
-    wedge(r * 1.5);
-    p.fill(k.rind);
-    wedge(r * 1.4);
-    p.fill(k.rindPale);
-    wedge(r * 1.31);
-    p.fill(k.flesh);
+    const wedge = (reach: number): Dot[] => [[0, -r * 0.62, 1], ...Array.from({ length: 6 }, (_, i): Dot => {
+      const turn = Math.PI * (0.24 + 0.112 * i);
+      return [Math.cos(turn) * reach, -r * 0.62 + Math.sin(turn) * reach, i === 0 || i === 5 ? 1 : 0];
+    })];
+    drawn(p, wedge(r * 1.5), k.rind, k.line, 2.6);
+    shape(p, wedge(r * 1.41)).fill(k.rindPale);
+    shape(p, wedge(r * 1.31)).fill(k.flesh);
+    p.inside(() => shape(p, wedge(r * 1.31)), () => {
+      shape(p, [[0, -54, 1], [14, -10], [10, 26], [-20, 70, 1], [90, 90, 1], [90, -54, 1]]).fill(k.fleshShade);
+      ink(p, k.card, [[[-12, -26, 0.5], [-28, 4, 5], [-44, 28, 0.5]]], 0.75);
+    });
     for (const [x, y] of [[-24, 8], [-4, 18], [16, 10], [-40, 30], [-14, 38], [10, 40], [34, 26], [-2, -8]] as const) p.oval(x, y, 2.6, 4.2, x * 0.012).fill(k.seed);
   });
   p.line('すいか一玉が当たる！', 30, 334, { face: 'round', size: 46, ink: k.vermilion, tight: 0.55, fit: 440 });
@@ -1132,90 +1058,52 @@ function stampRally(p: Print): void {
 
 function beach(p: Print): void {
   const k = POSTER.beach;
-  const { c, random } = p;
-  p.ground(p.down(0, 200, k.high, k.low));
-  heapedCloud(p, 420, 196, 250, 172, k.cloud, k.cloudShade);
-  p.box(-20, 194, W + 40, 110, p.down(194, 296, k.sea, [k.sea, 0.35], [k.shore, 1]));
-  p.dabs(0, 200, W, 60, 26, 90, 2.4, k.surf, 0.45);
-  const edge = [[-20, 290], [70, 298], [180, 286], [300, 297], [420, 288], [520, 296], [620, 286]] as const;
-  p.ridge(edge.map(([x, y]) => [x, y - 9] as const), 420, k.surf);
-  p.ridge(edge.map(([x, y]) => [x, y + 2] as const), 420, k.sandDark);
-  p.ridge(edge.map(([x, y]) => [x, y + 9] as const), 420, k.sand);
-  p.curve(edge.map(([x, y]) => [x, y - 24] as const), true).stroke(k.surf, 3, 0.7);
-  c.beginPath();
-  for (let i = 0; i < 50; i++) {
-    const [x, y] = [random.next() * W, 312 + random.next() * 88];
-    c.moveTo(x + 1.2, y);
-    c.arc(x, y, 1.1, 0, TAU);
-  }
-  p.fill(k.sandDark, 0.8);
-  // The last of the track, and the stop at its end.
-  p.corners([[620, 352], [424, 336], [424, 341], [620, 360]]).fill(k.stop);
-  p.corners([[620, 376], [424, 354], [424, 360], [620, 385]]).fill(k.stop);
-  c.beginPath();
-  for (let i = 0; i < 6; i++) {
-    c.moveTo(444 + i * 33, 334 + i * 3);
-    c.lineTo(436 + i * 33, 366 + i * 3.6);
-  }
-  p.stroke(k.stop, 5, 0.75);
-  p.at(426, 340, 0, 1, () => {
-    p.corners([[-10, 18], [0, -48], [8, -48], [10, 18]]).fill(k.stop);
-    p.corners([[2, -44], [50, 8], [44, 13], [0, -30]]).fill(k.stop);
-    p.box(-21, -64, 42, 19, k.stop);
-    p.box(-17, -60, 34, 11, k.stopRed);
-    p.box(-5, -60, 10, 11, k.white);
-  });
-  // A parasol and a swim ring.
-  p.at(360, 312, 0.12, 0.8, () => {
-    p.box(-1.7, -40, 3.4, 60, k.stop);
-    p.inside(
-      () => p.oval(0, -32, 40, 31, 0, Math.PI, TAU),
-      () => {
-        p.box(-50, -70, 100, 50, k.red);
-        p.corners([[0, -66], [-27, -30], [-11, -30]]).fill(k.white);
-        p.corners([[0, -66], [27, -30], [11, -30]]).fill(k.white);
-      },
-    );
-  });
-  p.oval(384, 334, 17, 9).stroke(k.red, 8);
-  c.setLineDash([9, 9]);
-  p.oval(384, 334, 17, 9).stroke(k.white, 8);
-  c.setLineDash([]);
-  p.line('終点から歩いて5分', 30, 40, { face: 'gothic', size: 18, weight: 700, ink: k.white });
-  p.line('燕ヶ浜観光協会', 30, 66, { face: 'gothic', size: 15, weight: 600, ink: k.white });
-  p.line([['海開き ', 1.32], ['7', 1.15], ['月', 0.8], ['18', 1.15], ['日(土)', 0.8]], 27, 249, { face: 'mincho', size: 42, weight: 900, ink: k.white, tight: 0.3, fit: 352 });
-  p.line('燕ヶ浜海水浴場', 28, 357, { face: 'gothic', size: 41, weight: 900, ink: k.navy, fit: 290 });
-  p.line('8月23日(日)まで 午前9時〜午後4時', 30, 387, { face: 'gothic', size: 21, weight: 700, ink: k.navy, tight: 0.2, fit: 288 });
+  p.line('終点から歩いて5分', 30, 42, { face: 'gothic', size: 18, weight: 700, ink: k.white });
+  p.line('燕ヶ浜観光協会', 30, 67, { face: 'gothic', size: 15, weight: 600, ink: k.white });
+  p.line('海開き', 22, 247, { face: 'mincho', size: 65, weight: 900, ink: k.white, tight: 0.35, edge: [k.deep, 2.4] });
+  p.line([['7', 1.3], ['月', 1], ['18', 1.3], ['日(土)', 1]], 27, 301, { face: 'gothic', size: 28, weight: 900, ink: k.deep, track: 0.02 });
+  p.line('燕ヶ浜海水浴場', 26, 348, { face: 'gothic', size: 40, weight: 900, ink: k.navy, fit: 300 });
+  p.line('8月23日(日)まで 午前9時〜午後4時', 28, 379, { face: 'gothic', size: 20, weight: 700, ink: k.navy, tight: 0.2, fit: 296 });
 }
 
 function wagashi(p: Print): void {
   const k = POSTER.wagashi;
   p.ground(k.ground);
   p.ground(p.round(330, 290, 330, [k.groundPale, 0, 1], [k.groundPale, 0.4, 0.75], [k.groundPale, 1, 0]));
-  // The long plate, its foot in shade.
-  p.oval(330, 344, 168, 32).fill(k.plateEdge, 0.25);
-  p.rounded(176, 288, 308, 62, 24).fill(k.plateEdge);
-  p.rounded(176, 282, 308, 60, 24).fill(k.plate);
-  p.rounded(188, 289, 284, 45, 18).stroke(k.plateEdge, 1.6, 0.7);
-  // The leaf under the bar.
-  p.curve([[190, 330], [236, 304], [320, 300], [402, 318], [330, 330], [240, 336]]).fill(k.leaf);
-  p.curve([[192, 329], [280, 316], [400, 318]], true).stroke(k.leafPale, 1.8);
-  // The bar, its slice laid down before it.
+  // The long plate of glazed clay, its foot in shade.
+  p.oval(338, 350, 176, 26).fill(k.shadow, 0.6);
+  drawn(p, [[178, 300, 1], [184, 332], [206, 350, 1], [456, 350, 1], [478, 332], [484, 300, 1]], k.plateEdge, k.plateLine, 2, () => shape(p, [[330, 290, 1], [420, 336], [440, 360, 1], [500, 360, 1], [500, 290, 1]]).fill(k.plateLine, 0.45));
+  drawn(p, [[176, 306], [182, 288], [204, 282], [330, 281], [456, 282], [478, 288], [484, 306], [478, 334], [456, 341], [330, 342], [204, 341], [182, 334]], k.plate, k.plateLine, 1.5, () => {
+    contour(p, [[190, 308], [196, 293], [212, 289], [330, 288], [448, 289], [466, 293], [471, 308], [466, 327], [448, 333], [330, 334], [212, 333], [196, 327]], k.plateEdge, 1.8);
+    ink(p, k.type, [[[182, 318, 0.5], [180, 304, 3.4], [186, 291, 0.5]], [[196, 285.6, 0.5], [250, 284.6, 2], [310, 285, 0.5]]]);
+  });
+  // The leaf under the bar, half of it turned from the light, and the bar's shade on it.
+  drawn(p, [[186, 331, 1], [236, 304], [320, 300], [408, 318, 1], [330, 332], [240, 338]], k.leaf, k.leafLine, 1.6, () => {
+    shape(p, [[180, 332, 1], [280, 317], [412, 318, 1], [330, 340], [230, 346, 1]]).fill(k.leafShade);
+    p.corners([[206, 314], [366, 314], [388, 290], [430, 330], [360, 324], [214, 324]]).fill(k.leafLine, 0.6);
+  });
+  ink(p, k.leafPale, [[[188, 330.5, 0.5], [280, 317, 1.8], [404, 318, 0.4]]]);
+  // The bar of clear jelly, its slice laid down before it.
   const bar = (x: number, y: number, w: number, h: number): void => {
     p.corners([[x, y], [x + 22, y - 24], [x + w + 22, y - 24], [x + w, y]]).fill(k.jellyTop);
     p.corners([[x + w, y], [x + w + 22, y - 24], [x + w + 22, y + h - 24], [x + w, y + h]]).fill(k.jellySide);
     p.box(x, y, w, h, p.down(y, y + h, k.jelly, k.jellySide));
-    p.corners([[x + 4, y + 2.5], [x + w - 3, y + 2.5]], true).stroke(k.wet, 2.4, 0.95);
-    p.corners([[x + 28, y - 18], [x + w * 0.72, y - 18]], true).stroke(k.wet, 4, 0.55);
-    p.box(x + 5, y + 8, 5, h - 15, k.wet, 0.3);
+    // The light it lets through near its foot, and the room's window on its top.
+    shape(p, [[x + 2, y + h - 2, 1], [x + 8, y + h - 14], [x + w * 0.5, y + h - 9], [x + w - 4, y + h - 2, 1]]).fill(k.glow, 0.55);
+    p.corners([[x + 22, y - 6], [x + 34, y - 19], [x + 74, y - 19], [x + 62, y - 6]]).fill(k.wet, 0.85);
+    p.corners([[x + 68, y - 6], [x + 80, y - 19], [x + 88, y - 19], [x + 76, y - 6]]).fill(k.wet, 0.7);
+    ink(p, k.wet, [[[x + 2, y + 1, 1.4], [x + w * 0.5, y + 1.4, 2.6], [x + w, y + 0.6, 1.4]], [[x + 6, y + 8, 0.6], [x + 6.6, y + 22, 3.6], [x + 6, y + 36, 0.6]]]);
+    ink(p, k.line, [
+      [[x, y + h, 2], [x, y, 1.2], [x + 22, y - 24, 1], [x + w + 22, y - 24, 1.6], [x + w + 22, y + h - 24, 2.4], [x + w, y + h, 2.4], [x, y + h, 2]].map(([a, b, d]) => [a!, b!, d!] as const),
+    ].flatMap((line) => line.slice(1).map((to, i) => [line[i]!, to] as const)));
+    ink(p, k.line, [[[x + w, y, 0.8], [x + w, y + h, 1.8]], [[x + w, y, 1], [x + w + 22, y - 24, 0.8]]]);
   };
   bar(212, 262, 150, 52);
   p.at(414, 304, 0, 1, () => {
-    p.corners([[-30, 14], [-14, -30], [34, -30], [18, 14]]).fill(k.jellyTop);
-    p.corners([[-30, 14], [18, 14], [18, 24], [-30, 24]]).fill(k.jelly);
-    p.corners([[18, 14], [34, -30], [34, -20], [18, 24]]).fill(k.jellySide);
-    p.corners([[-24, 9], [-10, -25]], true).stroke(k.wet, 3.4, 0.8);
-    p.corners([[-26, 15.5], [15, 15.5]], true).stroke(k.wet, 2, 0.9);
+    drawn(p, [[-30, 14, 1], [18, 14, 1], [18, 24, 1], [-30, 24, 1]], k.jelly, k.line, 1.6);
+    drawn(p, [[18, 14, 1], [34, -30, 1], [34, -20, 1], [18, 24, 1]], k.jellySide, k.line, 1.6);
+    drawn(p, [[-30, 14, 1], [-14, -30, 1], [34, -30, 1], [18, 14, 1]], k.jellyTop, k.line, 1.6, () => p.corners([[-20, 6], [-9, -24], [5, -24], [-6, 6]]).fill(k.wet, 0.8));
+    ink(p, k.wet, [[[-28, 14.6, 1], [-4, 15, 2.2], [17, 14.6, 1]]]);
   });
   p.column('涼を、', 560, 196, { face: 'mincho', size: 37, weight: 700, ink: k.type, tight: 0.4, track: 0.03 });
   p.column('切り分ける。', 513, 196, { face: 'mincho', size: 37, weight: 700, ink: k.type, tight: 0.5, fit: 196 });
@@ -1301,12 +1189,16 @@ function mosquitoCoil(p: Print): void {
     }
   };
   c.lineCap = 'butt';
-  spiral(5);
+  spiral(3);
+  p.stroke(k.coilLine, 27);
+  spiral(4);
   p.stroke(k.coilDark, 23);
   spiral(0);
   p.stroke(k.coil, 22);
-  spiral(-5);
-  p.stroke(k.coilPale, 4, 0.8);
+  spiral(-4);
+  p.stroke(k.coilLight, 9, 0.9);
+  spiral(-7);
+  p.stroke(k.coilPale, 2.2, 0.9);
   c.lineCap = 'round';
   const end = 3.62 * TAU + 0.6;
   const [ex, ey] = [x + Math.cos(end) * 139, y + Math.sin(end) * 139];
@@ -1412,23 +1304,23 @@ function tatami(p: Print): void {
 
 /** All there are, by name. */
 export const SHEETS = {
-  fireworks: { kind: 'outing', tone: 'dark', draw: fireworks },
-  dayTicket: { kind: 'railway', tone: 'green', draw: dayTicket },
+  fireworks: { kind: 'outing', tone: 'dark', figure: { ground: [POSTER.fireworks.high, POSTER.fireworks.low, POSTER.fireworks.water], face: [434, 214, 518, 293], clear: [[412, 146, 600, 332], [334, 228, 428, 400]] }, draw: fireworks },
+  dayTicket: { kind: 'railway', tone: 'green', figure: { ground: [POSTER.dayTicket.high, POSTER.dayTicket.low, POSTER.dayTicket.field], face: [79, 232, 163, 315], clear: [[12, 131, 191, 321], [190, 318, 229, 400]] }, draw: dayTicket },
   mannersCicada: { kind: 'railway', tone: 'white', draw: mannersCicada },
   onsenInn: { kind: 'outing', tone: 'green', whole: true, draw: onsenInn },
   weeklyMagazine: { kind: 'reading', tone: 'white', whole: true, draw: weeklyMagazine },
   cramSchool: { kind: 'learning', tone: 'yellow', draw: cramSchool },
   barleyTea: { kind: 'food', tone: 'blue', draw: barleyTea },
-  ramune: { kind: 'food', tone: 'blue', draw: ramune },
+  ramune: { kind: 'food', tone: 'blue', figure: { ground: [POSTER.ramune.high, POSTER.ramune.sky, POSTER.ramune.low], face: [423, 238, 506, 315], clear: [[353, 159, 600, 320], [366, 320, 600, 400], [316, 217, 382, 400]] }, draw: ramune },
   clinic: { kind: 'town', tone: 'white', whole: true, draw: clinic },
   creditBank: { kind: 'town', tone: 'cream', draw: creditBank },
   museumGlass: { kind: 'outing', tone: 'white', draw: museumGlass },
   farmShop: { kind: 'food', tone: 'yellow', whole: true, draw: farmShop },
   flats: { kind: 'house', tone: 'blue', draw: flats },
-  drivingSchool: { kind: 'learning', tone: 'green', draw: drivingSchool },
-  paperbacks: { kind: 'reading', tone: 'cream', draw: paperbacks },
+  drivingSchool: { kind: 'learning', tone: 'green', figure: { ground: [POSTER.drivingSchool.high, POSTER.drivingSchool.low, POSTER.drivingSchool.grass], face: [432, 199, 548, 292], clear: [[390, 107, 594, 390], [339, 228, 425, 400]] }, draw: drivingSchool },
+  paperbacks: { kind: 'reading', tone: 'cream', figure: { ground: [POSTER.paperbacks.high, POSTER.paperbacks.mauve, POSTER.paperbacks.low], face: [97, 252, 196, 328], clear: [[16, 148, 212, 400], [119, 315, 267, 400]] }, draw: paperbacks },
   stampRally: { kind: 'outing', tone: 'cream', whole: true, draw: stampRally },
-  beach: { kind: 'outing', tone: 'blue', whole: true, draw: beach },
+  beach: { kind: 'outing', tone: 'blue', whole: true, figure: { ground: [POSTER.beach.high, POSTER.beach.low, POSTER.beach.sand], face: [423, 221, 520, 306], clear: [[357, 148, 587, 316], [336, 261, 388, 400]] }, draw: beach },
   wagashi: { kind: 'food', tone: 'dark', draw: wagashi },
   newspaper: { kind: 'reading', tone: 'white', draw: newspaper },
   mosquitoCoil: { kind: 'house', tone: 'dark', draw: mosquitoCoil },
@@ -1438,3 +1330,7 @@ export const SHEETS = {
 
 export type SheetName = keyof typeof SHEETS;
 export const SHEET_NAMES = Object.keys(SHEETS) as SheetName[];
+
+/** The sheets with a figure. */
+export type FigureName = { [Name in SheetName]: (typeof SHEETS)[Name] extends { readonly figure: Figure } ? Name : never }[SheetName];
+export const hasFigure = (name: SheetName): name is FigureName => 'figure' in SHEETS[name];

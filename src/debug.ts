@@ -105,7 +105,7 @@ export interface DebugHandle {
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
   readonly bakeTimes: BakeTimes;
-  /** The carriage's advertisements (render/posters/): whether they hang with their words, at the preset's size, how wide those that hang are (texels), and which hangs where. */
+  /** The carriage's advertisements (render/posters/): whether they hang with their words and figures, at the preset's size, how wide those that hang are (texels), and which hangs where. */
   readonly posters: { readonly printed: boolean; readonly texels: number; readonly sheets: readonly string[] };
   /** What is drawn of the platforms (render/fronts/): whether it all is, with its words. */
   readonly fronts: { readonly printed: boolean };
