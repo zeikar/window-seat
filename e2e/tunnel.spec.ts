@@ -11,6 +11,8 @@ import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersP
 
 const SEED = 7;
 const GRID = { cols: 80, rows: 45 };
+// Small: these read averages over the grid's blocks, and draw many frames.
+test.use({ viewport: SMALL_VIEWPORT });
 /** Where the resource test counts the pools as warm (m along the test seed's line). */
 const WARM_UNTIL = 8000;
 
@@ -170,7 +172,6 @@ test('outside a tunnel the frame is exactly the one without the reflection', asy
 
 test('the low sun rims a grab pole’s edge at Medium, and in a tunnel the rim is gone', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.setViewportSize(SMALL_VIEWPORT);
   await open(page, 'freeze=500&quality=medium');
   const lamps = tunnelLampPositions(firstTunnel());
   // Between two lamps, deep inside.

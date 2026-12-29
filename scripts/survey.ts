@@ -33,13 +33,13 @@ const ride = (name: string, query: string, from: number, every: number, carriage
 const RIDES: readonly SurveyRide[] = [
   ride('day-high', 'seed=11&time=day&weather=clear&quality=high', 900, 1660),
   ride('day-low', 'seed=91&time=day&weather=clear&quality=low', 1700, 2290),
-  ride('evening-high', 'seed=58&time=evening&weather=clear&quality=high', 1300, 1870),
+  ride('evening-high', 'seed=58&time=golden&weather=clear&quality=high', 1300, 1870),
   ride('dusk-medium', 'seed=23&time=dusk&weather=clear&quality=medium', 700, 1430),
   ride('night-high', 'seed=37&time=night&weather=clear&quality=high', 1100, 1730),
   ride('rain-medium', 'seed=77&time=day&weather=rain&quality=medium', 600, 1910),
   ride('rain-night-low', 'seed=5&time=night&weather=rain&quality=low', 1500, 2110),
   ride('seat-day', 'seed=64&time=day&weather=clear&quality=medium', 800, 1570, true),
-  ride('seat-evening', 'seed=42&time=evening&weather=clear&quality=high', 1900, 1790, true),
+  ride('seat-evening', 'seed=42&time=golden&weather=clear&quality=high', 1900, 1790, true),
 ];
 
 const PICTURES = 12;
@@ -47,7 +47,7 @@ const COLUMNS = 3;
 const VIEW = { width: 1280, height: 720 };
 const SHEET_PICTURE_WIDTH = 660;
 /** So many rides at once: each draws on the CPU, with several threads of its own. */
-const AT_ONCE = 2;
+const AT_ONCE = Number(process.env.AT_ONCE ?? 2);
 
 function chosen(args: readonly string[]): SurveyRide[] {
   if (args.length === 0) return [...RIDES];
@@ -63,7 +63,7 @@ function chosen(args: readonly string[]): SurveyRide[] {
 /** Take a ride's pictures, as data URLs, with where each was taken (m). */
 async function photograph(browser: Browser, url: string, r: SurveyRide): Promise<{ at: number; picture: string }[]> {
   const page = await browser.newPage({ viewport: VIEW });
-  await page.goto(`${url}?${r.query}&freeze=${r.from}`);
+  await page.goto(`${url}?${r.query}&freeze=${r.from}`, { timeout: 120_000 });
   await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 6, null, { timeout: 120_000 });
   await page.evaluate((carriage) => window.__windowSeat!.setCarriageVisible(carriage), r.carriage);
   const out: { at: number; picture: string }[] = [];
@@ -106,6 +106,7 @@ async function main(args: readonly string[]): Promise<void> {
         const pictures = await photograph(browser, url, r);
         await sheet(browser, pictures, join(out, `${r.name}.jpg`));
         for (const { at } of pictures) index.push(`${r.name}\t?${r.query}&freeze=${Math.round(at)}`);
+        writeFileSync(join(out, 'index.txt'), `${index.join('\n')}\n`);
         console.log(`survey: ${r.name}`);
       }
     };
@@ -114,7 +115,6 @@ async function main(args: readonly string[]): Promise<void> {
     await browser.close();
     await server.close();
   }
-  writeFileSync(join(out, 'index.txt'), `${index.join('\n')}\n`);
   console.log(`survey: ${rides.length * PICTURES} pictures on ${rides.length} sheets in ${out}`);
 }
 

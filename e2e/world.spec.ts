@@ -69,6 +69,8 @@ const SAME_MAX = 2;
 const DIFFERENT_MEAN = 4;
 
 test('loading without a seed writes ?seed= into the URL, and reloading it renders the same line', async ({ page }) => {
+  // Two loads, compared as block averages: drawn small, like the next test's.
+  await page.setViewportSize(SMALL_VIEWPORT);
   const errors = collectErrors(page);
   await page.goto('./?freeze=800');
   await ready(page);
@@ -114,6 +116,7 @@ test('the same seed and freeze distance render the same frame; another seed diff
 });
 
 test('frozen, the ride, the carriage and the sky hold still and every frame is the same', async ({ page }) => {
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=9&freeze=1234.5');
   await ready(page);
   const pose = () =>
@@ -174,6 +177,7 @@ test('the scenery moves through the window while the interior holds still', asyn
 });
 
 test('the ride moves the world on its own when not frozen', async ({ page }) => {
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=9');
   await ready(page);
   // It starts standing at a station: ride on through the stop first.
@@ -183,6 +187,8 @@ test('the ride moves the world on its own when not frozen', async ({ page }) => 
 });
 
 test('fastForward rejects a step that would never advance', async ({ page }) => {
+  // Nothing is looked at.
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto('./?seed=9&freeze=0');
   await ready(page);
   for (const step of [0, -1, Number.NaN]) {

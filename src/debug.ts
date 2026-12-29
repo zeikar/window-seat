@@ -20,6 +20,7 @@ import {
 } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
 import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
+import { treePainter } from './render/forests';
 import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
@@ -360,6 +361,11 @@ export interface DebugHandle {
    * differs, an equal one is a hash collision. For equality checks, not a cryptographic hash.
    */
   frameDigest(): { width: number; height: number; digest: string };
+  /**
+   * Paint at once the trees' pictures still to come, a few a frame over the ride's first ones (render/forests.ts):
+   * each may shift the edge of one in view, its neighbour in the atlas, by a level.
+   */
+  paintTrees(): void;
   /**
    * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
    * starts at or after `from` (m), as plain data (world distances), or null when none comes
@@ -902,6 +908,10 @@ export function installDebugHandle(
         }
       }
       return out;
+    },
+    paintTrees() {
+      const painter = treePainter(look);
+      painter.paint([...painter.pictures.keys()]);
     },
     frameDigest() {
       engine.renderFrame();

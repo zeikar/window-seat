@@ -182,11 +182,28 @@ export function clearOfFeatures(
   clearance = VILLAGE_FEATURE_CLEARANCE_M,
 ): boolean {
   for (const f of features) {
-    if (f.kind === 'station' && lateral0 >= STATION_YARD_LATERAL_M) continue;
-    const reach = f.kind === 'tunnel' && lateral0 < TUNNEL_HILL_OUTER ? tunnelHillReach(Math.min(lateral1, TUNNEL_HILL_OUTER)) : 0;
+    const reach = featureReach(f, lateral0, lateral1);
     if (x1 > f.start - reach - clearance && x0 < f.end + reach + clearance) return false;
   }
   return true;
+}
+
+/** How far a feature reaches past its extent along the line for an area from `lateral0` out to `lateral1` (m); -Infinity where it doesn't reach the area at all. */
+function featureReach(f: LineFeature, lateral0: number, lateral1: number): number {
+  if (f.kind === 'station' && lateral0 >= STATION_YARD_LATERAL_M) return -Infinity;
+  return f.kind === 'tunnel' && lateral0 < TUNNEL_HILL_OUTER ? tunnelHillReach(Math.min(lateral1, TUNNEL_HILL_OUTER)) : 0;
+}
+
+/** The part of [x0, x1] (world m) that {@link clearOfFeatures} leaves of such an area: what lies by one of its ends, as a crossing does by a parcel's, moves that end in. */
+export function clearRun(features: readonly LineFeature[], x0: number, x1: number, lateral0: number, lateral1: number): readonly [from: number, to: number] {
+  let [from, to] = [x0, x1];
+  for (const f of features) {
+    const reach = featureReach(f, lateral0, lateral1) + VILLAGE_FEATURE_CLEARANCE_M;
+    if (x1 <= f.start - reach || x0 >= f.end + reach) continue;
+    if (f.start + f.end < x0 + x1) from = Math.max(from, f.end + reach);
+    else to = Math.min(to, f.start - reach);
+  }
+  return [from, to];
 }
 
 /**
