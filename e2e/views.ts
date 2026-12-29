@@ -133,12 +133,13 @@ export async function frameCounts(page: Page): Promise<RenderMeasure> {
  * dt = 0), and another drawn after them: the two drawn frames' digests, and the first one's
  * counts and state. All in one call, as each call from the test's side waits behind the frames
  * the loop draws meanwhile (a second or more each at Ultra on CI). The advertisements are printed
- * first, as they change the picture once.
+ * first, as they change the picture once, and the trees still to be painted now, as each may shift an edge in view.
  */
 export async function drawFrozen(page: Page) {
   await postersPrinted(page);
   return page.evaluate(async () => {
     const h = window.__windowSeat!;
+    h.paintTrees();
     const first = h.frameDigest();
     const { quality, renderInfo, pipeline, skyLight } = h;
     const next = h.frames + 2;
