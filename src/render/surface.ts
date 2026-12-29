@@ -149,6 +149,8 @@ export function lampOnAt(u: number): number | null {
   const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
   return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
+/** How much a kind of a map's lamps shines that is no lamp but grown land: next to nothing, which keeps it out of the `wash`, and by which the rain knows it, for no puddle lies on it (#300). */
+export const LAND = 1e-4;
 const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
 /**
@@ -691,8 +693,13 @@ void main() {
   if (uWet > 0.0 && uEnvSky > 0.5) {
     float up = smoothstep(0.35, 0.9, n.y);
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
-    color = soaked(color, wet, 1.0 - up);
-    if (up > 0.0) {
+    // Grown land in a map (LAND) drinks it, as the open fields' grass does.
+    bool land = false;
+    #ifdef USE_SURFACE_MAP
+      land = vGlow.y < 0.0 && vGlow.y > ${(-2 * LAND).toFixed(4)};
+    #endif
+    color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
+    if (up > 0.0 && !land) {
       color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
     }

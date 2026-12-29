@@ -22,6 +22,8 @@ import { GLORIES } from './fronts/glory';
 import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
 import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES } from './stationMakes';
+import { HOUSE_LAMPS } from './houseMesh';
+import { LAND } from './surface';
 import { MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
 
 // The station's one mesh: every quad faces where its normal says, stays with its props and out of
@@ -277,5 +279,13 @@ describe('the station mesh', () => {
       expect(open.v0 + y).toBeCloseTo(shut.v0, 6);
       expect(open.u0).toBe(shut.u0);
     }
+  });
+
+  it('has a mark for the land behind it that no lamp shares: beyond the lamps’ light, and with no puddles', () => {
+    const { land } = STATION_LAMP_KIND;
+    const { x, y, z, w: shine } = STATION_LAMPS[land]!;
+    expect([x, y, z, shine]).toEqual([0, 0, -LAND, LAND]);
+    // No other kind of lamp, nor any house's, is taken for it.
+    for (const k of [...STATION_LAMPS.filter((_, i) => i !== land), ...HOUSE_LAMPS]) expect(k.z < 0 && k.z > -2 * LAND).toBe(false);
   });
 });
