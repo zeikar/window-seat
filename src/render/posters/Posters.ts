@@ -46,10 +46,13 @@ export type WhenIdle = (work: (left: () => number) => void) => void;
 
 const whenIdle: WhenIdle = (work) => {
   if (typeof requestIdleCallback === 'function') {
+    const asked = performance.now();
     requestIdleCallback(
       (deadline) => {
-        // A page with no idle time draws slow frames: a few sheets in each don't show, and one a frame would take half a minute.
-        const until = performance.now() + POSTER_IDLE.lateMs;
+        // A page with no idle time draws slow frames: a share of the wait for this moment doesn't show in the next of
+        // them, and one sheet a frame would take half a minute.
+        const now = performance.now();
+        const until = now + Math.max(POSTER_IDLE.lateMs, (now - asked) * POSTER_IDLE.lateShare);
         work(deadline.didTimeout ? () => until - performance.now() : () => deadline.timeRemaining());
       },
       { timeout: POSTER_IDLE.waitMs },

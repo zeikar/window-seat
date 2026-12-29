@@ -337,14 +337,14 @@ void keepLoadingFont(
   (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
 ).then(() => engine.redraw());
 // The advertisements' faces beside it, for sheets that hang wordless meanwhile: small ones at first, and at
-// their full size where a face fails, or is still not there some seconds into the ride.
+// their full size where a face fails, or is still not there some seconds into the ride. The first picture never waits for them.
 void keepLoadingFont(
   loadPosterFonts(document.fonts),
   (error) => {
     console.warn('window-seat: the advertisements\' fonts did not load; they are asked for again', error);
-    posters.fontsLate();
+    void pictured.then(() => posters.fontsLate());
   },
-).then(() => posters.fontsReady());
+).then(() => pictured).then(() => posters.fontsReady());
 void pictured.then(() => setTimeout(() => posters.fontsLate(), POSTER_FACES_LATE_S * 1000));
 
 watchReducedMotion(window, (reduced) => {

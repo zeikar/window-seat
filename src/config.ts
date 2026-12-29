@@ -1713,11 +1713,12 @@ export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
 /**
  * The carriage's advertisements (render/posters/): the margin round each in their texture, a share of its width; the width (texels) of the
  * first, wordless printing, which the start waits for; and the longest wait (ms) for an idle moment to
- * print in, how long it prints at a time where none came, and the pause where a browser tells of none.
+ * print in, how long it prints at a time where none came (at the least, and as a share of the wait), and
+ * the pause where a browser tells of none.
  */
 export const POSTER_GUTTER = 1 / 48;
 export const POSTER_FIRST_TEXELS = 144;
-export const POSTER_IDLE = { waitMs: 120, lateMs: 16, elseMs: 30 } as const;
+export const POSTER_IDLE = { waitMs: 120, lateMs: 16, lateShare: 0.25, elseMs: 30 } as const;
 /** How long (s) after the first picture the advertisements wait for their faces before they are printed at full size without words. */
 export const POSTER_FACES_LATE_S = 2;
 
