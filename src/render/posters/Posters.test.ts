@@ -5,7 +5,7 @@ import { PRESETS } from '../quality';
 import { atlasSize, cellOf } from './atlas';
 import { POSTER_PLACES } from './hang';
 import { Posters, type PosterSurface } from './Posters';
-import { hasFigure } from './sheets';
+import { hasPicture } from './sheets';
 import { posterUpload } from './upload';
 
 /** The parts a figure of the test's is drawn in. */
@@ -62,7 +62,7 @@ const all = (moment: () => boolean): number => {
 };
 
 /** The parts of all the figures that hang. */
-const partsOf = (posters: Posters): number => posters.sheets.filter(hasFigure).length * PARTS;
+const partsOf = (posters: Posters): number => posters.sheets.filter(hasPicture).length * PARTS;
 
 /** A renderer that keeps what it is asked to send. */
 function gpu() {
@@ -106,7 +106,7 @@ describe('Posters', () => {
       expect(surfaces[1]!.sheets).toBe(n);
       expect(texture.version).toBe(version);
       expect(posters.printed).toBe(false);
-      if (hasFigure(name)) for (let part = 0; part < PARTS; part++) {
+      if (hasPicture(name)) for (let part = 0; part < PARTS; part++) {
         moment();
         expect(surfaces[1]!.parts).toBe(++parts);
         // Read after each part, or the canvas would put the drawing off to the last of them.

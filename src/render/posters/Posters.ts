@@ -6,7 +6,7 @@ import { atlasSize, cellOf } from './atlas';
 import type { drawFigure } from './figures/figures';
 import { hangPosters } from './hang';
 import { Print, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
-import { hasFigure, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
+import { hasPicture, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
@@ -77,8 +77,8 @@ export function* printSheet(context: PrintContext, name: SheetName, place: numbe
   context.setTransform(scale, 0, 0, scale, x + gutter, y + gutter);
   // Every copy of a sheet is the same one, whatever the line.
   const print = new Print(context, words, SHEET_NAMES.indexOf(name) + 1, texels <= POSTER_FIRST_TEXELS);
-  if (hasFigure(name)) {
-    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].figure.ground));
+  if (hasPicture(name)) {
+    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].picture.ground));
     if (figures) yield* figures(context, name);
     print.onPaper();
   }

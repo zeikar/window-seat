@@ -1268,6 +1268,15 @@ export const POSTER_FIGURES = {
     band: { ink: 0x151a2b, deep: 0x222b44, mid: 0x35456c, light: 0xa3aad0 },
     mark: { yellow: 0xfee71a, yellowShade: 0xd6b51b, green: 0x0b9e66, frame: 0x3d3d43, white: 0xefeff2, whiteShade: 0xc9cad2, ink: 0x2e2c31 },
   },
+  manners: {
+    ground: { high: 0xeff1e8, low: 0xdbe3d3 },
+  },
+  onsen: {
+    sky: { high: 0xe79a7d, low: 0xf9d7a4 },
+  },
+  flats: {
+    sky: { high: 0x233d63, low: 0x5d84ab },
+  },
 } as const;
 
 /**

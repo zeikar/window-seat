@@ -17,11 +17,15 @@ import { SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH, type Print } from './print';
 /** A part of a sheet, in its units. */
 export type Box = readonly [left: number, top: number, right: number, bottom: number];
 
-/** A sheet's figure (figures/): the colours of the ground under the drawing, from the top down, which hang alone until it has come; her face from the eyes to the chin; and what else no word may stand on, her head with its hair and hat, and her hands with what they hold. */
-export interface Figure {
+/**
+ * A sheet's drawing (figures/), of a figure or of a place or thing without one: the colours of the ground under it, from the top down, which hang
+ * alone until it has come; what no word may stand on, a figure's head with its hair and hat first, and her hands with what they
+ * hold; and her face from the eyes to the chin.
+ */
+export interface Picture {
   readonly ground: readonly [high: number, middle: number, low: number];
-  readonly face: Box;
   readonly clear: readonly Box[];
+  readonly face?: Box;
 }
 
 /** What two sheets beside each other must not share: the kind of thing, and the ground's tone. */
@@ -30,8 +34,8 @@ export interface Sheet {
   readonly tone: 'white' | 'cream' | 'yellow' | 'green' | 'blue' | 'dark';
   /** Crowded enough to hang beside the window, where a sheet is seen whole. */
   readonly whole?: true;
-  /** Never two of them side by side (hang.ts). */
-  readonly figure?: Figure;
+  /** Never two with a face on them side by side (hang.ts). */
+  readonly picture?: Picture;
   readonly draw: (p: Print) => void;
 }
 
@@ -1304,23 +1308,23 @@ function tatami(p: Print): void {
 
 /** All there are, by name. */
 export const SHEETS = {
-  fireworks: { kind: 'outing', tone: 'dark', figure: { ground: [POSTER.fireworks.high, POSTER.fireworks.low, POSTER.fireworks.water], face: [434, 214, 518, 293], clear: [[412, 146, 600, 332], [334, 228, 428, 400]] }, draw: fireworks },
-  dayTicket: { kind: 'railway', tone: 'green', figure: { ground: [POSTER.dayTicket.high, POSTER.dayTicket.low, POSTER.dayTicket.field], face: [79, 232, 163, 315], clear: [[12, 131, 191, 321], [190, 318, 229, 400]] }, draw: dayTicket },
-  mannersCicada: { kind: 'railway', tone: 'white', draw: mannersCicada },
-  onsenInn: { kind: 'outing', tone: 'green', whole: true, draw: onsenInn },
+  fireworks: { kind: 'outing', tone: 'dark', picture: { ground: [POSTER.fireworks.high, POSTER.fireworks.low, POSTER.fireworks.water], face: [434, 214, 518, 293], clear: [[412, 146, 600, 332], [334, 228, 428, 400]] }, draw: fireworks },
+  dayTicket: { kind: 'railway', tone: 'green', picture: { ground: [POSTER.dayTicket.high, POSTER.dayTicket.low, POSTER.dayTicket.field], face: [79, 232, 163, 315], clear: [[12, 131, 191, 321], [190, 318, 229, 400]] }, draw: dayTicket },
+  mannersCicada: { kind: 'railway', tone: 'white', picture: { ground: [POSTER.manners.paper, POSTER.manners.ground, POSTER.manners.rule], clear: [[430, 190, 520, 345]] }, draw: mannersCicada },
+  onsenInn: { kind: 'outing', tone: 'green', whole: true, picture: { ground: [POSTER.onsen.high, POSTER.onsen.low, POSTER.onsen.waterDeep], clear: [[30, 296, 108, 372]] }, draw: onsenInn },
   weeklyMagazine: { kind: 'reading', tone: 'white', whole: true, draw: weeklyMagazine },
   cramSchool: { kind: 'learning', tone: 'yellow', draw: cramSchool },
   barleyTea: { kind: 'food', tone: 'blue', draw: barleyTea },
-  ramune: { kind: 'food', tone: 'blue', figure: { ground: [POSTER.ramune.high, POSTER.ramune.sky, POSTER.ramune.low], face: [423, 238, 506, 315], clear: [[353, 159, 600, 320], [366, 320, 600, 400], [316, 217, 382, 400]] }, draw: ramune },
+  ramune: { kind: 'food', tone: 'blue', picture: { ground: [POSTER.ramune.high, POSTER.ramune.sky, POSTER.ramune.low], face: [423, 238, 506, 315], clear: [[353, 159, 600, 320], [366, 320, 600, 400], [316, 217, 382, 400]] }, draw: ramune },
   clinic: { kind: 'town', tone: 'white', whole: true, draw: clinic },
   creditBank: { kind: 'town', tone: 'cream', draw: creditBank },
   museumGlass: { kind: 'outing', tone: 'white', draw: museumGlass },
   farmShop: { kind: 'food', tone: 'yellow', whole: true, draw: farmShop },
-  flats: { kind: 'house', tone: 'blue', draw: flats },
-  drivingSchool: { kind: 'learning', tone: 'green', figure: { ground: [POSTER.drivingSchool.high, POSTER.drivingSchool.low, POSTER.drivingSchool.grass], face: [432, 199, 548, 292], clear: [[390, 107, 594, 390], [339, 228, 425, 400]] }, draw: drivingSchool },
-  paperbacks: { kind: 'reading', tone: 'cream', figure: { ground: [POSTER.paperbacks.high, POSTER.paperbacks.mauve, POSTER.paperbacks.low], face: [97, 252, 196, 328], clear: [[16, 148, 212, 400], [119, 315, 267, 400]] }, draw: paperbacks },
+  flats: { kind: 'house', tone: 'blue', picture: { ground: [POSTER.flats.high, POSTER.flats.low, POSTER.flats.floor], clear: [[400, 26, 600, 400]] }, draw: flats },
+  drivingSchool: { kind: 'learning', tone: 'green', picture: { ground: [POSTER.drivingSchool.high, POSTER.drivingSchool.low, POSTER.drivingSchool.grass], face: [432, 199, 548, 292], clear: [[390, 107, 594, 390], [339, 228, 425, 400]] }, draw: drivingSchool },
+  paperbacks: { kind: 'reading', tone: 'cream', picture: { ground: [POSTER.paperbacks.high, POSTER.paperbacks.mauve, POSTER.paperbacks.low], face: [97, 252, 196, 328], clear: [[16, 148, 212, 400], [119, 315, 267, 400]] }, draw: paperbacks },
   stampRally: { kind: 'outing', tone: 'cream', whole: true, draw: stampRally },
-  beach: { kind: 'outing', tone: 'blue', whole: true, figure: { ground: [POSTER.beach.high, POSTER.beach.low, POSTER.beach.sand], face: [423, 221, 520, 306], clear: [[357, 148, 587, 316], [336, 261, 388, 400]] }, draw: beach },
+  beach: { kind: 'outing', tone: 'blue', whole: true, picture: { ground: [POSTER.beach.high, POSTER.beach.low, POSTER.beach.sand], face: [423, 221, 520, 306], clear: [[357, 148, 587, 316], [336, 261, 388, 400]] }, draw: beach },
   wagashi: { kind: 'food', tone: 'dark', draw: wagashi },
   newspaper: { kind: 'reading', tone: 'white', draw: newspaper },
   mosquitoCoil: { kind: 'house', tone: 'dark', draw: mosquitoCoil },
@@ -1331,6 +1335,7 @@ export const SHEETS = {
 export type SheetName = keyof typeof SHEETS;
 export const SHEET_NAMES = Object.keys(SHEETS) as SheetName[];
 
-/** The sheets with a figure. */
-export type FigureName = { [Name in SheetName]: (typeof SHEETS)[Name] extends { readonly figure: Figure } ? Name : never }[SheetName];
-export const hasFigure = (name: SheetName): name is FigureName => 'figure' in SHEETS[name];
+/** The sheets with a drawing of their own, and whether one has a figure on it. */
+export type PictureName = { [Name in SheetName]: (typeof SHEETS)[Name] extends { readonly picture: Picture } ? Name : never }[SheetName];
+export const hasPicture = (name: SheetName): name is PictureName => 'picture' in SHEETS[name];
+export const hasFigure = (name: SheetName): boolean => (SHEETS[name] as Sheet).picture?.face !== undefined;
