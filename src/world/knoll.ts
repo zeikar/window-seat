@@ -164,9 +164,9 @@ export function knollOf(seed: number, k: number, stop: number, look: StationLook
   const gate = { ...steps.find((s) => s.lateral > lateral0 + KNOLL.gateM)!, painted: roll(12) < KNOLL.painted };
   // About its head a few trees close the sky, and a bush stands at either side of the last stone and one past it; two more break the long slope of the rise's end, the last nearly at its foot.
   const plants = ([
-    ['broadleaf', tree + 0.7, lateral1 - 1.5, 4.3],
+    ['broadleaf', tree + 0.7, lateral1 - 1.5, 5.4],
     ['cedar', tree + 3.1, lateral1 - 1.35, 5.4],
-    ['broadleaf', tree + 5.2, lateral1 - 1.7, 4.6],
+    ['broadleaf', tree + 5.2, lateral1 - 1.7, 5.8],
     ['bush', last.out - 1.15 * cos, last.lateral + 1.15 * sin, 1.3],
     ['bush', last.out + 1.3 * cos, last.lateral - 1.3 * sin, 1.5],
     ['bush', last.out + 0.9 * sin, last.lateral + 0.9 * cos, 1.6],
@@ -208,18 +208,15 @@ function stair(own: Ground, back: number, foot: number, near: number, tree: numb
   return steps;
 }
 
+/** How much of a small tree at the head of the stair is down in the ground (a share of its height): its leaves begin near the grass. Bare, its stem would seem to hang from the great tree's leaves before it. */
+const STEM_SUNK = 0.3;
+
 /** Its trees and bushes as those they are drawn as, `x0` the stop's place in the chunk. */
 export const knollTrees = (knoll: Knoll, x0: number): Tree[] =>
-  knoll.plants.map(({ kind, out, lateral, height, crown, rank }) => ({
-    kind,
-    x: x0 + knoll.side * out,
-    lateral,
-    height,
-    crown,
-    rotation: rank * 40,
-    rank,
-    ground: Math.max(knollHeight(knoll, out, lateral) - 0.1, 0),
-  }));
+  knoll.plants.map(({ kind, out, lateral, height, crown, rank }) => {
+    const sunk = kind === 'broadleaf' ? height * STEM_SUNK : 0.1;
+    return { kind, x: x0 + knoll.side * out, lateral, height, crown, rotation: rank * 40, rank, ground: knollHeight(knoll, out, lateral) - sunk };
+  });
 
 /** Whether a place along the line (m from the stop) is before it or on it, or within `room` of that. */
 export const onKnoll = (knoll: Knoll, x: number, room = 0): boolean => x * knoll.side > knoll.from - room && x * knoll.side < knoll.to + room;
