@@ -88,7 +88,8 @@ test('the advertisements hang wordless while a face of theirs is missing, and pr
     });
   const wordless = await strip();
   expect(wordless).toMatchObject({ printed: false, paused: true });
-  expect(asked).toEqual({ gothic: 1, mincho: 1, round: 1 });
+  // The missing one may have been asked for again by now, after 5 s, and waits for its answer.
+  expect(asked).toMatchObject({ gothic: 1, round: 1 });
   answer();
   await postersPrinted(page);
   const words = await strip();
