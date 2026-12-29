@@ -174,17 +174,38 @@ class CoastSurface {
     });
   }
 
-  /** Join the first `count` samples, by the pieces of beach and sea that have any width in this band. */
-  finish(count: number): void {
+  /** Whether samples `i` to `j` lie in one straight piece, those between them on the lines between the two, and as open. */
+  private straight(i: number, j: number): boolean {
+    const pos = float32(this.mesh.geometry, 'position');
+    const dry = float32(this.mesh.geometry, 'aDry');
+    const edge = float32(this.mesh.geometry, 'aEdge');
+    for (let k = i + 1; k < j; k++) {
+      const t = (k - i) / (j - i);
+      for (let v = 0; v < SURFACE_VERTICES; v++) {
+        const [a, b, c] = [i, j, k].map((s) => s * SURFACE_VERTICES + v) as [number, number, number];
+        for (const [data, at, near] of [[pos, 3, 0.02], [edge, 1, 0.05], [dry, 1, 0.01]] as const) {
+          const o = at === 3 ? 2 : 0;
+          if (Math.abs(data[a * at + o]! * (1 - t) + data[b * at + o]! * t - data[c * at + o]!) > near) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** Join the first `count` samples, by the pieces of beach and sea that have any width in this band; up to `most` steps are one where they are straight. */
+  finish(count: number, most = 1): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const index = g.getIndex() as BufferAttribute;
     const wide = (a: number, b: number): boolean => pos[a * 3 + 2] !== pos[b * 3 + 2];
     let n = 0;
-    for (let i = 0; i + 1 < Math.min(count, this.samples); i++) {
+    const last = Math.min(count, this.samples) - 1;
+    for (let i = 0, next = 0; i < last; i = next) {
+      next = i + 1;
+      for (let step = 2; step <= most && i + step <= last && this.straight(i, i + step); step++) next = i + step;
       for (const [a, b] of SURFACE_PAIRS) {
         const p = i * SURFACE_VERTICES;
-        const q = p + SURFACE_VERTICES;
+        const q = next * SURFACE_VERTICES;
         if (!wide(p + a, p + b) && !wide(q + a, q + b)) continue;
         for (const v of [p + a, q + a, q + b, p + a, q + b, p + b]) index.setX(n++, v);
       }
@@ -350,6 +371,9 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
   }
 }
 
+/** The most samples of the far sea joined in one step. */
+const FAR_STEPS = 16;
+
 class CoastFarLayer implements FeatureLayer<FarChunk> {
   readonly object = new Group();
   readonly surface: CoastSurface;
@@ -374,7 +398,8 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
     this.surface.clearFeet();
     const bay = bayIn(far.seed, far.start, far.start + far.length);
     if (bay) this.surface.foot(headlandFoot(headlandOf(far.seed, bay)).map((p) => ({ ...p, x: p.x - far.start })), edgeFrom(far.seed, far.start));
-    this.surface.finish(sea ? FAR_SAMPLES : 0);
+    // Far off its shore is long straight lines, and most of it the band's own edge.
+    this.surface.finish(sea ? FAR_SAMPLES : 0, FAR_STEPS);
   }
 
   dispose(): void {
