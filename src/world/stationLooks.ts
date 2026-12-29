@@ -87,6 +87,8 @@ export interface StationLook {
   readonly climber: boolean;
   /** A round clock, under a shelter that has a wall for it. */
   readonly clock: boolean;
+  /** Whether the ground rises behind its great tree, with a stone stair up it, where the land has room (world/knoll.ts). */
+  readonly slope: boolean;
 }
 
 /** Stations dealt at a time, and the salts of the deal, of what goes with a make, of the great trees and of what age brings: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
@@ -196,6 +198,8 @@ const POTTED: Readonly<Partial<Record<StationMake, readonly [pots: number, climb
   garden: [0.7, 0],
 };
 const CLOCKED: Readonly<Partial<Record<StationMake, number>>> = { shelter: 0.6, block: 0.6 };
+/** Share of the great trees with a rise behind them, before the land has its say. */
+const SLOPE_SHARE = 0.75;
 
 /** Share of the stations with a cat, where there is a bench before the window for it. */
 const CAT_SHARE = 0.16;
@@ -244,5 +248,6 @@ export function stationLook(seed: number, k: number): StationLook {
     pots,
     climber: pots && old(3) < climbs,
     clock: old(4) < (CLOCKED[make] ?? 0),
+    slope: tree && old(5) < SLOPE_SHARE,
   };
 }

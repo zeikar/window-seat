@@ -4,6 +4,7 @@ import {
   FORECOURT,
   GREAT_TREE,
   HUT,
+  KNOLL,
   LOOP_TRACK_SPACING_M,
   MAKE_LAMP_POSTS,
   PLATFORM_BACK_LATERAL_M,
@@ -94,6 +95,7 @@ import { forecourt } from './forecourt';
 import type { Tree } from './forests';
 import { clumpTree, greatTree, type GreatTree, type TreeLimb } from './greatTree';
 import type { FootprintSource } from './gauge';
+import { knollOf, knollTrees, onKnoll, type Knoll } from './knoll';
 import { featuresIn, ownsPoint, toChunkFeature, type ChunkFeature } from './line';
 import { stationLook, type StationLook } from './stationLooks';
 import { stationName, type StationName } from './stationNames';
@@ -160,6 +162,7 @@ export const STATION_PROP_KINDS = [
   'tree',
   'boughs',
   'pots',
+  'knoll',
 ] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
@@ -231,11 +234,17 @@ export interface StationTreeProp extends StationPropBase {
   limbs: readonly TreeLimb[];
 }
 
-export interface StationPlainProp extends StationPropBase {
-  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car' | 'tree' | 'boughs'>;
+/** The rise behind a great tree, with its stair (world/knoll.ts). */
+export interface StationKnollProp extends StationPropBase {
+  kind: 'knoll';
+  knoll: Knoll;
 }
 
-export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationTreeProp | StationPlainProp;
+export interface StationPlainProp extends StationPropBase {
+  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car' | 'tree' | 'boughs' | 'knoll'>;
+}
+
+export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationTreeProp | StationKnollProp | StationPlainProp;
 
 /** Most props of each kind one chunk can hold (a chunk holds at most one station). */
 export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
@@ -269,6 +278,7 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   tree: 1,
   boughs: 1,
   pots: 1,
+  knoll: 1,
 };
 
 /** No other tree stands this near a great one along the line (m). */
@@ -635,9 +645,9 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
 }
 
 /** The forecourt behind it: its ground, and what stands on it, from the ground up; as far out whichever platform is before it. */
-function pushForecourt(site: Site): void {
+function pushForecourt(site: Site, knoll: Knoll | null): void {
   const { seed, f, start, look, out, base } = site;
-  const { ground, things } = forecourt(seed, f.segment, start + f.stopX, look);
+  const { ground, things } = forecourt(seed, f.segment, start + f.stopX, look, knoll);
   if (!ground) return;
   const middle = (ground.x0 + ground.x1) / 2 - start;
   const { innerM, outerM } = FORECOURT;
@@ -679,6 +689,20 @@ function pushGreatTree(site: Site): void {
   });
 }
 
+/** The rise behind the great tree of station `k`, whose stop is at `stop` (world m), if there is one. */
+export function stationKnoll(seed: number, k: number, stop: number, look: StationLook): Knoll | null {
+  const tree = greatTreeOf(seed, k, look);
+  return tree && knollOf(seed, k, stop, look, tree.x > 0 ? 1 : -1);
+}
+
+/** The rise, with its stair: whole in the chunk its tree is in. */
+function pushKnoll({ f, length, out, base, look, seed }: Site, knoll: Knoll | null): void {
+  const tree = greatTreeOf(seed, f.segment, look);
+  if (!knoll || !tree || !ownsPoint({ length }, f.stopX + tree.x)) return;
+  const [a, b] = knoll.side > 0 ? [knoll.from, knoll.to] : [-knoll.to, -knoll.from];
+  out.push({ ...base, kind: 'knoll', knoll, x0: f.stopX + a, x1: f.stopX + b, lateral0: knoll.lateral0, lateral1: knoll.lateral1, bottom: 0, top: KNOLL.topM + 1 });
+}
+
 /** The trees behind the stations among `features`, and the clumps of a great tree's leaves, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
 export function stationTrees(seed: number, features: readonly ChunkFeature[], start: number, length: number): Tree[] {
   const out: Tree[] = [];
@@ -686,8 +710,10 @@ export function stationTrees(seed: number, features: readonly ChunkFeature[], st
     if (f.kind !== 'station') continue;
     const look = stationLook(seed, f.segment);
     const great = greatTreeOf(seed, f.segment, look);
-    for (const t of forecourt(seed, f.segment, start + f.stopX, look).trees) {
-      // Behind a great tree the sky is left open.
+    const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
+    for (const t of forecourt(seed, f.segment, start + f.stopX, look, knoll).trees) {
+      // Behind a great tree the sky is left open, and on a rise only its own bushes stand.
+      if (knoll && onKnoll(knoll, t.x - start - f.stopX, t.crown)) continue;
       if (great && Math.abs(t.x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M) continue;
       if (ownsPoint({ length }, t.x - start)) out.push({ ...t, x: t.x - start });
     }
@@ -695,6 +721,7 @@ export function stationTrees(seed: number, features: readonly ChunkFeature[], st
     if (great && ownsPoint({ length }, f.stopX + great.x)) {
       const across = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
       for (const c of great.clumps) out.push(clumpTree(c, f.stopX + c.x, across));
+      if (knoll) out.push(...knollTrees(knoll, f.stopX));
     }
   }
   return out;
@@ -709,8 +736,10 @@ function pushStation(seed: number, f: Station, start: number, length: number, ou
   if (look.make === 'hut') pushFacing(site);
   else if (look.make === 'roof') pushRoofed(site);
   else pushMade(site, look.make);
-  pushForecourt(site);
+  const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
+  pushForecourt(site, knoll);
   pushGreatTree(site);
+  pushKnoll(site, knoll);
 }
 
 /**

@@ -72,6 +72,7 @@ import {
 } from './stationMakes';
 import { potPlants, potsFrame } from './climberMesh';
 import { oldSlat } from './agedMesh';
+import { knollGrass, knollGround, knollStair, knollWall } from './knollMesh';
 import { backWear, boardWear, lampPostWear, platformWear } from './wearMesh';
 import { greatBoughs, greatTreeBed, greatTrunk } from './greatTreeMesh';
 import { machineBody, machineFront } from './fronts/machineMesh';
@@ -705,6 +706,11 @@ const CASTING: typeof OUTLINED = {
   'bike-shed': bicycles,
   palm: palmFronds,
   tree: greatTreeBed,
+  knoll: (w, p) => {
+    knollGround(w, p);
+    knollWall(w, p);
+    knollStair(w, p);
+  },
 };
 
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
@@ -764,6 +770,7 @@ const PLAIN: typeof OUTLINED = {
   yard: yardGround,
   'post-box': postBoxMarks,
   pots: potPlants,
+  knoll: knollGrass,
 };
 
 /** How much of a station's mesh each pass draws: its first quads up to these counts. */

@@ -34,7 +34,7 @@ const SALT = 0xa9ed;
 /** How far either side of the stop the window shows the platform at a stand, and a little more (m): beyond, all of it is sparser and of fewer pieces. */
 const SEEN_M = 9;
 /** Laid, hung or grown over the deck: nothing on it is in the way of these. */
-const OVER: ReadonlySet<StationPropKind> = new Set<StationPropKind>(['platform', 'roof', 'railing', 'lamp', 'lamp-post', 'board', 'cat', 'yard', 'boughs', 'tree', 'house', 'weeds']);
+const OVER: ReadonlySet<StationPropKind> = new Set<StationPropKind>(['platform', 'roof', 'railing', 'lamp', 'lamp-post', 'board', 'cat', 'yard', 'boughs', 'tree', 'knoll', 'house', 'weeds']);
 
 /** The deck of a platform, its edge, and the feet of what stands on it. */
 export function platformWear(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {

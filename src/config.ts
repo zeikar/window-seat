@@ -2532,6 +2532,28 @@ export const GREAT_TREE = {
   hangM: 2.05,
 } as const;
 /**
+ * The rise behind some of those trees (#300; world/knoll.ts), up to the lane, all in metres. It starts this far off the platform's back,
+ * runs from this far before the trunk on the stop's side to this far past it (no less than `leastPastM` where a track cuts it short), and
+ * is as high at its near edge, which an old wall holds, and on its top over the ground datum; how far it takes to rise to that from the stop's side, to end on the
+ * other, and to fall to the lane. Its stair: how far past the trunk it goes, and the run and the least rise of a stone. `behindM` is
+ * how far into the land beyond the station's ground is looked at for what lies there.
+ */
+export const KNOLL = {
+  offBackM: 2.4,
+  beforeTreeM: 4.9,
+  pastTreeM: 11.5,
+  leastPastM: 7,
+  footM: 2.6,
+  topM: 5.4,
+  shoulderM: 4.2,
+  endM: 4,
+  backM: 1.7,
+  stairM: 4.6,
+  runM: 0.36,
+  riseM: 0.05,
+  behindM: 16,
+} as const;
+/**
  * The pots set out at the makes that have some (#300): their middle from the stop, as FURNITURE has it, and their row's front (m); and
  * what climbs from them, where something does: up a post of the shelter, along the fence, or up a rack of canes.
  */

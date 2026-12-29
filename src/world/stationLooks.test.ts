@@ -64,9 +64,10 @@ describe('station looks', () => {
     let [all, neat, pots, climbers, blue] = [0, 0, 0, 0, 0];
     for (const seed of SEEDS) {
       for (let k = 0; k < 20; k++) {
-        const { make, age, tree, climber, clock, benchPaint, ...look } = stationLook(seed, k);
+        const { make, age, tree, slope, climber, clock, benchPaint, ...look } = stationLook(seed, k);
         ages.set(make, (ages.get(make) ?? new Set()).add(age));
         if (tree) expect(age).toBeGreaterThan(0);
+        if (slope) expect(tree).toBe(true);
         if (climber) expect(look.pots).toBe(true);
         if (look.pots) expect(age).toBeGreaterThan(0);
         if (clock) expect(['shelter', 'block']).toContain(make);

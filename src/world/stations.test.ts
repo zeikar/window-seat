@@ -82,6 +82,8 @@ const across = (f: StationFeature): number => (f.doors === 'left' ? LOOP_TRACK_S
 const YARD: readonly StationPropKind[] = ['yard', 'bike-shed', 'post-box', 'car', 'palm'];
 /** A great tree (greatTree.test.ts has what is its own): its bed is past the platform's back, on the ground, and its boughs reach over both. */
 const GREAT: readonly StationPropKind[] = ['tree', 'boughs'];
+/** The rise behind one (knoll.test.ts), from a little past the platform's back to the lane. */
+const RISE: StationPropKind = 'knoll';
 
 /** How far back a prop may reach (from its platform's track): the platform's back, but for what grows or stands just past it. */
 function backOf(p: StationProp): number {
@@ -153,10 +155,10 @@ describe('station props', () => {
             // Across the line: between its edge and its back; and the forecourt behind the bank, short of the lane.
             const yard = YARD.includes(p.kind);
             expect(p.lateral0, where).toBeGreaterThanOrEqual((yard ? FORECOURT.innerM : across(f) + PLATFORM_EDGE_LATERAL_M) - EPS);
-            expect(p.lateral1, where).toBeLessThanOrEqual((yard ? FORECOURT.outerM : across(f) + backOf(p)) + EPS);
+            expect(p.lateral1, where).toBeLessThanOrEqual((yard || p.kind === RISE ? FORECOURT.outerM : across(f) + backOf(p)) + EPS);
             // Everything but the platform stands on it; the station house, the forecourt and what grows past the platform's back stand on the ground.
             if (p.kind === 'platform') expect(p.top).toBe(PLATFORM_HEIGHT_M);
-            else if (yard || p.kind === 'house' || p.kind === 'tree') expect(p.bottom, where).toBe(0);
+            else if (yard || p.kind === 'house' || p.kind === 'tree' || p.kind === RISE) expect(p.bottom, where).toBe(0);
             else if (p.kind === 'railing' && (p.style.back === 'hedge' || p.style.back === 'brick')) expect(p.lateral0, where).toBeGreaterThanOrEqual(across(f) + PLATFORM_BACK_LATERAL_M - EPS);
             else expect(p.bottom, where).toBeGreaterThanOrEqual(PLATFORM_HEIGHT_M - EPS);
             // Platform, roof and railing are clipped to the chunk; single objects are owned by it.
@@ -258,8 +260,8 @@ describe('station props', () => {
 
   it('stands nothing in anything else, nor in the way out: the guide path runs clear to the gap in the railing', () => {
     // Laid on or over the platform, so meant to overlap; the furniture may not.
-    // The cat lies on a bench or in a shelter, the forecourt's ground is under what stands there, and a great tree's boughs reach over it.
-    const over: readonly StationPropKind[] = ['platform', 'roof', 'lamp', 'lamp-post', 'cat', 'yard', 'boughs'];
+    // The cat lies on a bench or in a shelter, the forecourt's ground is under what stands there, and a great tree's boughs reach over it; the tree stands at the foot of its rise.
+    const over: readonly StationPropKind[] = ['platform', 'roof', 'lamp', 'lamp-post', 'cat', 'yard', 'boughs', RISE];
     let weeds = 0;
     for (const seed of SEEDS.slice(0, 20)) {
       for (const f of stations(seed, 3)) {
@@ -269,6 +271,9 @@ describe('station props', () => {
           const house = props.find((p) => p.kind === 'house');
           for (const p of props) if (house && p.kind !== 'house' && p.lateral1 > house.lateral0 && p.lateral1 <= STATION_HOUSE.frontM && p.x1 > house.x0 && p.x0 < house.x1 && p.kind !== 'lamp-post') expect(p.top, `${p.kind} under the eaves`).toBeLessThanOrEqual(PLATFORM_HEIGHT_M + STATION_HOUSE.eavesM + 0.2);
           weeds += props.filter((p) => p.kind === 'weeds').length;
+          // Nothing of a forecourt is under a rise.
+          const rise = props.find((p) => p.kind === RISE);
+          if (rise) for (const p of props) if (YARD.includes(p.kind)) expect(p.x1 <= rise.x0 + EPS || p.x0 >= rise.x1 - EPS, `${p.kind} under the rise`).toBe(true);
           standing.forEach((a, i) => {
             for (const b of standing.slice(i + 1)) {
               const apart = a.x1 <= b.x0 + EPS || b.x1 <= a.x0 + EPS || a.lateral1 <= b.lateral0 + EPS || b.lateral1 <= a.lateral0 + EPS;
