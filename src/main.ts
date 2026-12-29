@@ -10,7 +10,8 @@ import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carria
 import { Engine } from './render/Engine';
 import { keepLoadingFont, loadPosterFonts, loadStationFont } from './render/fonts';
 import { Posters } from './render/posters/Posters';
-import { posterUpload } from './render/posters/upload';
+import { frontUpload, posterUpload } from './render/posters/upload';
+import { Fronts } from './render/fronts/Fronts';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -136,6 +137,8 @@ const posters = new Posters(textures.posters, seed, initialPreset, {
     engine.redraw();
   },
 });
+// What is drawn of the platforms and the villages' machines (#292), into their atlas, with the same faces.
+const fronts = new Fronts(textures.station, { send: frontUpload(() => engine.renderer), onDrawn: () => engine.redraw() });
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
 // and the sky, its clouds standing where the line's seed puts them.
 setSurfaceQuality(look, initialPreset);
@@ -336,16 +339,23 @@ void keepLoadingFont(
   () => loadStationFont(document.fonts),
   (error) => console.warn('window-seat: the station-name font did not load; it is asked for again', error),
 ).then(() => engine.redraw());
+const facesLate = (): void => {
+  fronts.fontsLate();
+  posters.fontsLate();
+};
 // The advertisements' faces beside it, for sheets that hang wordless meanwhile: small ones at first, and at
 // their full size where a face fails, or is still not there some seconds into the ride. The first picture never waits for them.
 void keepLoadingFont(
   loadPosterFonts(document.fonts),
   (error) => {
     console.warn('window-seat: the advertisements\' fonts did not load; they are asked for again', error);
-    void pictured.then(() => posters.fontsLate());
+    void pictured.then(facesLate);
   },
-).then(() => pictured).then(() => posters.fontsReady());
-void pictured.then(() => setTimeout(() => posters.fontsLate(), POSTER_FACES_LATE_S * 1000));
+).then(() => pictured).then(() => {
+  fronts.fontsReady();
+  posters.fontsReady();
+});
+void pictured.then(() => setTimeout(facesLate, POSTER_FACES_LATE_S * 1000));
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
@@ -423,7 +433,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather, posters);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather, posters, fronts);
 }
 
 function formatStats(stats: FrameTimeStats): string {

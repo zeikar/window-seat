@@ -79,6 +79,7 @@ import {
 } from './surface';
 import { HOUSE_LAMPS } from './houseMesh';
 import { getBakedTextures } from './bake';
+import { STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, STATION_MAP_SCALE } from './stationAtlas';
 import { INK_LEVELS } from './post/edges';
 import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
@@ -592,7 +593,14 @@ describe('the surface material', () => {
     expect(wood.uniforms.uMapScale!.value).toBe(0);
     expect(concrete.defines).toEqual(wood.defines);
     expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
-    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('return uMapScale>0.0?p*uMapScale:vUv;');
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('return uMapScale>0.0?p*uMapScale:part;');
+    // An atlas higher than its maps (the station's): its bands follow its UVs, and what lies under them takes one plain spot.
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('vec2 part=uMapScale<0.0?(v<0.0?vec2(SURFACE_MAP_PLAIN):vec2(vUv.x,v)):vUv;');
+    const station = createSurfaceMaterial(look, 'stationTrim', { map: getBakedTextures().station });
+    expect(station.uniforms.uMapScale!.value).toBe(-STATION_MAP_SCALE);
+    // The bands' last row is their maps' last.
+    expect(1 - (STATION_ATLAS_SIZE / STATION_ATLAS_HEIGHT) * STATION_MAP_SCALE).toBe(0);
+    station.dispose();
     // Its derivatives are taken outside any branch: no `if` in the maps' GLSL.
     expect(normaliseGlsl(SURFACE_MAPS_GLSL)).not.toMatch(/\bif\(/);
     for (const m of [stainless, flat]) expect(m.defines).not.toHaveProperty('SURFACE_NORMAL_MAP');
@@ -1005,7 +1013,7 @@ describe('the shader, pinned to its CPU mirror', () => {
       'float moment=mod(lamp,36.0)/32.0;',
       'float on=step(moment<1.0?0.02+0.95*moment:0.096*moment-0.093,uLampsOn);',
       'vUv+=on*kind.xy;',
-      'vGlow=vec2(on*kind.w,kind.z);',
+      'vGlow=vec2(mix(max(-kind.z,0.0),kind.w,on),kind.z);',
       'if(lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
     ]) expect(vertex, step).toContain(step);
     for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [EARLY, -0.6, -1e-9, 0, 0.3, 0.99, 1]) {

@@ -61,3 +61,32 @@ for (const quality of ['low', 'medium'] as const) {
     await stopLoop(page);
   });
 }
+
+test('what is drawn on the platforms comes back with the context, lost after it was drawn or before', async ({ page }) => {
+  // By night the machine's own light shows too, which the atlas has in its alpha.
+  const at = './?seed=7&freeze=2399&time=night&quality=low';
+  const ready = async (): Promise<string> => {
+    await postersPrinted(page);
+    await page.waitForFunction(() => window.__windowSeat!.frames > 40, null, RENDER_WAIT);
+    await waitFrames(page, 2);
+    return digest(page);
+  };
+  const problems = watchProblems(page);
+  await page.goto(at);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
+  const drawn = await ready();
+  await loseContext(page);
+  await waitFrames(page, 2);
+  await expect.poll(() => digest(page), { message: 'lost once drawn', ...RENDER_WAIT }).toBe(drawn);
+  const own = (said: string): boolean => !/Context (Lost|Restored)/.test(said);
+  expect(problems.filter(own)).toEqual([]);
+
+  await page.goto(at);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 0, null, RENDER_WAIT);
+  await loseContext(page);
+  await ready();
+  await expect.poll(() => digest(page), { message: 'lost before', ...RENDER_WAIT }).toBe(drawn);
+  // The advertisements put away the blank sheets they had before the loss, which went with it: WebGL says so, and does nothing.
+  expect(problems.filter((said) => own(said) && !/delete: object does not belong to this context/.test(said))).toEqual([]);
+  await stopLoop(page);
+});

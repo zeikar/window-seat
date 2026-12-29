@@ -2685,7 +2685,7 @@ export const HOUSE_DETAIL = { nearM: 46, midM: 82 } as const;
 /** Share of houses with vending machines out front, and the most in one row, there or at a corner. */
 export const VILLAGE_VENDING_SHARE = 0.09;
 export const VILLAGE_VENDING_GROUP_MAX = 3;
-/** A vending machine (m): width along its front, depth, height; fictional and unlit. */
+/** A vending machine (m): width along its front, depth, height. */
 export const VILLAGE_VENDING_WIDTH_M = 1;
 export const VILLAGE_VENDING_DEPTH_M = 0.8;
 export const VILLAGE_VENDING_HEIGHT_M = 1.83;

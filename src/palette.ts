@@ -1170,26 +1170,22 @@ export const STATION = {
   /** The bench's slats. */
   wood: 0x9c6b45,
   woodDark: 0x74492d,
-  /** The notice board: its frame and roof, and the backing behind its glass. */
+  /** The notice board: its frame and roof. */
   noticeFrame: 0x5f7a6c,
-  noticeBack: 0xd9dccb,
-  /** The bottle bin beside the vending machine. */
+  /** The bottle bin beside the vending machine; and white enamel: its lid, a plate. */
   bin: 0x5d86b5,
-  binHole: 0x2c3550,
-  /** The planter, its soil's plants and their flowers; the weeds by the kerb. */
+  cabinet: 0xf2f4f6,
+  /** The planter; and the weeds by the kerb. */
   planter: 0xa8694a,
   leaf: 0x9cc83a,
-  leafDark: 0x6c9e34,
   weed: 0xb6cf4c,
-  flowerPink: 0xef8fa8,
-  flowerWhite: 0xfaf4e4,
   /** The hull outlines' colour, darkened by their shader. */
   ink: 0x9a8a80,
 } as const satisfies Record<string, number>;
 
 /**
  * The flat paints of the station makes (#195), one small cell each of the trim atlas: timber, plaster and
- * roofing, the ground, light cars and bicycles, seats, flowers, and cats' coats. Common colours, of no maker's or railway's.
+ * roofing, the ground, light cars and bicycles, and seats. Common colours, of no maker's or railway's.
  */
 export const STATION_SWATCHES = {
   timber: 0x6b4a35,
@@ -1217,10 +1213,6 @@ export const STATION_SWATCHES = {
   hedge: 0x51803a,
   hedgePale: 0x6f9f45,
   hedgeDark: 0x3a632f,
-  flowerBlue: 0x7d9ce2,
-  flowerViolet: 0xa98bd8,
-  petalGold: 0xf8c63c,
-  petalHeart: 0x6d4527,
   /** Off-white, silver, dark blue and a pale green, as working cars are; their bumpers and grilles, plates, indicators, and a truck's hood. */
   carWhite: 0xefeee6,
   carSilver: 0xbcc2c7,
@@ -1234,17 +1226,12 @@ export const STATION_SWATCHES = {
   hub: 0xa5a9ad,
   tailLamp: 0xb2362e,
   postRed: 0xcf3b2c,
-  catGinger: 0xdb9048,
-  catPale: 0xf6efe2,
-  catBlack: 0x37343f,
-  catGrey: 0x918f94,
   seatBlue: 0x3f82ba,
   seatOrange: 0xe58c3f,
   seatGreen: 0x4c9b73,
   wagonBlue: 0x456583,
   wagonGreen: 0x5d7d5c,
   wagonRed: 0x94503f,
-  machineRed: 0xd2473c,
 } as const satisfies Record<string, number>;
 
 /** The brick of an old platform's back: its bricks' tones, and the mortar between them. */
@@ -1280,12 +1267,92 @@ export const OTHER_TRAIN = {
   glare: 0xe6f0f6,
 } as const satisfies Record<string, number>;
 
-/** The sheets on a station's notice board: papers, headings and blocks, with no writing. */
-export const NOTICES = {
-  papers: [0xfbf7ea, 0xf3ecd6, 0xe9f0ee, 0xf8e6d8],
-  blocks: [0xd9604f, 0x3f7fb8, 0x4f9d72, 0xf0b13f, 0x7d6bb5],
-  bar: 0x9a978f,
-  pin: 0xc94f43,
+/**
+ * What is drawn by hand on a platform (render/fronts/): every thing in a lit tone and a shade tone, cooler and never
+ * grey, and an ink that is a deep version of its own colour.
+ */
+export const DRAWN = {
+  /** What shade lays over a colour, a cool violet blue; the light on what is smooth; and the ink where no colour of its own is given. */
+  cool: 0x5a5f9c,
+  white: 0xffffff,
+  ink: 0x3a3f5e,
+  /** The machines: their bodies (lit, shade, ink), a trim, and the letters on their heads. */
+  machines: {
+    blue: { body: [0x2f6fc4, 0x24559f, 0x17305f], head: [0x3f86dc, 0xf7fbff], trim: 0xf4f7fa },
+    red: { body: [0xd9483a, 0xb0343a, 0x5e1a2a], head: [0xfaf4ea, 0xc93c34], trim: 0xf6efe4 },
+    green: { body: [0xf3f3ec, 0xc9d3e0, 0x4b5a72], head: [0x3f9a68, 0xf8fbf2], trim: 0x3f9a68 },
+  },
+  /** Their window: its case (lit, and under each shelf), its shelves (their front and its foot), the frame round it. */
+  window: { back: [0xf1f7fb, 0xb9cbe2], shelf: [0xfcfdfd, 0xaab6cd], frame: [0x39425c, 0x262c42] },
+  /** Under each drink: its tag, its figures, the strip of what is sold cold, and the buttons (lit, shade). */
+  tag: { card: 0xfffef8, ink: 0x33384f, cold: 0x2f7fd6, coldInk: 0xffffff, button: [0xeff6ff, 0x7ea6dc], soldOut: 0xe0483c },
+  /** The plate of the coins and notes, its slots, its figures, the pad for cards, and the steel of its fittings (lit, shade). */
+  payment: { plate: [0x4b5570, 0x363e57], slot: 0x171b2c, figures: 0xff7a4a, pad: [0x3d8fe0, 0xf4faff], steel: [0xd9dfe6, 0x8f9bb0], note: 0x58c07c },
+  /** The flap the drinks fall behind (lit, shade), and the dark behind it. */
+  flap: [0x6d7a94, 0x414b66, 0x1b2034],
+  /** The drinks: a label's colour, its band or its picture, and its cap or its rim. No maker's. */
+  drinks: [
+    [0x3f9a58, 0xf6f4e2, 0xf6f6f0],
+    [0xf5f3ea, 0x3f86dc, 0x3f86dc],
+    [0xf2b632, 0xfdf6e0, 0xe0552f],
+    [0xd9443a, 0xfaf1e6, 0xf4f4f0],
+    [0x6b4a36, 0xf0d9a8, 0xc9a25e],
+    [0xf58a2f, 0xfff4dc, 0xf6f6f0],
+    [0x2f7fc4, 0xf4fafc, 0xf4f7fa],
+    [0xf7c9d4, 0xd9486a, 0xf6f6f0],
+    [0x2c3a5e, 0xe8c25a, 0xd9dfe6],
+    [0xb9d64a, 0x3f7a3a, 0x3f7a3a],
+    [0x9a6bc4, 0xf6effa, 0xf6f6f0],
+  ],
+  /** What shows through a bottle: water, green tea, barley tea, lemon and grape; and bare metal (lit, shade). */
+  liquids: [0xd6ebf5, 0xc6cf62, 0xb9743a, 0xfbe58a, 0x8a5aa8],
+  tin: [0xe6ebf0, 0x9fabc0],
+  /** The pictures pasted on their fronts: a summer's sky, sea and clouds, a mountain, a lemon and its leaf. */
+  poster: { sky: [0x4fa3e0, 0xbfe3f2], sea: 0x2f78b8, foam: 0xf8fcff, hill: [0x5a8f62, 0x3f6f68], lemon: [0xfbd83c, 0xe0a42c], leaf: 0x3f8a4a, ink: 0x1f3f6e },
+  /** The bin: its front, its lid, its holes, and its words. */
+  bin: { body: [0x5f8fc0, 0x45699f, 0x263a63], lid: [0xf3f4f0, 0xc3cde0], hole: 0x1f2540, plate: [0xfaf9f2, 0x2f5f9c], can: 0xd9503f, bottle: 0x4a9a68 },
+  /** The boards: their backing (lit, shade), the papers, what is printed in general, pins, and a paper's edge. */
+  notice: { back: [0xd8c9a2, 0xb3a18c], papers: [0xfdfaf0, 0xf6eed8, 0xeef4f2, 0xfbe9dc], ink: 0x3b3f55, text: 0x7f8296, red: 0xcf4438, blue: 0x2f6fae, green: 0x3f8f62, yellow: 0xf4c63e, pins: [0xd9483a, 0x3f7fc4, 0xf0b13f, 0x4f9d72], edge: 0x8d86a0 },
+  /** What is printed on them: a summer's night and its lanterns, a field of sunflowers, a railway's lines, and a lost cat. */
+  prints: {
+    night: [0x1f2f66, 0x4a4f9c], lantern: [0xf6643c, 0xffd27a], burst: [0xffe08a, 0xff9ab0, 0x9adcf0], hall: 0x141d40,
+    sky: [0x57aee6, 0xd3eef6], field: [0xf8c832, 0xdf9a24], stalk: 0x4a8f46, river: 0x7fbfe0, land: 0xe6efd0, hill: 0x9cc48a,
+    cat: [0xe59a4c, 0xf9f1e2, 0x5a3a2e], train: [0xf1ead6, 0x4f8f78, 0x2f3a4e],
+  },
+  /** The clock's dial, and its marks. */
+  clock: [0xfbf9f0, 0xcdd5e4, 0x33384f],
+  /** Leaves, from the light to the deep of a clump, and its ink: a planter's, a hedge's, a hydrangea's, and the bed's. */
+  leaves: {
+    planter: [0xa6cf4e, 0x74a93f, 0x4a7d45, 0x27503f],
+    hedge: [0x9ccc4a, 0x62a03c, 0x3f7c40, 0x1f4f42],
+    hydrangea: [0x8cc05a, 0x5c9a4c, 0x3c7648, 0x1f4a44],
+    bed: [0xa2cb52, 0x6fa644, 0x487d44, 0x255040],
+  },
+  /** Petals: the light, the shade and the ink, and the heart; of a head of many florets, its palest. */
+  petals: {
+    geranium: [0xf0503f, 0xc22f4c, 0x7a1f3a, 0xff8672],
+    marigold: [0xffb52a, 0xee7f1e, 0x9a4420, 0xffdf6a],
+    petunia: [0xc77be6, 0x8f52c4, 0x4f2f86, 0xfff2b0],
+    petuniaPale: [0xfdeef6, 0xd3b4e0, 0x8a5aa0, 0xf6d85a],
+    hydrangeaBlue: [0x9fc2f6, 0x6f8fe0, 0x3f55a8, 0xf4f8ff],
+    hydrangeaViolet: [0xd3b2f2, 0xa27fd8, 0x5f479c, 0xfdf4ff],
+    sunflower: [0xffd23c, 0xf0a021, 0x8f5a1f, 0x6a4226],
+    cosmos: [0xf79ab8, 0xd9608f, 0x8a3560, 0xffdf6a],
+    daisy: [0xfffaf0, 0xcfd0ea, 0x7a7fae, 0xf6c23c],
+    salvia: [0xe2432f, 0xb02a44, 0x6a1f38, 0xffc08a],
+    salviaViolet: [0x9a7ee0, 0x7355bd, 0x3f2f78, 0xd9ccf6],
+  },
+  /** A sunflower's heart, from its rim in. */
+  heart: [0x8a5a2e, 0x5a3825, 0xb98a3c],
+  /** The cats asleep on the benches: a coat (lit, shade), its ink, its muzzle and paws, and its stripes; the pink of a nose, and shut eyes on a light coat and on a dark one. */
+  cats: {
+    catGinger: { coat: [0xf0a552, 0xcf7f45], ink: 0x6a3a2e, pale: 0xfdf3e2, mark: 0xc96f35 },
+    catBlack: { coat: [0x4d4a5e, 0x35334a], ink: 0x1b1a2b, pale: 0x5d5a70, mark: null },
+    catWhite: { coat: [0xfbf7ee, 0xccd0e4], ink: 0x6b6e92, pale: 0xffffff, mark: null },
+    catGrey: { coat: [0xa6a9b8, 0x7f839c], ink: 0x3c3f58, pale: 0xf6f4f0, mark: 0x666a84 },
+    pink: 0xf0a0a4,
+    line: [0x4a3340, 0xd9b98a],
+  },
 } as const;
 
 /**
@@ -1319,28 +1386,6 @@ export const STATION_BOARD = {
   /** The frame round the panel, and the boards' steel frames and posts. */
   frame: 0x34405e,
 } as const satisfies Record<string, number>;
-
-/**
- * The vending machine's face (render/bake.ts, paintVendingFront): fictional, with no brand or
- * writing. A cabinet front with a band of colour along the top, a lit-looking window of drink
- * dummies in abstract colour blocks over rows of buttons, a dark coin panel and a dark take-out
- * slot. It is unlit (night lighting is Phase 3).
- */
-export const VENDING = {
-  /** The cabinet: its face's ground, and its sides and top. */
-  cabinet: 0xf2f4f6,
-  /** The band of colour across the top, and a thin stripe along the bottom. */
-  band: 0x3b7bd3,
-  /** Behind the drink dummies: a pale display case. */
-  display: 0xdfe9f2,
-  /** The drink dummies: cans and bottles as rounded colour blocks. */
-  drinks: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x2ea39c, 0x3b7bd3, 0x7a66c6, 0xee86a9, 0xfaf3e3],
-  /** The buttons under each row of dummies. */
-  button: 0x9aa4b4,
-  /** The coin panel and the take-out slot. */
-  panel: 0x4a5266,
-  slot: 0x22273a,
-} as const;
 
 /** A palette colour (sRGB `0xRRGGBB`) as a CSS colour, for Canvas2D painting. */
 export function canvasColor(color: number, opacity = 1): string {
@@ -1454,8 +1499,8 @@ export const FENCE = {
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
 
 /**
- * Village surfaces: dark kawara roofs over light walls, as rural Japanese houses are, and the
- * vending machines out front (fictional schemes, no brand, unlit). Lists run dark → light.
+ * Village surfaces: dark kawara roofs over light walls, as rural Japanese houses are. Lists run
+ * dark → light.
  */
 export const VILLAGE = {
   /** Kawara roof tiles: the shadow between courses, the tile body, its sheen, the crest highlight. */
@@ -1512,13 +1557,6 @@ export const VILLAGE = {
   blockWall: [0x676b6e, 0x969d9c, 0xb4b8b2],
   /** The faded vermilion of a shrine's gate. */
   vermilion: 0xb5452f,
-  /** Vending machine bodies (two schemes), their trim, display window and the products in it. */
-  vendingBody: [0x24428c, 0xf3f1ea],
-  vendingTrim: [0x2f9a6e, 0xe0483c],
-  vendingWindow: 0xdde7ee,
-  vendingProducts: [0xe65a4e, 0xf2973b, 0xf4cd47, 0x58b66f, 0x3b7bd3, 0xf6f2e6],
-  /** The dark panel of a vending machine's slot and buttons. */
-  vendingPanel: 0x2c2f38,
 } as const;
 
 /** The birds (render/birds.ts), each in the few colours it is known by. */

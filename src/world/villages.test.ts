@@ -17,7 +17,7 @@ import {
   generateVillage,
   houseFootprints,
   HOUSE_TYPES,
-  MAX_VILLAGE_VENDING_PER_KIND,
+  MAX_VILLAGE_VENDING,
   type House,
   vendingExtent,
   vendingFootprints,
@@ -263,12 +263,12 @@ describe('villages', () => {
     expect(checked).toBeGreaterThan(20_000);
   });
 
-  describe('stay well within the pools, per vending scheme and tree kind (the houses’: render/houseMesh.test.ts)', () => {
+  describe('stay well within the pools, for the vending machines and per tree kind (the houses’: render/houseMesh.test.ts)', () => {
     // The pools are sized from measured maxima, not hard bounds (world/villages.ts,
     // world/forests.ts): a sample of chunks must stay within 80% of each, so a change to the
     // shares or the odds that would come near a pool fails here first.
     const pools: Record<string, number> = {};
-    for (const v of VILLAGE_VENDING_KINDS) pools[`vending-${v}`] = MAX_VILLAGE_VENDING_PER_KIND;
+    pools['vending-'] = MAX_VILLAGE_VENDING;
     for (const t of TREE_KINDS) pools[`tree-${t}`] = MAX_TREES_PER_KIND;
 
     // 40 seeds in two halves, each well inside CI's time for one test.
@@ -282,7 +282,7 @@ describe('villages', () => {
       for (let seed = half - 1; seed < 40; seed += 2) {
         for (let k = -20; k < 280; k++) {
           const { vendingMachines, trees } = generateChunk(seed * 7919 + 3, k).middle;
-          count('vending-', vendingMachines.map((m) => m.kind));
+          count('vending-', vendingMachines.map(() => ''));
           count('tree-', trees.map((t) => t.kind));
         }
       }
@@ -321,6 +321,25 @@ describe('villages', () => {
     // Turned to a lane on any side (world/hamlets.test.ts: each to its own).
     expect([...turns].sort((a, b) => a - b)).toEqual([-1, 0, 1, 2]);
     expect([...types].sort()).toEqual([...HOUSE_TYPES].sort());
+  });
+
+  it('put two or three machines of different kinds side by side, never one twice in a row, and every kind at one end or another', () => {
+    const firsts = new Set<string>();
+    let rows = 0;
+    for (const seed of SEEDS) {
+      for (let k = 0; k < 200; k++) {
+        const all = generateChunk(seed, k).middle.vendingMachines;
+        all.forEach((m, i) => {
+          const next = all.find((o) => o !== m && o.rotation === m.rotation && Math.hypot(o.x - m.x, o.lateral - m.lateral) < 1.01);
+          if (!next) return;
+          rows++;
+          expect(next.kind, `${seed}: ${k}, ${i}`).not.toBe(m.kind);
+          firsts.add(m.kind);
+        });
+      }
+    }
+    expect(rows).toBeGreaterThan(30);
+    expect([...firsts].sort()).toEqual([...VILLAGE_VENDING_KINDS].sort());
   });
 
   it('put vending machines on the hamlets’ lots, by crossings among them, at right angles to the line or square to it; fictional and unlit data (which road each faces: world/props.test.ts)', () => {

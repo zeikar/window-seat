@@ -44,7 +44,7 @@ export const domPosterSurface: PosterSurfaceFactory = (width, height) => {
 /** Runs `work` when the page has nothing else to do, telling it how long that will last (ms). */
 export type WhenIdle = (work: (left: () => number) => void) => void;
 
-const whenIdle: WhenIdle = (work) => {
+export const whenIdle: WhenIdle = (work) => {
   if (typeof requestIdleCallback === 'function') {
     const asked = performance.now();
     requestIdleCallback(

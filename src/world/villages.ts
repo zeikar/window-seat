@@ -75,8 +75,8 @@ import { tunnelHillReach } from './tunnel';
 export const HOUSE_TYPES = ['hipped', 'gabled', 'storehouse'] as const;
 export type HouseType = (typeof HOUSE_TYPES)[number];
 
-/** Vending machine colour schemes (fictional, no brand). */
-export const VILLAGE_VENDING_KINDS = ['pale', 'deep'] as const;
+/** Vending machine colour schemes (fictional, no brand); the machines of a row take them by turns. */
+export const VILLAGE_VENDING_KINDS = ['pale', 'deep', 'red'] as const;
 export type VendingKind = (typeof VILLAGE_VENDING_KINDS)[number];
 
 export interface House {
@@ -136,13 +136,13 @@ const SALT_CORNER = 0xa501;
 const SALT_GARDEN_TREE = 0xc001;
 
 /**
- * Pool size: the most vending machines of one scheme a slot draws per chunk. The hard bound (three
- * machines before each house) is far above what the shares and odds produce (at most 27 of a scheme
- * over 300 seeds × 300 chunks), so the pool is sized from that with headroom; world/villages.test.ts
- * checks a sample of chunks stays within 80% of it. A chunk beyond it would drop its extra
- * instances, not fail. (The houses' room is render/villages.ts's MAX_HOUSE_TRIANGLES.)
+ * Pool size: the most vending machines a slot draws per chunk. The hard bound (three machines
+ * before each house) is far above what the shares and odds produce (at most 30 over 300 seeds ×
+ * 300 chunks), so the pool is sized from that with headroom; world/villages.test.ts checks a sample
+ * of chunks stays within 80% of it. A chunk beyond it would drop its extra machines, not fail.
+ * (The houses' room is render/villages.ts's MAX_HOUSE_TRIANGLES.)
  */
-export const MAX_VILLAGE_VENDING_PER_KIND = 36;
+export const MAX_VILLAGE_VENDING = 40;
 
 function pickType(r: number, odds: HamletCharacter['types']): HouseType {
   let total = 0;
@@ -345,11 +345,12 @@ function furnishYard(seed: number, p: LandParcel, lot: HamletLot, yard: LandBox,
   for (let i = 0; i < count; i++) {
     const off = VILLAGE_VENDING_ENTRANCE_M + (i + 0.5) * VILLAGE_VENDING_WIDTH_M;
     const m = lotPoint(yard, lot.front, beyond ? door + off : door - off, VILLAGE_VENDING_EDGE_M + VILLAGE_VENDING_DEPTH_M / 2);
-    out.vendingMachines.push({ kind: vendingKind(r(SALT_VENDING_KIND)), ...m, rotation: FRONT_ROTATION[lot.front] });
+    out.vendingMachines.push({ kind: vendingKind(r(SALT_VENDING_KIND), i), ...m, rotation: FRONT_ROTATION[lot.front] });
   }
 }
 
-const vendingKind = (r: number): VendingKind => VILLAGE_VENDING_KINDS[r < 0.5 ? 0 : 1];
+/** The scheme of a row's machine `i`, the first by `r`: no two neighbours are the same machine. */
+const vendingKind = (r: number, i: number): VendingKind => VILLAGE_VENDING_KINDS[(Math.floor(r * VILLAGE_VENDING_KINDS.length) + i) % VILLAGE_VENDING_KINDS.length]!;
 
 /** What stands at the street corner a lot has the say of, clear of `taken`, to which it adds itself. */
 function furnishCorner(seed: number, p: LandParcel, corner: LotCorner, taken: LandBox[], out: VillageContent): void {
@@ -366,12 +367,11 @@ function furnishCorner(seed: number, p: LandParcel, corner: LotCorner, taken: La
   const draw = r(0);
   const machines = corner.crossing ? crossingVending : vending;
   if (draw < machines) {
-    const kind = vendingKind(r(2));
     const count = 1 + Math.floor(r(3) * VILLAGE_VENDING_GROUP_MAX);
     for (let i = 0; i < count; i++) {
       const box = at(insetM + i * VILLAGE_VENDING_WIDTH_M, insetM + (i + 1) * VILLAGE_VENDING_WIDTH_M, VILLAGE_VENDING_EDGE_M, VILLAGE_VENDING_EDGE_M + VILLAGE_VENDING_DEPTH_M);
       if (!clearOf(taken, box, gapM)) break;
-      out.vendingMachines.push({ kind, ...middle(box), rotation: FRONT_ROTATION[side] });
+      out.vendingMachines.push({ kind: vendingKind(r(2), i), ...middle(box), rotation: FRONT_ROTATION[side] });
     }
     taken.push(...out.vendingMachines.map(vendingBox));
     return;
