@@ -23,6 +23,19 @@ export class Noise {
   }
 }
 
+/** The rate (Hz) the levels in both tone.ts are measured at. Another device's must sound as loud. */
+export const VOICED_RATE = 48_000;
+
+/**
+ * What makes a sound's white noise ({@link Noise}) as loud at any rate, 1 at VOICED_RATE. It spreads its power evenly up to
+ * half the rate, so the faster the samples come, the less of it falls in a band that is told in Hz.
+ * It goes with noise that is made anew for each sample (or each block) and then filtered; not with noise that picks a
+ * number, nor with a drop's single blow, nor with what is set to a level of its own after the filter.
+ */
+export function noiseGain(rate: number): number {
+  return Math.sqrt(rate / VOICED_RATE);
+}
+
 /** A band-pass filter with unit gain at its centre (the state-variable form, stable while it moves). */
 export class BandPass {
   private g = 0;

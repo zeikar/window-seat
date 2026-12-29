@@ -1,7 +1,7 @@
 import { BOGIE_AXLE_SPACING, BOGIE_CENTRE_SPACING, OTHER_TRAIN_CAR_M, OTHER_TRAIN_COUPLING_M, OTHER_TRAIN_M, RAIL_JOINT_SPACING, SOUND_SYNC, STATION_DEPART_ACCEL } from '../../config';
 import { otherSeed, valueNoise1D } from '../../sim/random';
 import { meetingFront, type Meeting } from '../../world/meetings';
-import { approach, BandPass, Noise, runningGain, smoothstep, Softener } from '../dsp';
+import { approach, BandPass, Noise, noiseGain, runningGain, smoothstep, Softener } from '../dsp';
 import { InverterDrive } from '../inverter';
 import type { JointFollower } from '../joints';
 import { AxleVoice } from '../knocks';
@@ -85,6 +85,7 @@ export class OtherTrain {
   private readonly right = new Float32Array(BLOCK);
   private readonly glass: readonly [Softener, Softener];
   private readonly noise: Noise;
+  private readonly white: number;
   private readonly bogies: readonly { readonly placed: Moving; readonly bands: readonly Hiss[] }[];
   private readonly knocks: readonly { readonly placed: Moving; readonly voice: AxleVoice }[];
   /** The joint each axle struck last, by its number along the line. */
@@ -104,6 +105,7 @@ export class OtherTrain {
     const hisses = (bands: readonly { readonly hz: number; readonly q: number }[]): Hiss[] => bands.map(({ hz, q }) => new Hiss(hz, q, sampleRate));
     this.glass = [new Softener(OTHER_TRAIN.glass, sampleRate), new Softener(OTHER_TRAIN.glass, sampleRate)];
     this.noise = new Noise(this.seed ^ 0x1c6ef372);
+    this.white = noiseGain(sampleRate);
     this.bogies = BOGIES.map(() => ({ placed: moving(), bands: hisses(RUSH.bands) }));
     this.knocks = AXLES.map((axle, i) => {
       const placed = moving();
@@ -259,7 +261,7 @@ export class OtherTrain {
   private addThump(ahead: number): void {
     const { band, soft } = this.thump;
     const at = (x: number): number => Math.exp(-((x / THUMP.wide) ** 2));
-    const to = THUMP.level * (this.speed / 16) ** 2 * (at(ahead) + THUMP.tail * at(ahead + OTHER_TRAIN_M));
+    const to = THUMP.level * (this.speed / 16) ** 2 * (at(ahead) + THUMP.tail * at(ahead + OTHER_TRAIN_M)) * this.white;
     const by = (to - this.thumps) / BLOCK;
     if (to < 1e-5 && this.thumps < 1e-5) return;
     for (let i = 0; i < BLOCK; i++) {

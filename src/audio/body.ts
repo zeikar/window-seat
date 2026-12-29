@@ -1,5 +1,5 @@
 import { hash01 } from '../sim/random';
-import { BandPass, runningGain, Softener, TAU, type Noise } from './dsp';
+import { BandPass, noiseGain, runningGain, Softener, TAU, type Noise } from './dsp';
 import { createPlace, Placed, placeAt } from './place';
 import { BODY } from './tone';
 import { OWN_FROM } from './train';
@@ -93,6 +93,7 @@ export class Loose {
   private weight = 0;
   private falls = 1;
   private burst = 0;
+  private readonly white: number;
   private readonly dries: number;
   private readonly sings: readonly BandPass[];
   private readonly lid: Softener;
@@ -109,6 +110,7 @@ export class Loose {
     this.sings = kind.hz.map((hz) => new BandPass(hz, kind.q, rate));
     this.lid = new Softener(kind.soft, rate);
     this.placed = new Placed(placeAt(along, out, createPlace()), rate);
+    this.white = noiseGain(rate);
     this.dries = Math.exp(-1 / (kind.dry * rate));
   }
 
@@ -135,7 +137,7 @@ export class Loose {
     this.wait -= from;
     for (let i = from; i < left.length; i++) {
       if (this.ticks > 0 && --this.toTick <= 0) {
-        this.burst = this.weight * (0.65 + 0.35 * noise.next());
+        this.burst = this.weight * (0.65 + 0.35 * noise.next()) * this.white;
         this.weight *= this.falls;
         this.ticks--;
         // Any gap from the shortest to the longest, each as likely by its ratio: no two in a row agree.
