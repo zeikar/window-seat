@@ -79,15 +79,15 @@ export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, l
 
 const f = (x: number): string => x.toFixed(5);
 
+const { paddy: WASH } = CLOUD_IN_WATER;
+/** The define of a water that has the clouds washed in: the ground's, for its paddies; the rivers and the sea are never without their edges. */
+export const CLOUD_WASH_DEFINE = 'CLOUD_WASH';
+
 /**
  * `vec4 mirroredCloud(vec3 r, float wave)`: the tower in the direction `r` (above the horizon), and how much
  * of it covers the sky there. A `wave` (its slope) moves it aside, which breaks its outline into strokes.
  * Where {@link CLOUD_WASH_DEFINE} is set its outline is soft instead, and drawn out towards the eye (materials.ts, CLOUD_IN_WATER.paddy).
  */
-const { paddy: WASH } = CLOUD_IN_WATER;
-/** The define of a water that has the clouds washed in: the ground's, for its paddies; the rivers and the sea are never without their edges. */
-export const CLOUD_WASH_DEFINE = 'CLOUD_WASH';
-
 export const CLOUD_MIRROR_GLSL = /* glsl */ `
 uniform sampler2D uClouds;
 uniform vec4 uMirroredCloud[${MIRRORED_CLOUDS}];
