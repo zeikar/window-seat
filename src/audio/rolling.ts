@@ -1,24 +1,27 @@
 import { valueNoise1D } from '../sim/random';
-import { approach, BandPass, runningGain, smoothstep, Softener, type Noise } from './dsp';
+import { approach, BandPass, noiseGain, runningGain, smoothstep, Softener, type Noise } from './dsp';
 import { BRAKE, ROLLING } from './tone';
 
 /** Filtered noise with a level that glides over each block. */
 export class Hiss {
   private readonly filter: BandPass;
+  private readonly white: number;
   private level = 0;
 
   constructor(hz: number, q: number, rate: number) {
     this.filter = new BandPass(hz, q, rate);
+    this.white = noiseGain(rate);
   }
 
   add(out: Float32Array, noise: Noise, level: number): void {
     if (level === 0 && this.level === 0) return;
-    const step = (level - this.level) / out.length;
+    const to = level * this.white;
+    const step = (to - this.level) / out.length;
     for (let i = 0; i < out.length; i++) {
       this.level += step;
       out[i]! += this.filter.process(noise.next()) * this.level;
     }
-    this.level = level < 1e-6 ? 0 : level;
+    this.level = to < 1e-6 ? 0 : to;
   }
 }
 

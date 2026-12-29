@@ -117,6 +117,41 @@ describe('the timetable', () => {
     expect(seen.cues('arrival')).toHaveLength(1);
   });
 
+  describe('when the rider speeds up while the radio speaks, and the arrival falls due in the middle of it (#277)', () => {
+    /** Slowly on to a station with a radio, and at full speed from a moment after it began. */
+    const hurried = (lengths: Partial<Record<Cue, number>> = {}): { seen: Watched; radio: Given } => {
+      const seen = new Watched(SPEED_MIN);
+      while (seen.cues('radio').length === 0) {
+        seen.run(DT);
+        if (seen.time > 6000) throw new Error('no radio');
+      }
+      seen.given.splice(0, seen.given.length - 1);
+      seen.lengths = { ...LENGTHS, ...lengths };
+      seen.ride.setTargetSpeed(SPEED_MAX);
+      return { seen: seen.until('STOPPED'), radio: seen.given[0]! };
+    };
+
+    it('says the arrival as soon as the radio is over, once', () => {
+      const { seen, radio } = hurried();
+      const arrivals = seen.cues('arrival');
+      expect(arrivals).toHaveLength(1);
+      expect(arrivals[0]!.station).toBe(radio.station);
+      // Its own moment came sooner: it is said the frame the radio ends, not at that moment nor much later.
+      const brakes = seen.changes.filter((c) => c.state === 'BRAKING').at(-1)!;
+      expect(brakes.at - ARRIVAL_LEAD_S).toBeLessThan(radio.at + LENGTHS.radio - 0.5);
+      expect(Math.abs(arrivals[0]!.at - radio.at - LENGTHS.radio)).toBeLessThan(2 * DT);
+      expect(arrivals[0]!.at + LENGTHS.arrival).toBeLessThan(seen.time);
+    });
+
+    it('leaves it out if by then it would not be over before the train stands', () => {
+      const { seen, radio } = hurried();
+      // Just too long for what is left once the radio has ended.
+      const arrival = seen.time - radio.at - LENGTHS.radio - 0.5;
+      expect(hurried({ arrival }).seen.cues('arrival')).toEqual([]);
+      expect(hurried({ arrival: arrival - 1 }).seen.cues('arrival')).toHaveLength(1);
+    });
+  });
+
   it('never talks over itself, nor begins what it cannot end, whatever speeds the rider sets', () => {
     const seen = new Watched();
     for (let i = 0; i < 700; i++) {
