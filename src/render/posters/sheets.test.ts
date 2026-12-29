@@ -44,22 +44,28 @@ describe('the advertisements', () => {
       expect(large.length, large.map(({ text }) => text).join('')).toBeGreaterThanOrEqual(5);
     });
 
-    it('sets no word on its figure’s face, hair or hands, and has her face in the part an ordinary window shows', () => {
-      const { figure } = SHEETS[name] as Sheet;
-      if (!figure) return;
-      const [left, eyes, right, chin] = figure.face;
+    it('sets no word on what its picture shows, a figure’s face, hair or hands', () => {
+      const { picture } = SHEETS[name] as Sheet;
+      if (!picture) return;
+      expect(picture.clear.length).toBeGreaterThan(0);
+      for (const { text, box } of set) for (const part of picture.clear) {
+        expect(box[2] > part[0] && box[0] < part[2] && box[3] > part[1] && box[1] < part[3], `${text} on ${part}`).toBe(false);
+      }
+    });
+
+    it('has a figure’s face in the part an ordinary window shows', () => {
+      const { picture } = SHEETS[name] as Sheet;
+      if (!picture?.face) return;
+      const [left, eyes, right, chin] = picture.face;
       expect(eyes).toBeGreaterThan(SHEET_FOLD);
       expect(chin).toBeLessThan(SHEET_HEIGHT);
       expect(chin - eyes).toBeGreaterThan(60);
       expect(left).toBeGreaterThan(0);
       expect(right).toBeLessThan(SHEET_WIDTH);
       // Her face is in her head, and she has a hand besides.
-      expect(figure.clear.length).toBeGreaterThanOrEqual(2);
-      const [l, t, r, b] = figure.clear[0]!;
+      expect(picture.clear.length).toBeGreaterThanOrEqual(2);
+      const [l, t, r, b] = picture.clear[0]!;
       expect(l <= left && t <= eyes && r >= right && b >= chin).toBe(true);
-      for (const { text, box } of set) for (const part of figure.clear) {
-        expect(box[2] > part[0] && box[0] < part[2] && box[3] > part[1] && box[1] < part[3], `${text} on ${part}`).toBe(false);
-      }
     });
 
     it('is the same picture in the small printing of the start as in the full one', () => {
