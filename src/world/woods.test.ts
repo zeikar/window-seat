@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WOOD_CARDS, WOOD_WALLS, WOODS } from '../config';
+import { cuttingsIn, groundAt } from './cutting';
+import { WOOD_CARDS, WOOD_MANTLE, WOOD_WALLS, WOODS } from '../config';
 import { biomeWeights } from './biomes';
 import { generateForest, isWall, woodOf } from './forests';
 import { chunkStart, generateChunk } from './generate';
@@ -61,6 +62,92 @@ describe('the woods (#197)', () => {
       }
     }
     expect(walls).toBeGreaterThan(20);
+  });
+
+  /** The plantations by the line, whole, with what stands on each. */
+  const plantations = [...SEEDS, 11, 58].flatMap((seed) => {
+    const [from, to] = [chunkStart(0), chunkStart(120)];
+    return landUseIn(seed, from, to).parcels
+      .filter((p) => p.kind === 'forest' && parcelRow(p) === 0 && p.x0 > from && p.x1 < to && woodOf(seed, p) === 'sugi')
+      .map((p) => ({ seed, p, trees: generateForest(seed, p.x0, p.x1).filter((t) => t.lateral > p.lateral0 && t.lateral < p.lateral1) }));
+  });
+
+  it('of cedar by the line are seen into: trees at many depths before the wall, none of them level with where their shadows are read (#289)', () => {
+    let seen = 0;
+    for (const { p, trees } of plantations) {
+      const walls = trees.filter((t) => t.card === 'sugiWall');
+      const boles = trees.filter((t) => t.card === 'boles');
+      if (walls.length < 4) continue;
+      seen++;
+      expect(boles.length, `${p.x0}`).toBeGreaterThan((p.x1 - p.x0) / 12);
+      const out = boles.map((t) => t.lateral);
+      if (boles.length > 7) expect(Math.max(...out) - Math.min(...out), `${p.x0}`).toBeGreaterThan(3);
+      const wall = Math.min(...walls.map((t) => t.lateral));
+      for (const t of boles) {
+        const clear = t.lateral + t.wallM! - WOOD_WALLS.sugi.clearM;
+        expect(t.lateral).toBeLessThan(clear - 0.5);
+        expect(clear).toBeLessThan(wall - 0.5);
+      }
+    }
+    expect(seen).toBeGreaterThan(8);
+  });
+
+  it('of cedar over a cutting have no tree of theirs hanging in the air (#289)', () => {
+    let onHills = 0;
+    for (const { seed, p, trees } of plantations) {
+      const cuttings = cuttingsIn(seed, p.x0, p.x1);
+      for (const t of trees.filter((t) => t.card === 'boles' && t.ground)) {
+        onHills++;
+        for (const u of [-0.6, 0, 0.6]) expect(t.ground!).toBeLessThan(groundAt(cuttings, p.x0 + t.x + u * t.crown, t.lateral));
+      }
+    }
+    expect(onHills).toBeGreaterThan(5);
+  });
+
+  it('of cedar farther out have a whole tree before each end of their wall too (#289)', () => {
+    let ends = 0;
+    for (const seed of SEEDS) {
+      const [from, to] = [chunkStart(0), chunkStart(120)];
+      for (const p of landUseIn(seed, from, to).parcels) {
+        if (p.kind !== 'forest' || parcelRow(p) === 0 || p.x0 <= from || p.x1 >= to || woodOf(seed, p) !== 'sugi') continue;
+        const trees = generateForest(seed, p.x0, p.x1).filter((t) => t.lateral > p.lateral0 && t.lateral < p.lateral1);
+        const walls = trees.filter((t) => t.card === 'sugiWall');
+        for (const side of [0, 1]) {
+          const inFrom = (t: { x: number }): number => (side === 0 ? t.x : p.x1 - p.x0 - t.x);
+          const end = walls.map((t) => ({ t, at: inFrom(t) - (t.height * WOOD_CARDS.sugiWall.wide) / 2 })).sort((a, b) => a.at - b.at)[0];
+          // Only where the row before it leaves this end to be seen.
+          if (!end || end.at > 5) continue;
+          ends++;
+          expect(trees.some((t) => t.kind === 'cedar' && !t.card && t.lateral < end.t.lateral && inFrom(t) - t.crown < end.at && inFrom(t) + t.crown > end.at), `${seed} ${p.x0} ${side}`).toBe(true);
+        }
+      }
+    }
+    expect(ends).toBeGreaterThan(20);
+  });
+
+  it('of cedar by the line thin out at both ends in whole young trees and undergrowth, and hide where the wall ends (#289)', () => {
+    let ends = 0;
+    for (const { p, trees } of plantations) {
+      const walls = trees.filter((t) => t.card === 'sugiWall');
+      if (walls.length < 2) continue;
+      for (const side of [0, 1]) {
+        const inFrom = (t: { x: number }): number => (side === 0 ? t.x : p.x1 - p.x0 - t.x);
+        const end = Math.min(...walls.map((t) => inFrom(t) - (t.height * WOOD_CARDS.sugiWall.wide) / 2));
+        expect(end).toBeGreaterThan(WOOD_MANTLE.closeM.wall);
+        const near = trees.filter((t) => inFrom(t) < 9);
+        const whole = near.filter((t) => t.kind === 'cedar' && !t.card);
+        // Clear of a road or a hill's foot, that is.
+        if (near.length < 14) continue;
+        ends++;
+        expect(whole.length, `${p.x0} ${side}`).toBeGreaterThan(3);
+        expect(near.some((t) => t.under), `${p.x0} ${side}`).toBe(true);
+        const heights = whole.map((t) => t.height);
+        expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(2);
+        const wall = Math.min(...walls.map((t) => t.lateral));
+        expect(whole.some((t) => t.lateral < wall && t.lateral > wall - 5 && inFrom(t) - t.crown < end && inFrom(t) + t.crown > end), `${p.x0} ${side}`).toBe(true);
+      }
+    }
+    expect(ends).toBeGreaterThan(20);
   });
 
   it('of cedar have an edge of whole trees, uneven, before their wall where they are seen across the fields (#221)', () => {

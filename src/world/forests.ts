@@ -95,6 +95,8 @@ export interface Tree {
   under?: true;
   /** What a wood is closed with, drawn on a card of its own: see {@link WoodCard}. */
   card?: WoodCard;
+  /** Within a plantation, how far beyond it the wood's wall stands (m). */
+  wallM?: number;
   /** No tree but a plant of the railway's verge (world/verge.ts), drawn on a card of its own among them. */
   verge?: VergePlant;
   /** The leaves of a hamlet's hedge, or what grows in its gardens (world/yards.ts), drawn on a card of its own. */
