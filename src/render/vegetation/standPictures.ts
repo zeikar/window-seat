@@ -7,9 +7,12 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
  * The pictures a wood is closed with (#197): the tall trees of its edge, bare a long way up, the wall
  * of trunks and leaves behind them that the eye goes into and not through, and the ferns at their feet.
  *
- * A wall is one card for some fifteen metres of wood. It is dark below and light only along its
- * ragged top, and its trunks are little lighter than what lies between them: they go by fast, and
- * a hard edge every metre would flicker.
+ * A wall is one card for some fifteen metres of wood. A grove's is dark below and light only along its
+ * ragged top, and its culms are little lighter than what lies between them: they go by fast, and
+ * a hard edge every metre would flicker. A plantation's (#289) is seen into: its far edge stands open to
+ * the light, in broad patches, and the trunks before it are the fainter and the closer the farther in
+ * they stand. Nearer than it, on cards of their own (`boles`), so that they pass before it, stand the
+ * trees between it and the edge.
  */
 
 export const STAND_ASPECT = Object.fromEntries(Object.entries(WOOD_CARDS).map(([card, { wide }]) => [card, wide])) as Record<WoodCard, number>;
@@ -17,6 +20,7 @@ export const STAND_ASPECT = Object.fromEntries(Object.entries(WOOD_CARDS).map(([
 export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
   stand: { up: [0, 0.55, 1], half: [0.13, 0.97, 0.74] },
   cane: { up: [0, 0.5, 0.96], half: [0.56, 0.97, 0.93] },
+  boles: { up: [0, 0.45, 1], half: [0.86, 0.95, 0.78] },
   sugiWall: { up: [0, 0.65, 1], half: [1, 1, 0.38] },
   caneWall: { up: [0, 0.72, 1], half: [1, 1, 0.33] },
   ferns: { up: [0, 0.2, 0.91], half: [0.82, 0.97, 0.48] },
@@ -87,44 +91,117 @@ function gloom(clumps: Clump[], half: number, top: number, columns: number, rows
   }
 }
 
-/** A plantation from within: ranks of trunks, each fainter than the last, on a dark that goes on, and over them the crowns' ragged edge. */
+/**
+ * A plantation's inside is painted in one step from the bark's shade to the light between its trunks (palette.ts,
+ * `woodLight`): `deep` 0 stands at the eye's side, 1 is the open light at the wood's far edge. `lit` makes it brighter
+ * or darker than its height has it (0.5: as it is). A dab under WOOD_TONE in a wall's picture is read so (treeCards.ts).
+ */
+const inside = (deep: number, lit = 0.5): Pick<Stroke, 'nx' | 'ny' | 'tone'> => ({ nx: deep * 2 - 1, ny: lit * 2 - 1, tone: 0.04 });
+
+/** An upright run of paint from `y0` to `y1`, `w0` wide at its foot and `w1` at its head, in dabs short enough to stay inside a picture `half` wide either way. */
+function upright(out: Stroke[], x: number, y0: number, y1: number, w0: number, w1: number, half: number, paint: Pick<Stroke, 'nx' | 'ny' | 'tone'>, z: number, rooted = false): void {
+  const long = Math.min((y1 - y0) / 3, 0.13, half - Math.abs(x) - 0.012);
+  if (long < 0.01) return;
+  // Short ones, by a picture's side, lie closer: their ends would notch the edge that shows before the next card, and it would glitter going by.
+  const n = Math.ceil((y1 - y0 - 2 * long) / (long * (long < 0.07 ? 0.3 : 0.7)));
+  for (let i = 0; i <= n; i++) out.push({ x, y: mix(y0 + long, y1 - long, i / n), hl: long, hw: mix(w0, w1, i / n), turn: Math.PI / 2, ...paint, z });
+  if (rooted) out.push({ x, y: y0 + long * 0.4, hl: long, hw: w0, turn: Math.PI / 2, ...paint, z, rooted });
+}
+
+/** Undergrowth inside a wood: a low mound of leaves against the light, `r` half as wide and `high`. */
+function scrub(out: Stroke[], x: number, y: number, r: number, high: number, deep: number, z: number, half: number, rng: Random): void {
+  const n = 26;
+  for (let i = 0; i < n; i++) {
+    const u = ((i + 0.5) / n) * 2 - 1;
+    const top = high * (1 - u * u) ** 0.6 * rng.range(0.75, 1.1) + 0.006;
+    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + top * 0.45, hl: top * 0.62, hw: Math.max(r * 0.16, 0.008), turn: Math.PI / 2 - u * 0.4, ...inside(deep), z, rooted: true });
+    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + top, hl: rng.range(0.009, 0.016), hw: rng.range(0.006, 0.01), turn: rng.range(-0.8, 0.8), ...inside(deep), z });
+  }
+}
+
+/** A crown of hanging boughs from `base` to `top`, narrow, darkest underneath, where single boughs hang lower than the rest. */
+function youngCrown(clumps: Clump[], strokes: Stroke[], x: number, base: number, top: number, wide: number, half: number, z: number, deep: number, rng: Random): void {
+  const tiers = 10;
+  for (let j = 0; j < tiers; j++) {
+    const f = j / (tiers - 1);
+    const r = Math.max(wide * (1 - f) ** 0.7 * mix(0.5, 1, Math.min(f * 4, 1)), 0.016);
+    const px = x + (j % 2 ? 1 : -1) * r * rng.range(0.15, 0.45);
+    clumps.push({ x: clamp(px, -half + r * 1.35, half - r * 1.35), y: mix(base, top - 0.02, f), z: z + 0.004 * j, rx: r, ry: mix(0.042, 0.032, f), deep: deep + 0.95 * clamp(1 - f / 0.45), leaf: 0.0075, hang: 0.9, tone: rng.range(-0.05, 0.04), of: { x, y: 0.74, rx: wide * 1.2, ry: 0.24 }, turn: [0.34, 0.74] });
+  }
+  for (let i = 0; i < 16; i++) {
+    const u = rng.range(-1, 1);
+    const long = rng.range(0.018, 0.045);
+    strokes.push({ x: clamp(x + u * wide * 0.85, -half + 0.05, half - 0.05), y: base + 0.05 * Math.abs(u) + rng.range(-0.045, 0.02), hl: long, hw: rng.range(0.005, 0.009), turn: Math.PI / 2 + u * rng.range(0.15, 0.6), nx: 0, ny: -0.8, tone: 0.2 + rng.range(0, 0.05), z: z - 0.004 });
+  }
+}
+
+/** Two or three of the younger trees farther in, with the wood's light between them: bare below, their crowns begun at heights of their own. */
+function boles(variant: number, rng: Random): TreePlan {
+  const half = STAND_ASPECT.boles / 2;
+  const clumps: Clump[] = [];
+  const strokes: Stroke[] = [];
+  const trees = [[[-0.5, 0.96, 0.56], [0.04, 0.74, 0.36], [0.56, 0.9, 0.5]], [[-0.42, 0.8, 0.4], [0.4, 0.97, 0.62]], [[-0.51, 0.72, 0.08], [0.04, 0.96, 0.6], [0.56, 0.86, 0.46]]] as const;
+  trees[variant % 3]!.forEach(([u, top, base], i) => {
+    const x = (u + rng.range(-0.06, 0.06)) * half;
+    const w = rng.range(0.0085, 0.0125);
+    const deep = 0.08 * ((i + variant) % 3);
+    if (base > 0.2) {
+      upright(strokes, x, 0.05, base + 0.14, w * 1.1, w * 0.8, half, inside(deep, 0.4), -0.5 + 0.01 * i);
+      // Down to its foot, spread and round, it goes into the shade.
+      for (let k = 0; k < 7; k++) strokes.push({ x, y: 0.034 + 0.03 * k, hl: 0.032, hw: w * mix(1.75, 1.15, Math.min(k / 3, 1)), turn: Math.PI / 2, ...inside(deep * (k / 7), 0.4 * (k / 7)), z: -0.45 - 0.001 * k, rooted: true });
+    } else {
+      // One with boughs to the ground stands in their own dark: their tips hang round it, lowest in its middle.
+      for (let k = 0; k < 15; k++) {
+        const across = k / 7 - 1;
+        const stray = ((k * 7) % 15) / 15;
+        const long = 0.035 + 0.015 * stray;
+        strokes.push({ x: x + across * 0.065, y: 0.014 + 0.035 * across * across + 0.016 * (1 - stray) + long, hl: long, hw: 0.011, turn: Math.PI / 2 + across * 0.3, nx: 0, ny: -0.8, tone: 0.2, z: -0.45 });
+      }
+    }
+    youngCrown(clumps, strokes, x, base + rng.range(-0.02, 0.02), top, half * rng.range(0.3, 0.38), half, 0.1 * i, 0, rng);
+  });
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
+}
+
+/** A plantation from within, as far as one sees: the light at its far edge, trunks before it, each rank nearer and darker, their feet lower on the floor, and over them the boughs, hanging to no one height. */
 function sugiWall(rng: Random): TreePlan {
   const half = STAND_ASPECT.sugiWall / 2;
   const clumps: Clump[] = [];
-  const limbs: Limb[] = [];
   const strokes: Stroke[] = [];
-  gloom(clumps, half, 0.6, 5, 7, 0.9, rng);
-  const ranks = [{ n: 7, w: 0.0085, dim: 0.95, z: -0.5 }, { n: 5, w: 0.013, dim: 0.85, z: -0.4 }] as const;
-  for (const { n, w, dim, z } of ranks) {
+  const across = (n: number, i: number, stray: number): number => (((i + 0.5 + rng.range(-stray, stray)) / n) * 2 - 1) * half * 0.96;
+  // The light, more of it here and less there, but alike at the picture's sides, where the next one overlaps it; it goes out up under the boughs.
+  const phase = rng.range(0, 6.28);
+  const columns = 40;
+  for (let i = 0; i < columns; i++) {
+    const u = (i + 0.5) / columns * 2 - 1;
+    const top = mix(0.6, 0.34, clamp((Math.abs(u) - 0.86) / 0.14)) + rng.range(-0.03, 0.03);
+    const more = clamp(0.75 * Math.sin(u * 6.5 + phase) + 0.6 * Math.sin(u * 15 + 2.3 * phase), -0.6, 1) * clamp((0.75 - Math.abs(u)) * 5);
+    upright(strokes, u * (half - 0.035), 0.05, top, 0.03, 0.03, half, inside(0.62 + 0.33 * more, 0.5 + 0.25 * more), -1 + 0.0002 * ((i * 7) % columns));
+  }
+  // The floor going back, the light lying across it here and there, and what grows at its far edge.
+  for (let i = 0; i < 66; i++) strokes.push({ x: across(66, i, 0.5), y: [0.02, 0.045, 0.07][i % 3]!, hl: 0.07, hw: 0.024, turn: 0, ...inside([0.1, 0.2, 0.34][i % 3]!), z: -0.95, rooted: true });
+  for (let i = 0; i < 9; i++) strokes.push({ x: across(9, i, 0.4), y: rng.range(0.055, 0.09), hl: rng.range(0.03, 0.055), hw: 0.004, turn: 0, ...inside(0.85, 0.6), z: -0.94 });
+  for (let i = 0; i < 12; i++) scrub(strokes, across(12, i, 0.4), 0.085, rng.range(0.03, 0.08), i % 4 === 1 ? rng.range(0.09, 0.15) : rng.range(0.015, 0.06), 0.46, -0.9, half, rng);
+  const ranks = [{ n: 11, w: 0.0038, deep: 0.52, foot: 0.1, z: -0.8 }, { n: 8, w: 0.006, deep: 0.34, foot: 0.07, z: -0.7 }, { n: 4, w: 0.0085, deep: 0.18, foot: 0.03, z: -0.6 }] as const;
+  for (const { n, w, deep, foot, z } of ranks) {
     for (let i = 0; i < n; i++) {
-      const x = (((i + 0.5 + rng.range(-0.34, 0.34)) / n) * 2 - 1) * half * 0.95;
-      const thick = w * rng.range(0.85, 1.15);
-      limbs.push({ x0: x, y0: 0.03, w0: thick * 1.15, x1: x + rng.range(-0.006, 0.006), y1: rng.range(0.56, 0.66), w1: thick * 0.7, bow: 0, z, dim });
-      fibres(strokes, x, thick, 0.05, 0.5, 6, dim, z + 0.001, rng);
+      const thick = w * rng.range(0.75, 1.25);
+      upright(strokes, across(n, i, 0.45), foot + rng.range(-0.012, 0.012), 0.66, thick * 1.1, thick * 0.75, half, inside(deep + rng.range(-0.05, 0.05)), z);
     }
   }
-  // The undergrowth between them, hardly seen.
-  for (let i = 0; i < 9; i++) {
-    const u = -0.86 + (i / 8) * 1.72 + rng.range(-0.06, 0.06);
-    const rx = rng.range(0.045, 0.075);
-    clumps.push({ x: clamp(u * half, -half + rx * 1.2, half - rx * 1.2), y: rng.range(0.03, 0.05), z: -0.2 + 0.01 * i, rx, ry: rx * 0.6, deep: 0.8, leaf: 0.013, hang: 0, tone: rng.range(-0.05, 0.05), of: { x: 0, y: 0.4, rx: 1, ry: 0.5 }, turn: [0.5, 0.6] });
+  // Nearer undergrowth, dark, where the painted floor meets the one it stands on.
+  for (let i = 0; i < 15; i++) {
+    const rx = i % 3 === 0 ? rng.range(0.07, 0.1) : rng.range(0.025, 0.05);
+    clumps.push({ x: clamp(across(15, i, 0.45), -half + rx * 1.4, half - rx * 1.4), y: rng.range(0, 0.012) + rx * 0.45, z: -0.4 + 0.001 * i, rx, ry: rx * rng.range(0.55, 0.8), deep: rng.range(0.55, 0.95), leaf: 0.013, hang: 0, tone: 0, of: { x: 0, y: 0.4, rx: 1, ry: 0.5 }, turn: [0.5, 0.6] });
   }
   // The crowns: a dark hem of hanging boughs, and tops of all heights, the tallest off its middle.
   const tops = [-0.82, -0.47, -0.14, 0.22, 0.52, 0.84];
   tops.forEach((u, i) => {
     const x = (u + rng.range(-0.06, 0.06)) * half;
     const top = mix(0.965, 0.62, Math.max(Math.abs(u) - 0.35, 0) / 0.5) - rng.range(0, 0.07);
-    const wide = half * rng.range(0.24, 0.32);
-    const tiers = 9;
-    for (let j = 0; j < tiers; j++) {
-      const f = j / (tiers - 1);
-      const y = mix(0.5 + rng.range(-0.03, 0.03), top - 0.02, f);
-      const r = Math.max(wide * (1 - f) ** 0.75, 0.016);
-      const px = x + (j % 2 ? 1 : -1) * r * 0.25;
-      clumps.push({ x: clamp(px, -half + r * 1.25, half - r * 1.25), y, z: 0.05 * i + 0.004 * j, rx: r, ry: mix(0.05, 0.034, f), deep: 1.1 * clamp(1 - f / 0.42), leaf: 0.0075, hang: 0.9, tone: rng.range(-0.05, 0.04), of: { x, y: 0.74, rx: wide * 1.2, ry: 0.24 }, turn: [0.34, 0.74] });
-    }
+    youngCrown(clumps, strokes, x, 0.45 + rng.range(-0.08, 0.06), top, half * rng.range(0.26, 0.34), half, 0.05 * i, 0.15, rng);
   });
-  return { clumps, limbs, strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.7, rx: half, ry: 0.4 } };
 }
 
 /** A culm of bamboo: green in a wood's light, ringed at its joints, coming thick out of the ground. */
@@ -304,5 +381,5 @@ function willow(rng: Random): TreePlan {
 }
 
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
-  stand, cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => rosette(v, rng), willow,
+  stand, boles: (rng, v) => boles(v, rng), cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => rosette(v, rng), willow,
 };

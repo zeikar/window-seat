@@ -2912,12 +2912,14 @@ export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 export const FOREST_MIX = 0.12;
 /**
  * The cards a wood is closed with (render/vegetation/standPictures.ts): a card's width over its height, its
- * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps.
+ * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps. In a
+ * plantation's own (`boles`, `sugiWall`) that height is also how far up the light between its trunks fades.
  */
 export const WOOD_CARDS = {
   stand: { wide: 0.26, heightM: [17, 22], dark: [4, 0.55] },
   cane: { wide: 0.46, heightM: [9.5, 13], dark: [3.5, 0.6] },
-  sugiWall: { wide: 1.25, heightM: [11, 14], dark: [7.5, 0.24] },
+  boles: { wide: 0.75, heightM: [10, 15], dark: [7.5, 0.24] },
+  sugiWall: { wide: 1.25, heightM: [11.5, 13.5], dark: [7.5, 0.24] },
   caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [6, 0.32] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },
@@ -2925,8 +2927,8 @@ export const WOOD_CARDS = {
 /**
  * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far
  * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
- * in from the parcel's near edge they stand (m). The last of them is the wall (WOOD_WALLS), behind which nothing is
- * planted but the parcel's ends, where one looks in from beside it. These are the nearest row's; the rows farther out
+ * in from the parcel's near edge they stand (m). Behind the last of them is the wall (WOOD_WALLS), beyond which nothing is
+ * planted but the parcel's ends, where one looks in from beside it (WOOD_ENDS, WOOD_MANTLE). These are the nearest row's; the rows farther out
  * have WOOD_EDGES.
  */
 export const WOOD_RANKS = {
@@ -2936,6 +2938,9 @@ export const WOOD_RANKS = {
     { plant: 'stand', pitchM: 6.4, stray: 0.34, share: 0.92, from: 3, to: 5.5 },
     { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.7, from: 5.5, to: 8 },
     { plant: 'stand', pitchM: 6, stray: 0.34, share: 0.85, from: 8.5, to: 12 },
+    { plant: 'boles', pitchM: 6.5, stray: 0.4, share: 0.95, from: 13.5, to: 20.5 },
+    { plant: 'under', pitchM: 5, stray: 0.45, share: 0.7, from: 14, to: 22 },
+    { plant: 'ferns', pitchM: 1.9, stray: 0.45, share: 0.95, from: 21.8, to: 23.4 },
   ],
   bamboo: [
     { plant: 'ferns', pitchM: 3.4, stray: 0.4, share: 0.6, from: 0.6, to: 1.8 },
@@ -2961,13 +2966,33 @@ export const WOOD_EDGES = {
   ],
   bamboo: [{ plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4 }],
 } as const;
-/** A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third. */
+/**
+ * A wood's wall: which card, how far in it stands in the nearest row and farther out (m), and how far each card strays in and out (m); a card's neighbours overlap it by a third.
+ * A plantation's `boles` have their shadows from the clear ground `clearM` before it, where no card stands; and the `light`
+ * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`.
+ * Over a cutting it stands `hill.at` in (m), on the hill's level top (CUTTING.levelM) and not at the hill's far foot, `sunkM` down into it, so that from below the light is a low strip under the boughs; and what stands more than `fromM` in before
+ * it stands `close` as far from it as elsewhere, but no nearer than `clearM`; there undergrowth takes the place of the ferns, and in a share of their places `young` cedars, `heightM` high.
+ */
 export const WOOD_WALLS = {
-  sugi: { card: 'sugiWall', at: [16, 13], strayM: 0.9 },
+  sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
   bamboo: { card: 'caneWall', at: [12, 7], strayM: 0.7 },
 } as const;
-/** A wood's ends beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
+/** A grove's ends beyond its wall, and a farther plantation's, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
+/**
+ * A plantation's ends in the nearest row: it thins out in low undergrowth and young cedars with their boughs to the
+ * ground, before a track or a clearing. From how far in on (m), how far apart going out (m), and each file's place in from the end
+ * (m), its cedars' share and heights (m), and what stands where none does.
+ * And in every row one cedar that closes the wall's own end (`closeM`): how far in, how far before the wall, and how high, and how far in the wall itself begins (m);
+ * on a hill one stands too wherever a card of the wall is `stepM` higher than the next.
+ */
+export const WOOD_MANTLE = {
+  fromM: 5, pitchM: 3.1, closeM: { inM: [3.1, 4], before: 1.4, heightM: [9, 12.5], wall: 3, stepM: 0.8 },
+  files: [
+    { inM: [2, 4.5], cedars: 0.45, heightM: [3.5, 8], else: 'under' },
+    { inM: [5, 8.5], cedars: 0.6, heightM: [7, 12.5], else: 'stand' },
+  ],
+} as const;
 /** How far (m) from a gap in the wood before it a wood in a farther row is still seen. */
 export const WOOD_SEEN_M = 40;
 /** A wood's floor (render/worldMaterials.ts): how far out its light has gone (m, from and to), and how much is left there. */
