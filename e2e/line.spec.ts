@@ -110,7 +110,8 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
     };
     requestAnimationFrame(hold);
   });
-  await page.goto('./?seed=7');
+  // Its hour is held too: as the day passed, each simulated step would paint a new sky that nobody sees, 45 s of them.
+  await page.goto('./?seed=7&time=golden');
   await expect.poll(() => page.evaluate(() => '__held' in window), RENDER_WAIT).toBe(true);
   const now = () =>
     page.evaluate(() => {
