@@ -70,6 +70,8 @@ export const MACHINES: Readonly<Record<MachineMake, MachineLook>> = {
 /** A shelf's front edge with the tags and buttons on it, and the room over a drink. */
 const RAIL = 68;
 const HEADROOM = 32;
+/** The case's own side walls, either end of a row (mm): with the glass standing as far back as it does (stationMesh.ts), what the frame hides from beside it. */
+export const CASE_SIDE = 32;
 /** How far in from the cell's edges the body's own line runs. */
 const RIM = 5;
 
@@ -102,26 +104,31 @@ export function machine(p: Print, make: MachineMake): void {
   p.box(-20, 1800 - RIM * 1.6, 940, 40, ink);
 }
 
-/** The lit sign over the window: the machine's own colours, a sweep across them, and what it sells. */
+/** The lit sign over the window: what it sells, and at its right end a pattern of the machine's own: scallops, bars, or leaves. */
 function head(p: Print, make: MachineMake, { head: [x, y, w, h], name }: MachineLook): void {
   const { head: [ground, on], body } = DRAWN.machines[make];
   p.box(x, y, w, h, ground);
-  const { c } = p;
   p.inside(
     () => p.corners([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]),
     () => {
-      c.beginPath();
-      c.moveTo(x + w * 0.5, y + h);
-      c.bezierCurveTo(x + w * 0.68, y + h * 0.9, x + w * 0.72, y + h * 0.16, x + w * 1.02, y + h * 0.1);
-      c.lineTo(x + w * 1.02, y + h);
-      c.closePath();
-      p.fill(on, make === 'red' ? 1 : 0.92);
-      c.beginPath();
-      c.moveTo(x + w * 0.42, y + h);
-      c.bezierCurveTo(x + w * 0.62, y + h * 0.84, x + w * 0.66, y + h * 0.04, x + w * 0.96, y);
-      p.stroke(on, h * 0.05);
       p.box(x, y, w, h * 0.09, DRAWN.white, 0.5);
       p.box(x, y + h * 0.9, w, h * 0.1, DRAWN.cool, 0.3);
+      if (make === 'red') {
+        p.box(x, y + h * 0.78, w, h * 0.3, on);
+        for (const i of [0, 1, 2]) p.box(x + w - 190 + i * 52, y + h * 0.16, 26, h * 0.48, on);
+      } else if (make === 'blue') {
+        // Rows of round scales, each filled half-way in, whole at both sides.
+        for (let row = 0; row < 3; row++) {
+          for (let i = 0; i < 6 - (row % 2); i++) {
+            const [cx, cy, r] = [x + w - 350 + (i + (row % 2) / 2) * 56, y + h * (0.46 + 0.26 * row), 26];
+            for (const [by, colour] of [[r, ground], [r - 3, on], [r - 11, ground], [r - 18, on]] as const) p.oval(cx, cy, by).fill(colour);
+          }
+        }
+      } else {
+        // A sprig lying along it: leaves in pairs.
+        p.box(x + w - 330, y + h * 0.5 - 2, 280, 5, on);
+        for (let i = 0; i < 5; i++) for (const s of [-1, 1]) p.at(x + w - 300 + i * 52, y + h * 0.5 + s * 17, s * 0.75, 1, () => p.oval(0, 0, 22, 9).fill(on));
+      }
     },
   );
   p.line(name, x + 44, y + h * 0.7, { face: 'gothic', size: h * 0.56, weight: 800, ink: on, tight: 0.6, fit: w * 0.46 });
@@ -146,11 +153,14 @@ function window(p: Print, { window: [x, y, w, h], rows }: MachineLook): void {
       rows.forEach((kinds, i) => {
         const row = tall[i]! * size + RAIL + HEADROOM;
         const board = top + row - RAIL;
-        // The case's own shade: under the shelf over it, and down its lit side's far corner.
+        // The case's own shade: under the shelf over it, and on its side walls.
         p.box(x, top, w, 30, back[1]);
-        p.box(x, top, 16, row, back[1], 0.8);
+        for (const [sx, edge] of [[x, x + CASE_SIDE - 6], [x + w - CASE_SIDE + 4, x + w - CASE_SIDE + 4]] as const) {
+          p.box(sx, top, CASE_SIDE - 4, row, back[1]);
+          p.box(edge, top, 3, row, frame[0], 0.5);
+        }
         p.box(x, board - 20, w, 20, back[1], 0.55);
-        const pitch = (w - 30) / kinds.length;
+        const pitch = (w - 2 * CASE_SIDE) / kinds.length;
         let colours = Math.floor(random.next() * 11);
         let look = 0;
         kinds.forEach((kind, k) => {
@@ -159,17 +169,17 @@ function window(p: Print, { window: [x, y, w, h], rows }: MachineLook): void {
             colours += 1 + Math.floor(random.next() * 3);
             look = Math.floor(random.next() * 5);
           }
-          p.at(x + 15 + pitch * (k + 0.5), board - 5, 0, Math.min(size, 1.08), () => drink(p, 0, 0, kind, colours, look));
+          p.at(x + CASE_SIDE + pitch * (k + 0.5), board - 5, 0, Math.min(size, 1.08), () => drink(p, 0, 0, kind, colours, look));
         });
         // The shelf's front edge, and on it the strip of what is cold, the prices and the buttons.
         p.box(x, board, w, RAIL, shelf[0]);
         p.box(x, board + RAIL - 8, w, 8, shelf[1]);
         const said = i % 2 === 0;
-        if (said) p.box(x + 15, board + 6, w - 30, 19, DRAWN.tag.cold);
+        if (said) p.box(x + CASE_SIDE, board + 6, w - 2 * CASE_SIDE, 19, DRAWN.tag.cold);
         p.box(x, board - 3, w, 5, frame[0]);
         const { tag } = DRAWN;
         kinds.forEach((_, k) => {
-          const middle = x + 15 + pitch * (k + 0.5);
+          const middle = x + CASE_SIDE + pitch * (k + 0.5);
           const wide = Math.min(pitch * 0.84, 92);
           if (!said) p.box(middle - wide / 2, board + 7, wide, 17, tag.cold);
           const price = kinds[k] === 'bottle' ? '160' : kinds[k] === 'flask' || kinds[k] === 'glass' ? '130' : '120';

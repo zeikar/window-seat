@@ -1,21 +1,41 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { DataTexture } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { posterCharacters, typeOf } from '../../../scripts/poster-characters';
-import type { Face } from '../posters/print';
+import { typeOf } from '../../../scripts/poster-characters';
+import { cmapCodePoints, readWoff2 } from '../../../scripts/woff2';
+import { DRAWN } from '../../palette';
+import { Print, type Face, type PrintContext } from '../posters/print';
 import type { PosterSurface } from '../posters/Posters';
 import { frontUpload } from '../posters/upload';
-import { frontPart, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE } from '../stationAtlas';
-import { TrimWriter } from '../stationMesh';
+import { frontCell, frontPart, plantCell, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE } from '../stationAtlas';
+import { MACHINE_RECESS_M, TrimWriter } from '../stationMesh';
 import { CATS, CAT_OUTLINE } from './cat';
-import { catAt, clumpAt, dialAt, kindAt, PLANTER_KINDS, sunflowerAt } from './clumpMesh';
+import { budAt, catAt, clumpAt, clumpEnd, dialAt, kindAt, PLANTER_KINDS, sunflowerAt, sunflowerLeafAt } from './clumpMesh';
+import { DRINK_KINDS, DRINK_MM, drink, RED_LABEL } from './drinks';
 import { FRONT_PAINTERS, Fronts, type SendCell } from './Fronts';
 import { layGlow } from './glow';
-import { FRONT_CELLS, FRONT_NAMES, FRONT_ROWS, frontHeight, type FrontName } from './layout';
+import { flowerShape } from './leaves';
+import { FRONT_CELLS, FRONT_NAMES, FRONT_ROWS, frontHeight, plantMargins, plantSize, type FrontName } from './layout';
 import { MACHINE_CELLS, machineBody, machineFront } from './machineMesh';
-import { MACHINES, type Box, type MachineMake } from './machines';
-import { CLUMPS, OUTLINES, outlineAt } from './plants';
+import { CASE_SIDE, MACHINES, type Box, type MachineMake } from './machines';
+import { CLUMPS, FAR_OUTLINES, MOUNDS, OUTLINES, outlineAt } from './plants';
 
 const MAKES = Object.keys(MACHINES) as MachineMake[];
+
+/** What a painter asks of its context: each call's name, and the colour a line or a fill is in. */
+function askedOf(draw: (p: Print) => void): { name: string; colour?: unknown }[] {
+  const asked: { name: string; colour?: unknown }[] = [];
+  const own: Record<string, unknown> = {};
+  const context = new Proxy(own, {
+    get: (_, key) => (key in own ? own[key as string] : (): unknown => {
+      asked.push({ name: String(key), colour: key === 'stroke' ? own.strokeStyle : key === 'fill' ? own.fillStyle : undefined });
+      return key === 'measureText' ? { width: 50, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 50 } : { addColorStop: () => undefined };
+    }),
+  });
+  draw(new Print(context as unknown as PrintContext, true, 1));
+  return asked;
+}
 
 describe('the cells of what is drawn', () => {
   it('lie within their rows of the atlas, clear of each other', () => {
@@ -39,13 +59,14 @@ describe('the cells of what is drawn', () => {
 });
 
 describe('what is written on them', () => {
-  const held = posterCharacters();
+  // The very faces that are shipped, not what they are to be cut to.
+  const held = Object.fromEntries((['gothic', 'mincho', 'round'] as const).map((face) => [face, cmapCodePoints(readWoff2(new Uint8Array(readFileSync(fileURLToPath(new URL(`../../assets/fonts/poster-${face}.woff2`, import.meta.url))))))])) as Record<Face, Set<number>>;
 
   it.each(FRONT_NAMES)('%s: in the faces there are, with no telephone number and no address on the web, and nothing without them', (name) => {
     const set = typeOf({ draw: FRONT_PAINTERS[name] });
     for (const face of ['gothic', 'mincho', 'round'] as Face[]) {
       const used = new Set(set.filter((type) => type.face === face).flatMap(({ text }) => [...text]));
-      expect([...used].filter((c) => !held[face].includes(c)), face).toEqual([]);
+      expect([...used].filter((c) => !held[face].has(c.codePointAt(0)!)), face).toEqual([]);
     }
     expect(set.map(({ text }) => text).join('')).not.toMatch(/[0-9]+-[0-9]+|電話|www|http|@|\.[a-z]/i);
     expect(typeOf({ draw: FRONT_PAINTERS[name] }, false)).toEqual([]);
@@ -64,6 +85,28 @@ describe('the machines', () => {
       });
       expect(new Set(rows.flat()).size).toBeGreaterThanOrEqual(4);
     }
+  });
+
+  it('show every drink whole from a seat beside them: the case has side walls as deep as the frame hides, and each drink its own room between them', () => {
+    // From up to 45 degrees aside.
+    expect(MACHINE_RECESS_M * 1000).toBeLessThanOrEqual(CASE_SIDE);
+    for (const make of MAKES) {
+      const { window, rows } = MACHINES[make];
+      for (const kinds of rows) for (const kind of kinds) expect(DRINK_MM[kind][0], `${make}: ${kind}`).toBeLessThanOrEqual((window[2] - 2 * CASE_SIDE) / kinds.length);
+    }
+  });
+
+  it('look like no maker’s: no red label has a line drawn across it, and the red head no sweep', () => {
+    const lines = (colours: number, look: number): number => DRINK_KINDS.reduce((sum, kind) => sum + askedOf((p) => drink(p, 0, 0, kind, colours, look)).filter(({ name }) => name === 'stroke').length, 0);
+    const [red] = DRAWN.drinks[RED_LABEL]!;
+    expect((red >> 16) - ((red >> 8) & 255)).toBeGreaterThan(100);
+    // All that is drawn as a line is each one's own outline.
+    for (let look = 0; look < 10; look++) expect(lines(RED_LABEL, look), `look ${look}`).toBe(DRINK_KINDS.length);
+    expect(lines(0, 0)).toBeGreaterThan(DRINK_KINDS.length);
+    for (let colours = 0; colours < DRAWN.drinks.length; colours++) {
+      for (let look = 0; look < 5; look++) expect(askedOf((p) => drink(p, 0, 0, 'can', colours, look)).some(({ name }) => name === 'bezierCurveTo')).toBe(false);
+    }
+    expect(askedOf(FRONT_PAINTERS.machineRed).some(({ name }) => name === 'bezierCurveTo')).toBe(false);
   });
 
   it('stand their window back in the front behind four reveals, the rest flat and whole, in the picture’s own shape', () => {
@@ -127,25 +170,67 @@ describe('the plants', () => {
     return Array.from({ length: w.count * 4 }, (_, i) => ({ x: w.position[i * 3]!, y: w.position[i * 3 + 1]!, z: w.position[i * 3 + 2]!, u: w.uv[i * 2]!, v: w.uv[i * 2 + 1]! }));
   };
 
-  it('are cut along the outline they are drawn in, which fills most of their cell and is never level', () => {
+  it('are cut along the outline they are drawn in, from the soil up, and never level', () => {
     for (const name of CLUMPS) {
-      const heights = OUTLINES[name].map(([, y]) => y);
-      expect(Math.min(...heights)).toBeGreaterThan(0.1);
-      expect(Math.max(...heights)).toBeLessThan(1);
-      expect(Math.max(...heights)).toBeGreaterThan(0.75);
-      expect(new Set(heights.map((y) => y.toFixed(3))).size).toBeGreaterThan(heights.length / 2);
-      for (const [x, y] of OUTLINES[name]) expect(outlineAt(name, x)).toBeCloseTo(y, 9);
-      const cell = frontPart(name, [0, 0, FRONT_CELLS[name][4], frontHeight(name)]);
-      for (const { x, y, z, u, v } of drawn((w) => clumpAt(w, name, { x0: 2, x1: 3, foot: 1, height: 0.5, lateral: 6, lean: 0.1 }))) {
-        const h = (y - 1) / 0.5;
-        expect(u).toBeCloseTo(cell.u0 + (cell.u1 - cell.u0) * (x - 2), 2);
-        expect(v).toBeCloseTo(cell.v0 + (cell.v1 - cell.v0) * h, 2);
-        expect(h === 0 || Math.abs(h - outlineAt(name, x - 2)) < 1e-5).toBe(true);
-        expect(z).toBeCloseTo(-(6 + 0.1 * h), 5);
+      const cell = plantCell(name);
+      for (const [line, far] of [[OUTLINES[name], false], [FAR_OUTLINES[name], true]] as const) {
+        const tops = line.map(([, top]) => top);
+        expect(Math.max(...tops)).toBeLessThan(1);
+        expect(Math.max(...tops)).toBeGreaterThan(0.75);
+        if (!far) expect(new Set(tops.map((y) => y.toFixed(3))).size).toBeGreaterThan(tops.length / 2);
+        for (const [x, top, foot] of line) {
+          expect(foot >= 0 && foot < top).toBe(true);
+          expect(outlineAt(line, x)[0]).toBeCloseTo(top, 9);
+        }
+        for (const { x, y, z, u, v } of drawn((w) => clumpAt(w, name, { x0: 2, x1: 3, foot: 1, height: 0.5, lateral: 6, lean: 0.1, far }))) {
+          const h = (y - 1) / 0.5;
+          expect(u).toBeCloseTo(cell.u0 + (cell.u1 - cell.u0) * (x - 2), 5);
+          expect(v).toBeCloseTo(cell.v0 + (cell.v1 - cell.v0) * h, 5);
+          expect(outlineAt(line, x - 2).some((edge) => Math.abs(h - edge) < 1e-5)).toBe(true);
+          expect(z).toBeCloseTo(-(6 + 0.1 * h), 5);
+        }
       }
     }
-    // A hedge goes on into its own copy.
-    expect(OUTLINES.hedge.at(-1)![1]).toBe(OUTLINES.hedge[0]![1]);
+  });
+
+  it('are mounds that come down to the soil at both ends, with every flower whole inside the cell and the outline', () => {
+    for (const [name, { from, to, flowers }] of Object.entries(MOUNDS) as [keyof typeof MOUNDS, (typeof MOUNDS)[keyof typeof MOUNDS]][]) {
+      const [wide, high] = plantSize(name);
+      const line = OUTLINES[name];
+      const tallest = Math.max(...line.map(([, top]) => top));
+      // Its leaves lie out past it at the sides: where it starts, it is about half as high at the most.
+      for (const x of [from, to]) expect(outlineAt(line, x / wide)[0], `${name} at ${x}`).toBeLessThan(0.55 * tallest);
+      for (const flower of flowers) {
+        for (const [x, y] of flowerShape(flower)) {
+          expect(x >= 0 && x <= wide && y >= 0 && y <= high, `${name}: ${x}, ${y}`).toBe(true);
+          expect(y / high, `${name} at ${x}`).toBeLessThanOrEqual(outlineAt(line, x / wide)[0] + 0.012);
+        }
+      }
+    }
+  });
+
+  it('keep their own ink round them in the atlas, and the hedge its own next copy, so that no smaller level takes in a neighbour', () => {
+    for (const name of CLUMPS) {
+      const [side, end] = plantMargins(name);
+      expect(Math.min(side, end)).toBeGreaterThanOrEqual(4);
+      const [own, all] = [plantCell(name), frontCell(name)];
+      expect((own.u0 - all.u0) * STATION_ATLAS_SIZE).toBeGreaterThan(side - 1.01);
+      expect((all.u1 - own.u1) * STATION_ATLAS_SIZE).toBeGreaterThan(side - 1.01);
+      expect((own.v0 - all.v0) * STATION_ATLAS_HEIGHT).toBeGreaterThan(end - 1.01);
+      expect((all.v1 - own.v1) * STATION_ATLAS_HEIGHT).toBeGreaterThan(end - 1.01);
+    }
+    expect(plantMargins('hedge')[0]).toBeGreaterThanOrEqual(8);
+    for (const line of [OUTLINES.hedge, FAR_OUTLINES.hedge]) expect(outlineAt(line, 0)).toEqual(outlineAt(line, 1));
+  });
+
+  it('end a hedge in leaves that stand past where it is cut, by turns farther and less far, all on one side', () => {
+    const place = { x0: 0, x1: 1.08, foot: 0, height: 0.9, lateral: 6 };
+    for (const out of [1, -1] as const) {
+      const xs = drawn((w) => clumpEnd(w, 'hedge', place, 0.5, out, 0.04)).map(({ x }) => (x - 0.5) * out);
+      expect(Math.min(...xs)).toBeCloseTo(0, 5);
+      expect(Math.max(...xs)).toBeCloseTo(0.04, 5);
+      expect(new Set(xs.map((x) => x.toFixed(4))).size).toBeGreaterThan(4);
+    }
   });
 
   it('are joined by the cats on the benches, cut along their ears and backs and looking either way', () => {
@@ -175,9 +260,10 @@ describe('the plants', () => {
     expect(Math.max(...cut.map(({ x }) => x))).toBeCloseTo(0.6, 6);
     const place = { x0: 0, x1: 1, foot: 0, height: 1, lateral: 6 };
     const [plain, flipped] = [drawn((w) => clumpAt(w, 'border', place)), drawn((w) => clumpAt(w, 'border', { ...place, flip: true }))];
-    expect(plain[0]!.u).toBeLessThan(plain.at(-3)!.u);
-    expect(flipped[0]!.u).toBeGreaterThan(flipped.at(-3)!.u);
-    expect(drawn((w) => clumpAt(w, 'border', { ...place, coarse: 5 })).length).toBeLessThan(plain.length / 4);
+    const { u0, u1 } = plantCell('border');
+    for (const { x, u } of plain) expect((u - u0) / (u1 - u0)).toBeCloseTo(x, 4);
+    for (const { x, u } of flipped) expect((u - u0) / (u1 - u0)).toBeCloseTo(1 - x, 4);
+    expect(drawn((w) => clumpAt(w, 'border', { ...place, far: true })).length).toBeLessThan(plain.length / 2);
   });
 
   it('have round heads and dials whose pictures read the right way round on screen', () => {
@@ -193,6 +279,28 @@ describe('the plants', () => {
         expect(v).toBeCloseTo((cell.v0 + cell.v1) / 2 + ((y - 2) / 0.4) * (cell.v1 - cell.v0), 2);
       }
     }
+  });
+
+  it('have leaves and buds on the sunflowers that lie in their own cells, a leaf hanging from its stem to the side it is on, and heads narrower as they turn aside', () => {
+    const within = (name: FrontName, points: { u: number; v: number }[]): void => {
+      const { u0, u1, v0, v1 } = frontCell(name);
+      for (const { u, v } of points) expect(u > u0 - 0.002 && u < u1 + 0.002 && v > v0 - 0.002 && v < v1 + 0.002).toBe(true);
+    };
+    for (const near of [true, false]) {
+      for (const out of [1, -1] as const) {
+        const leaf = drawn((w) => sunflowerLeafAt(w, 1, 2, 6, out, 0.2, near));
+        within('sunflowerLeaf', leaf);
+        for (const { x } of leaf) expect((x - 1) * out).toBeGreaterThan(-0.06);
+        expect(Math.max(...leaf.map(({ x }) => (x - 1) * out))).toBeGreaterThan(0.12);
+        if (near) expect(leaf.reduce((tip, c) => ((c.x - tip.x) * out > 0 ? c : tip)).y).toBeLessThan(2);
+      }
+    }
+    within('sunflowerBud', drawn((w) => budAt(w, 1, 2, 6, 0.07)));
+    const width = (turn: number): number => {
+      const xs = drawn((w) => sunflowerAt(w, 1, 2, 6, 0.2, true, turn)).map(({ x }) => x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(width(0.5)).toBeCloseTo(width(0) * Math.cos(0.5), 3);
   });
 
   it('are of every kind along a line', () => {

@@ -4,7 +4,7 @@ import { inkOf, toward } from './draw';
 
 /*
  * The drinks in a machine's window (millimetres), each with the outline of its kind and a light side and a shaded
- * one, and labels of no maker's: a wave, a hill, a leaf, a fruit, a band.
+ * one, and labels of no maker's: scallops, a hill, a leaf, a fruit, a name.
  */
 
 export const DRINK_KINDS = ['can', 'slim', 'bottle', 'flask', 'glass', 'carton'] as const;
@@ -50,14 +50,18 @@ function outline(p: Print, kind: DrinkKind): void {
 function picture(p: Print, which: number, w: number, h: number, on: number, colour: number): void {
   const { c } = p;
   if (which === 0) {
-    // A wave across it.
+    // Small round scallops in three rows over its lower half, each row half a step on from the last.
+    const [r, pitch] = [w * 0.17, w * 0.34];
     c.beginPath();
-    c.moveTo(-w, h * 0.1);
-    c.bezierCurveTo(-w * 0.3, -h * 0.36, w * 0.1, h * 0.42, w, -h * 0.14);
-    c.lineTo(w, h * 0.6);
-    c.lineTo(-w, h * 0.6);
-    c.closePath();
-    p.fill(on);
+    for (let row = 0; row < 3; row++) {
+      const y = h * (0.12 + 0.15 * row);
+      for (let i = -2; i <= 2; i++) {
+        const x = (i + (row % 2) / 2) * pitch;
+        c.moveTo(x + r, y);
+        c.arc(x, y, r, 0, Math.PI, true);
+      }
+    }
+    p.stroke(on, 4);
   } else if (which === 1) {
     // A hill with snow on it.
     p.corners([[-w * 0.6, h * 0.42], [0, -h * 0.34], [w * 0.6, h * 0.42]]).fill(on);
@@ -76,8 +80,12 @@ function picture(p: Print, which: number, w: number, h: number, on: number, colo
   }
 }
 
+/** The red label among the palette's: white lines across it would be a maker's, however they run, so it has a fruit for scallops. */
+export const RED_LABEL = 3;
+
 /** A drink with its foot's middle at (x, y): `colours` of the palette's, and what is in it where that shows. */
-export function drink(p: Print, x: number, y: number, kind: DrinkKind, colours: number, look: number): void {
+export function drink(p: Print, x: number, y: number, kind: DrinkKind, colours: number, picked: number): void {
+  const look = colours % DRAWN.drinks.length === RED_LABEL && picked % 5 === 0 ? 3 : picked;
   const [w, h] = DRINK_MM[kind];
   const [label, on, cap] = DRAWN.drinks[colours % DRAWN.drinks.length]!;
   const [metal, metalShade] = DRAWN.tin;

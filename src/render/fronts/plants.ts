@@ -1,359 +1,218 @@
 import { DRAWN } from '../../palette';
-import { createRandom, type Random } from '../../sim/random';
+import { createRandom } from '../../sim/random';
 import type { Print } from '../posters/print';
 import { toward } from './draw';
-import { FRONT_CELLS, frontHeight, type FrontName } from './layout';
+import { hedge, HEDGE_SHAPES } from './hedge';
+import { FRONT_CELLS, frontHeight, plantSize, type FrontName } from './layout';
+import { drawFlower, drawLeaf, flowerShape, leafShape, type Flower, type Head, type Leaf, type LeafKind, type Petals, type Point } from './leaves';
+import { outlineOf, type Outline } from './outline';
 
 /*
- * The plants of a platform (millimetres), a clump of each kind: leaves in tufts from a deep ground up to the light, and
- * flowers of real petals in two tones over them. A clump's outline, its leaves and the heads that stand over them, is
- * worked out here once, for the painter to draw in and the mesh to be cut along (stationMakes.ts): nothing of it is
- * see-through, so what a leaf's edge leaves over would be a hard box.
+ * The plants of a platform (millimetres), a clump of each kind: a mound of leaves that comes down to the soil at both
+ * its ends, a deep flat tone inside, leaves in the light over it, and flowers in two tones over them. A clump's leaves
+ * and flowers are laid out here once, for the painter to draw and for the outline its mesh is cut along
+ * (outline.ts, clumpMesh.ts).
  */
-
-type Tone4 = readonly [number, number, number, number];
-type Leaf = 'round' | 'narrow' | 'oval' | 'small' | 'broad';
-type Head = 'umbel' | 'pompom' | 'trumpet' | 'ball' | 'rays' | 'spike';
-
-interface Flower {
-  readonly x: number;
-  /** Its middle's height over the soil. */
-  readonly y: number;
-  readonly r: number;
-  readonly head: Head;
-  readonly tone: keyof typeof DRAWN.petals;
-}
-
-interface Clump {
-  readonly leaves: Tone4;
-  readonly leaf: Leaf;
-  /** A leaf's length. */
-  readonly long: number;
-  /** How high the leaves reach, as a share of the cell; and how far it falls towards the ends. */
-  readonly foliage: number;
-  readonly fall: number;
-  readonly flowers: readonly Flower[];
-}
 
 export const CLUMPS = ['geranium', 'marigold', 'petunia', 'hedge', 'hydrangeaBlue', 'hydrangeaViolet', 'border'] as const satisfies readonly FrontName[];
 export type ClumpName = (typeof CLUMPS)[number];
+type MoundName = Exclude<ClumpName, 'hedge'>;
 
-/** Heads in a loose row or two: `count` of them, evenly but for a little chance. */
-function heads(seed: number, count: number, wide: number, [low, high]: readonly [number, number], r: number, head: Head, tones: readonly (keyof typeof DRAWN.petals)[]): Flower[] {
-  const rng = createRandom(seed);
-  // Those at the ends stand lower, as the leaves do.
-  const reach = (x: number): number => 1 - 0.42 * Math.abs((2 * x) / wide - 1) ** 6;
-  return Array.from({ length: count }, (_, i) => {
-    const x = ((i + 0.5 + rng.range(-0.28, 0.28)) / count) * wide;
-    const size = r * rng.range(0.86, 1.1);
-    // High and low by turns, so that they don't stand in a line.
-    const y = low + (high - low) * (i % 2 === 0 ? rng.range(0.55, 1) : rng.range(0, 0.5));
-    return { x: Math.min(Math.max(x, size + 6), wide - size - 6), y: y * reach(x), r: size, head, tone: tones[rng.int(0, tones.length)]! };
-  });
+/** A row of leaves over a mound: how high in it their tips reach (1: its top), how many, and their tone. */
+type Row = readonly [reach: number, count: number, tone: Leaf['tone']];
+
+interface Mound {
+  readonly tones: readonly [number, number, number, number];
+  /** Where it stands: its two ends, and how high it is in the middle. */
+  readonly from: number;
+  readonly to: number;
+  readonly high: number;
+  readonly leaf: LeafKind;
+  readonly long: number;
+  readonly rows: readonly Row[];
+  /** Its flowers: [along, over the soil, half as wide]. */
+  readonly flowers: readonly Flower[];
+  /** Buds on bent stalks, hanging over the leaves. */
+  readonly buds?: readonly Point[];
+  /** Stems that lean out past its ends, each from the mound out to a head or a leaf at its tip. */
+  readonly sprigs?: readonly { readonly from: Point; readonly to: Point; readonly leaf?: number }[];
 }
 
-const LEAVES = DRAWN.leaves;
-const PLANTS: Readonly<Record<ClumpName, Clump>> = {
-  geranium: { leaves: LEAVES.planter, leaf: 'round', long: 62, foliage: 0.66, fall: 0.6, flowers: heads(11, 9, 1000, [246, 322], 56, 'umbel', ['geranium']).concat(heads(13, 6, 1000, [120, 200], 52, 'umbel', ['geranium'])) },
-  marigold: { leaves: LEAVES.planter, leaf: 'narrow', long: 58, foliage: 0.62, fall: 0.6, flowers: heads(23, 13, 1000, [230, 318], 46, 'pompom', ['marigold']).concat(heads(25, 9, 1000, [120, 190], 42, 'pompom', ['marigold'])) },
-  petunia: { leaves: LEAVES.planter, leaf: 'oval', long: 54, foliage: 0.64, fall: 0.6, flowers: heads(35, 14, 1000, [220, 306], 47, 'trumpet', ['petunia', 'petunia', 'petuniaPale']).concat(heads(37, 12, 1000, [80, 180], 45, 'trumpet', ['petunia', 'petunia', 'petuniaPale'])) },
-  hedge: { leaves: LEAVES.hedge, leaf: 'small', long: 56, foliage: 0.94, fall: 0, flowers: [] },
-  hydrangeaBlue: { leaves: LEAVES.hydrangea, leaf: 'broad', long: 128, foliage: 0.72, fall: 0.4, flowers: heads(47, 5, 780, [470, 800], 122, 'ball', ['hydrangeaBlue']).concat(heads(49, 3, 780, [330, 420], 104, 'ball', ['hydrangeaBlue'])) },
-  hydrangeaViolet: { leaves: LEAVES.hydrangea, leaf: 'broad', long: 128, foliage: 0.7, fall: 0.4, flowers: heads(53, 5, 780, [450, 810], 118, 'ball', ['hydrangeaViolet']).concat(heads(57, 3, 780, [320, 430], 106, 'ball', ['hydrangeaViolet'])) },
+type At = readonly [x: number, y: number, r: number];
+const set = (head: Head, petals: Petals, ...places: readonly At[]): Flower[] => places.map(([x, y, r]) => ({ head, petals, x, y, r }));
+
+const { leaves: LEAVES } = DRAWN;
+const BOX = { tones: LEAVES.planter, from: 86, to: 994 } as const;
+export const MOUNDS: Readonly<Record<MoundName, Mound>> = {
+  geranium: {
+    ...BOX, high: 262, leaf: 'round', long: 96,
+    rows: [[0.55, 11, 'deep'], [0.98, 11, 'deep'], [1.12, 12, 'mid'], [0.82, 8, 'mid'], [0.55, 8, 'mid'], [0.68, 5, 'lit']],
+    flowers: set('umbel', 'geranium', [166, 176, 44], [262, 274, 56], [372, 222, 50], [470, 316, 62], [598, 250, 52], [700, 306, 58], [806, 218, 46], [898, 214, 50], [310, 136, 40], [548, 138, 44], [764, 122, 38], [40, 112, 34]),
+    buds: [[240, 192], [648, 172], [858, 146]],
+    sprigs: [{ from: [170, 60], to: [40, 112] }, { from: [940, 70], to: [1040, 128], leaf: 78 }],
+  },
+  marigold: {
+    ...BOX, high: 252, leaf: 'narrow', long: 96,
+    rows: [[0.6, 13, 'deep'], [1, 15, 'deep'], [1.14, 21, 'mid'], [0.86, 13, 'mid'], [0.55, 15, 'mid'], [0.98, 9, 'lit'], [0.66, 8, 'lit']],
+    flowers: set('pompom', 'marigold', [158, 168, 40], [226, 262, 48], [330, 216, 44], [420, 290, 50], [528, 246, 48], [628, 292, 46], [716, 224, 50], [816, 272, 46], [904, 186, 44], [262, 142, 40], [462, 152, 42], [612, 134, 40], [806, 142, 42], [1036, 108, 34]),
+    sprigs: [{ from: [910, 60], to: [1036, 108] }, { from: [150, 60], to: [46, 116], leaf: 74 }],
+  },
+  petunia: {
+    ...BOX, high: 254, leaf: 'oval', long: 78,
+    rows: [[0.6, 13, 'deep'], [1, 14, 'deep'], [1.12, 18, 'mid'], [0.86, 11, 'mid'], [0.5, 12, 'mid'], [0.94, 8, 'lit'], [0.62, 6, 'lit']],
+    flowers: [
+      ...set('trumpet', 'petunia', [164, 172, 44], [318, 292, 50], [408, 212, 46], [610, 300, 50], [700, 216, 46], [886, 218, 48], [262, 120, 42], [500, 126, 44], [812, 128, 42], [38, 84, 36]),
+      ...set('trumpet', 'petuniaPale', [230, 248, 46], [506, 262, 50], [796, 284, 46], [610, 172, 42], [370, 104, 38], [950, 148, 40], [1042, 92, 36]),
+    ],
+    sprigs: [{ from: [150, 50], to: [38, 84] }, { from: [930, 50], to: [1042, 92] }],
+  },
+  hydrangeaBlue: {
+    tones: LEAVES.hydrangea, from: 40, to: 740, high: 690, leaf: 'broad', long: 168,
+    rows: [[0.4, 7, 'deep'], [0.72, 7, 'deep'], [0.95, 8, 'deep'], [1.02, 9, 'mid'], [0.78, 6, 'mid'], [0.52, 6, 'mid'], [0.32, 6, 'mid'], [0.62, 4, 'lit'], [0.4, 3, 'lit']],
+    flowers: set('ball', 'hydrangeaBlue', [158, 352, 88], [252, 574, 112], [402, 730, 124], [548, 596, 112], [628, 362, 92], [330, 398, 100], [482, 420, 96]),
+  },
+  hydrangeaViolet: {
+    tones: LEAVES.hydrangea, from: 40, to: 740, high: 660, leaf: 'broad', long: 168,
+    rows: [[0.4, 7, 'deep'], [0.72, 7, 'deep'], [0.95, 8, 'deep'], [1.02, 9, 'mid'], [0.78, 6, 'mid'], [0.52, 6, 'mid'], [0.32, 6, 'mid'], [0.62, 4, 'lit'], [0.4, 3, 'lit']],
+    flowers: set('ball', 'hydrangeaViolet', [156, 308, 84], [238, 508, 104], [374, 664, 116], [536, 742, 104], [612, 520, 104], [446, 484, 108], [634, 306, 80], [312, 330, 88]),
+  },
   border: {
-    leaves: LEAVES.bed,
-    leaf: 'narrow',
-    long: 118,
-    foliage: 0.6,
-    fall: 0.25,
-    flowers: heads(63, 5, 1000, [560, 800], 62, 'rays', ['cosmos', 'daisy']).concat(heads(61, 5, 1000, [430, 640], 58, 'spike', ['salvia']), heads(67, 7, 1000, [250, 470], 52, 'pompom', ['marigold']), heads(71, 6, 1000, [110, 300], 52, 'rays', ['daisy', 'cosmos'])),
+    tones: LEAVES.bed, from: 60, to: 940, high: 560, leaf: 'narrow', long: 168,
+    rows: [[0.45, 13, 'deep'], [0.8, 13, 'deep'], [1, 14, 'deep'], [1.12, 17, 'mid'], [0.8, 13, 'mid'], [0.52, 13, 'mid'], [0.33, 13, 'mid'], [0.9, 9, 'lit'], [0.56, 7, 'lit'], [0.37, 5, 'lit']],
+    flowers: [
+      ...set('spike', 'salvia', [306, 512, 27], [650, 500, 26]),
+      ...set('spike', 'salviaViolet', [420, 560, 28], [768, 496, 26]),
+      ...set('rays', 'cosmos', [214, 456, 58], [536, 624, 62], [856, 400, 56], [404, 300, 54], [640, 330, 52]),
+      ...set('rays', 'daisy', [148, 300, 50], [488, 440, 54], [736, 408, 52], [300, 190, 48], [884, 250, 46]),
+      ...set('pompom', 'marigold', [214, 292, 50], [560, 206, 54], [752, 226, 50], [424, 140, 48], [150, 158, 44], [664, 108, 46], [866, 128, 44]),
+    ],
   },
 };
 
-/** How many pieces a clump's outline is cut in. */
-const PIECES: Readonly<Record<ClumpName, number>> = { geranium: 30, marigold: 30, petunia: 30, hedge: 18, hydrangeaBlue: 20, hydrangeaViolet: 20, border: 24 };
+/** How high a mound stands at `x`: round, down to the soil at both ends. */
+function heightAt({ from, to, high }: Mound, x: number): number {
+  const t = (x - from) / (to - from);
+  return t <= 0 || t >= 1 ? 0 : high * (1 - Math.abs(2 * t - 1) ** 2.3) ** 0.75;
+}
 
-/** The outline a clump is cut along: points across it (0–1) and how high it stands there (0–1 of its cell). */
-export type Outline = readonly (readonly [x: number, y: number])[];
-
-function outlineOf(name: ClumpName): Outline {
-  const { foliage, fall, long, flowers } = PLANTS[name];
-  const [wide, high] = [FRONT_CELLS[name][4], frontHeight(name)];
-  const rng = createRandom(FRONT_CELLS[name][0] * 31 + FRONT_CELLS[name][1]);
-  const n = PIECES[name];
-  const points: [number, number][] = [];
-  for (let i = 0; i <= n; i++) {
-    const x = (i / n) * wide;
-    const end = Math.abs((2 * i) / n - 1) ** 6;
-    // Tips and hollows of the leaves by turns.
-    let y = high * foliage * (1 - fall * end) + long * (i % 2 === 0 ? rng.range(-0.34, -0.05) : rng.range(0.05, 0.3));
-    for (const f of flowers) {
-      const across = f.head === 'spike' ? f.r * 0.5 : f.r;
-      const dx = (x - f.x) / (across + wide / n / 2);
-      if (Math.abs(dx) < 1) y = Math.max(y, f.y + (f.head === 'spike' ? f.r * 2.1 * (1 - Math.abs(dx) * 0.6) : f.r * Math.sqrt(1 - dx * dx)) + 6);
-    }
-    points.push([x / wide, Math.min(y / high, 0.99)]);
+/** The leaves of a mound, from the back to the front, fanned out from its foot. */
+function leavesOf(name: MoundName): Leaf[] {
+  const mound = MOUNDS[name];
+  const { from, to, long, leaf: kind, rows } = mound;
+  const rng = createRandom(FRONT_CELLS[name][0] * 31 + FRONT_CELLS[name][1] + 5);
+  const leaves = rows.flatMap(([reach, count, tone], row) =>
+    Array.from({ length: count }, (_, i): Leaf => {
+      const t = (i + 0.5 + rng.range(-0.28, 0.28)) / count;
+      const x = from + (0.05 + 0.9 * t) * (to - from);
+      const turn = (2 * t - 1) * 1.15 + rng.range(-0.34, 0.34);
+      const l = long * rng.range(0.84, 1.1);
+      // Its tip at its row's height, and its stalk under it.
+      const tip = Math.max(heightAt(mound, x) * reach * rng.range(0.93, 1.05), l * 0.72);
+      const own: Leaf = { kind, x: x - Math.sin(turn) * l * 0.35, y: Math.max(tip - Math.cos(turn) * l, kind === 'round' ? -l * 0.2 : 0), turn, long: l, tone, ring: kind === 'round' && row >= rows.length - 2 };
+      // All of it in the cell, where the cell's edge would cut it off.
+      const xs = leafShape(own).map(([at]) => at);
+      return { ...own, x: own.x + Math.max(8 - Math.min(...xs), 0) - Math.max(Math.max(...xs) - (plantSize(name)[0] - 8), 0) };
+    }),
+  );
+  for (const { from: [ax, ay], to: [bx, by], leaf } of mound.sprigs ?? []) {
+    if (!leaf) continue;
+    const turn = Math.atan2(bx - ax, by - ay);
+    leaves.push({ kind, x: bx - Math.sin(turn) * leaf * 0.7, y: by - Math.cos(turn) * leaf * 0.7, turn, long: leaf, tone: 'mid', ring: false });
   }
-  // The hedge runs on into its own copy.
-  if (name === 'hedge') points[n]![1] = points[0]![1];
-  return points;
+  return leaves;
 }
-export const OUTLINES = Object.fromEntries(CLUMPS.map((name) => [name, outlineOf(name)])) as Readonly<Record<ClumpName, Outline>>;
+const PLANTED = new Map((Object.keys(MOUNDS) as MoundName[]).map((name) => [name, leavesOf(name)]));
 
-/** How high a clump's outline stands at `x` (0–1 both). */
-export function outlineAt(name: ClumpName, x: number): number {
-  const line = OUTLINES[name];
-  const at = Math.min(Math.max(x, 0), 1) * (line.length - 1);
-  const i = Math.min(Math.floor(at), line.length - 2);
-  return line[i]![1] + (line[i + 1]![1] - line[i]![1]) * (at - i);
+/** A stem from one point to another, bent up out of the leaves, as a line of points. */
+const stem = ([ax, ay]: Point, [bx, by]: Point): Point[] => Array.from({ length: 5 }, (_, i): Point => {
+  const t = i / 4;
+  return [ax + (bx - ax) * t * t * 0.5 + (bx - ax) * t * 0.5, ay + (by - ay) * (1 - (1 - t) ** 1.7)];
+});
+const STEM = 5;
+
+/** How near its outline a clump is cut (shares of its height): finely in a planter, which is looked at alone, more roughly in a bed's row, and farther off. */
+const NEAR: Readonly<Record<ClumpName, number>> = { geranium: 0.012, marigold: 0.012, petunia: 0.012, hedge: 0.007, hydrangeaBlue: 0.04, hydrangeaViolet: 0.04, border: 0.06 };
+const FAR: Readonly<Record<ClumpName, number>> = { ...NEAR, hedge: 0.02, hydrangeaBlue: 0.1, hydrangeaViolet: 0.1, border: 0.12 };
+
+function cut(name: ClumpName, off: number): Outline {
+  const [wide, high] = plantSize(name);
+  if (name === 'hedge') return outlineOf(HEDGE_SHAPES, wide, high, off, () => true, true);
+  const mound = MOUNDS[name];
+  const steps = Array.from({ length: 41 }, (_, i) => mound.from + ((mound.to - mound.from) * i) / 40);
+  const shapes = [
+    [[mound.from, 0], ...steps.slice(1, -1).map((x): Point => [x, heightAt(mound, x)]), [mound.to, 0]] as Point[],
+    ...PLANTED.get(name)!.map(leafShape),
+    ...mound.flowers.map(flowerShape),
+    ...(mound.sprigs ?? []).map(({ from, to }) => {
+      const line = stem(from, to);
+      return [...line.map(([x, y]): Point => [x, y + STEM]), ...line.reverse().map(([x, y]): Point => [x, y - STEM])];
+    }),
+  ];
+  return outlineOf(shapes, wide, high, off, (x) => x > mound.from && x < mound.to);
 }
+const outlines = (off: Readonly<Record<ClumpName, number>>): Readonly<Record<ClumpName, Outline>> => Object.fromEntries(CLUMPS.map((name) => [name, cut(name, off[name] * plantSize(name)[1])])) as Record<ClumpName, Outline>;
+/** The outlines, as they are looked at, and of fewer points for what is farther off. */
+export const OUTLINES = outlines(NEAR);
+export const FAR_OUTLINES = outlines(FAR);
 
-/** One leaf at the origin, its stalk's end there and its tip up. */
-function leafShape(p: Print, kind: Leaf, l: number): void {
-  const { c } = p;
-  if (kind === 'round') {
-    // A geranium's: round and scalloped, notched where the stalk meets it.
-    c.beginPath();
-    const n = 7;
-    for (let i = 0; i <= n; i++) {
-      const a = -Math.PI * 1.36 + (i / n) * Math.PI * 1.72;
-      const [x, y] = [Math.cos(a) * l * 0.46, -l * 0.46 + Math.sin(a) * l * 0.46];
-      if (i === 0) c.moveTo(0, -l * 0.3);
-      const m = a - (Math.PI * 1.72) / n / 2;
-      c.quadraticCurveTo(Math.cos(m) * l * 0.6, -l * 0.46 + Math.sin(m) * l * 0.6, x, y);
-    }
-    c.closePath();
-    return;
-  }
-  const wide = { narrow: 0.15, oval: 0.27, small: 0.27, broad: 0.33 }[kind] * l;
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.bezierCurveTo(-wide * 1.3, -l * 0.24, -wide * 1.1, -l * 0.7, 0, -l);
-  c.bezierCurveTo(wide * 1.1, -l * 0.7, wide * 1.3, -l * 0.24, 0, 0);
-  c.closePath();
-}
-
-function leaf(p: Print, kind: Leaf, x: number, y: number, turn: number, l: number, lit: number, shade: number, ink: number, line: number): void {
-  p.at(x, y, turn, 1, () => {
-    leafShape(p, kind, l);
-    p.fill(lit);
-    // One half of it turns from the light, along its rib.
-    p.inside(() => leafShape(p, kind, l), () => p.box(turn > 0 ? 0 : -l, -l * 1.2, l, l * 1.4, shade));
-    if (line > 0) {
-      leafShape(p, kind, l);
-      p.stroke(ink, line, 0.85);
-    }
-  });
-}
-
-/** A round of petals about the origin: `n` of them, `r` out and as wide as `wide` of it. */
-function petals(p: Print, n: number, r: number, wide: number, turn: number): void {
-  const { c } = p;
-  c.beginPath();
-  for (let i = 0; i < n; i++) {
-    const a = turn + (i / n) * Math.PI * 2;
-    const [x, y] = [Math.cos(a) * r * 0.56, Math.sin(a) * r * 0.56];
-    c.moveTo(x + Math.cos(a) * r * 0.44, y + Math.sin(a) * r * 0.44);
-    c.ellipse(x, y, r * 0.44, r * wide, a, 0, Math.PI * 2);
-  }
-}
-
-/** Two tones over a flower's outline: the shade first, all of it, and the light shifted up and to the left. */
-function flower(p: Print, { x, y, r, head, tone }: Flower, foot: number, rng: Random): void {
-  const [lit, shade, ink, heart] = DRAWN.petals[tone];
-  const { c } = p;
-  p.at(x, foot - y, 0, 1, () => {
-    if (head === 'umbel' || head === 'ball') {
-      // A ball of small flowers.
-      const florets = head === 'ball' ? 4 : 5;
-      const size = r * (head === 'ball' ? 0.3 : 0.4);
-      const places: (readonly [number, number])[] = [[0, 0]];
-      for (const [ring, count] of head === 'ball' ? ([[0.4, 6], [0.78, 11]] as const) : ([[0.6, 7]] as const)) for (let i = 0; i < count; i++) places.push([Math.cos((i / count) * 6.283 + ring) * r * ring, Math.sin((i / count) * 6.283 + ring) * r * ring * 0.94]);
-      c.beginPath();
-      for (const [fx, fy] of places) {
-        c.moveTo(fx + size * 1.12, fy);
-        c.arc(fx, fy, size * 1.12, 0, 6.283);
-      }
-      p.fill(ink);
-      c.beginPath();
-      for (const [fx, fy] of places) {
-        c.moveTo(fx + size, fy);
-        c.arc(fx, fy, size, 0, 6.283);
-      }
-      p.fill(shade);
-      for (const [fx, fy] of places) {
-        const light = fx * 0.55 + fy < r * 0.26;
-        p.at(fx, fy, rng.range(0, 1.5), 1, () => {
-          petals(p, florets, size * 0.98, head === 'ball' ? 0.4 : 0.34, 0);
-          p.fill(light ? lit : toward(shade, lit, 0.22));
-          p.oval(0, 0, size * 0.17).fill(light ? heart : ink, light ? 1 : 0.5);
-        });
-      }
-    } else if (head === 'pompom') {
-      petals(p, 9, r * 1.1, 0.3, 0.2);
-      p.fill(ink);
-      petals(p, 9, r, 0.28, 0.2);
-      p.fill(shade);
-      p.at(-r * 0.08, -r * 0.1, 0, 1, () => {
-        petals(p, 9, r * 0.86, 0.26, 0.5);
-        p.fill(lit);
-        petals(p, 7, r * 0.52, 0.3, 0.1);
-        p.fill(shade);
-        petals(p, 6, r * 0.42, 0.3, 0.4);
-        p.fill(heart);
-      });
-    } else if (head === 'trumpet') {
-      petals(p, 5, r * 1.1, 0.5, 0.3);
-      p.fill(ink);
-      petals(p, 5, r, 0.47, 0.3);
-      p.fill(lit);
-      p.inside(() => petals(p, 5, r, 0.47, 0.3), () => p.corners([[r * 0.1, r], [r * 1.1, -r * 0.5], [r * 1.2, r * 1.2]]).fill(shade));
-      // The star down its throat.
-      c.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const [a, d] = [0.3 + (i / 10) * 6.283, i % 2 === 0 ? r * 0.74 : r * 0.2];
-        if (i === 0) c.moveTo(Math.cos(a) * d, Math.sin(a) * d);
-        else c.lineTo(Math.cos(a) * d, Math.sin(a) * d);
-      }
-      c.closePath();
-      p.fill(heart, 0.85);
-      p.oval(0, 0, r * 0.15).fill(ink);
-    } else if (head === 'rays') {
-      petals(p, 8, r * 1.1, 0.24, 0.1);
-      p.fill(ink);
-      petals(p, 8, r, 0.2, 0.1);
-      p.fill(lit);
-      p.inside(() => petals(p, 8, r, 0.2, 0.1), () => p.corners([[0, r * 1.2], [r * 1.2, -r * 0.2], [r * 1.2, r * 1.2]]).fill(shade));
-      p.oval(0, 0, r * 0.27).fill(heart);
-      p.oval(0, 0, r * 0.27).stroke(ink, 4);
-    } else {
-      // A spike of small bells, fewer to its tip.
-      for (const pass of [0, 1] as const) {
-        for (let j = 0; j < 6; j++) {
-          const [by, w] = [-r * (j * 0.42 - 0.2), r * (0.46 - 0.055 * j)];
-          for (const s of [-1, 1]) {
-            p.oval(s * w * 0.6, by, w * 0.66 + (pass ? 0 : 6), r * 0.24 + (pass ? 0 : 6), s * 0.5);
-            p.fill(pass ? (s < 0 ? lit : shade) : ink);
-          }
-        }
-      }
-    }
-  });
+/** How high an outline stands at `x` and what is free under it there (0–1 all of them). */
+export function outlineAt(line: Outline, x: number): readonly [top: number, foot: number] {
+  const at = Math.min(Math.max(x, line[0]![0]), line.at(-1)![0]);
+  const i = Math.min(Math.max(line.findIndex(([to]) => to > at) - 1, 0), line.length - 2);
+  const [[a, top, foot], [b, top1, foot1]] = [line[at >= line.at(-1)![0] ? line.length - 2 : i]!, line[at >= line.at(-1)![0] ? line.length - 1 : i + 1]!];
+  const t = (at - a) / (b - a);
+  return [top + (top1 - top) * t, foot + (foot1 - foot) * t];
 }
 
 /** A clump, all of its cell: past its outline lies the ink that bounds it. */
 export function clump(p: Print, name: ClumpName): void {
-  const { leaves: [light, mid, deep, ink], leaf: kind, long, flowers } = PLANTS[name];
-  const [wide, high] = [FRONT_CELLS[name][4], frontHeight(name)];
-  const { random } = p;
-  p.box(-20, -20, wide + 40, high + 40, ink);
-  const top = (x: number): number => outlineAt(name, x / wide) * high;
-  // Three depths of leaves, each sparser and lighter: over the deep ground, tufts that catch the light at their tops.
-  const tufts = Math.round(wide / (long * 1.7));
-  // A hedge is one mass: lit along its top and on a few tufts under it, and let go into shade at its foot.
-  const mass = name === 'hedge';
-  const lumps = Array.from({ length: tufts * 2 }, (_, i) => mass ? { x: ((i + 0.5 + random.range(-0.2, 0.2)) / (tufts * 2)) * wide, y: i % 3 === 0 ? random.range(0.62, 0.78) : random.range(0.95, 1.02) } : ({ x: ((i + 0.5 + random.range(-0.3, 0.3)) / (tufts * 2)) * wide, y: i % 2 === 0 ? random.range(0.52, 0.72) : random.range(0.84, 1) }));
-  const sizeOf = (): number => long * random.range(0.8, 1.15);
-  const area = (wide * high) / (long * long);
-  const line = Math.max((wide / FRONT_CELLS[name][2]) * 0.9, 3);
-  const put = (x: number, y: number, turn: number, l: number, a: number, b: number, w: number): void => {
-    // Kept in the outline by its tip, and run on over the ends of what repeats.
-    const reach = y + l * Math.cos(turn) * (kind === 'round' ? 0.9 : 1);
-    const at = Math.min(y, y - (reach - (top(Math.min(Math.max(x + l * Math.sin(turn), 0), wide)) - 5)));
-    for (const over of name === 'hedge' ? [-wide, 0, wide] : [0]) if (x + over > -long && x + over < wide + long) leaf(p, kind, x + over, high - at, turn, l, a, b, ink, w);
-  };
-  for (let i = 0; i < area * 2.4; i++) {
-    const x = random.range(0, wide);
-    put(x, random.range(-0.1, 1) * top(x), random.range(-1.3, 1.3), sizeOf(), deep, toward(deep, ink, 0.4), 0);
-  }
-  for (let i = 0; i < area * 1.7; i++) {
-    const x = random.range(0, wide);
-    const y = mass ? 1 - random.next() ** 1.6 : random.range(0, 1);
-    put(x, y * top(x), random.range(-1.1, 1.1), sizeOf(), y < 0.45 && mass ? toward(mid, deep, 0.55) : mid, deep, line * 0.7);
-  }
-  // The hedge's shade in one tone, its edge in lobes: all of its foot, and under each of its tufts.
-  if (mass) {
-    const { c } = p;
-    c.beginPath();
-    c.rect(-20, high * 0.6, wide + 40, high);
-    for (const [y, r, n] of [[0.6, 62, 9], [0.36, 40, 7]] as const) {
-      for (let i = 0; i < n; i++) {
-        const x = ((i + 0.5) / n) * wide;
-        const [rx, ry] = [r * random.range(0.8, 1.25), r * random.range(0.5, 0.95)];
-        for (const over of [-wide, 0, wide]) {
-          c.moveTo(x + over + rx, high * y);
-          c.ellipse(x + over, high * y, rx, ry, 0, 0, Math.PI * 2);
-        }
-      }
+  const [side, end] = [(FRONT_CELLS[name][4] - plantSize(name)[0]) / 2, (frontHeight(name) - plantSize(name)[1]) / 2];
+  const [wide, high] = plantSize(name);
+  if (name === 'hedge') return p.at(side, end, 0, 1, () => hedge(p));
+  const mound = MOUNDS[name];
+  const { tones, flowers, buds = [], sprigs = [], long } = mound;
+  const [, mid, deep, ink] = tones;
+  const texel = FRONT_CELLS[name][4] / FRONT_CELLS[name][2];
+  p.box(-20, -20, FRONT_CELLS[name][4] + 40, frontHeight(name) + 40, ink);
+  p.at(side, end, 0, 1, () => {
+    const line = OUTLINES[name];
+    const dark = toward(deep, ink, 0.55);
+    // What shows between its leaves, up to the ink round it.
+    const inside = (): Print => p.corners([...line.map(([x, top]): Point => [x * wide, high - top * high]), ...[...line].reverse().map(([x, , foot]): Point => [x * wide, foot === 0 ? high + 60 : high - foot * high])]);
+    inside().fill(dark);
+    inside().stroke(ink, texel * 2.4);
+    const steps = Array.from({ length: 33 }, (_, i) => mound.from + ((mound.to - mound.from) * i) / 32);
+    const body = (): Print => p.corners([...steps.map((x): Point => [x, high - heightAt(mound, x)]), [mound.to, high + 60], [mound.from, high + 60]]);
+    body().fill(deep);
+    const leaves = PLANTED.get(name)!;
+    for (const leaf of leaves) if (leaf.tone === 'deep') drawLeaf(p, leaf, high, tones, 0);
+    // Its foot in the shade of all that is over it.
+    const lumps = Math.round((mound.to - mound.from) / (long * 1.3));
+    p.inside(body, () => {
+      for (let i = 0; i <= lumps; i++) p.oval(mound.from + ((mound.to - mound.from) * i) / lumps, high + long * 0.1, long * 0.85, long * (0.42 + 0.22 * ((i * 7) % 3))).fill(dark);
+    });
+    // Each head on its stalk, those over the leaves from behind them.
+    for (const f of flowers) {
+      if (f.head === 'trumpet') continue;
+      const root: Point = [f.x + (wide / 2 - f.x) * 0.18, f.y * 0.35];
+      p.curve(stem(root, [f.x, f.y]).map(([x, y]) => [x, high - y]), true).stroke(ink, texel * 3);
+      p.curve(stem(root, [f.x, f.y]).map(([x, y]) => [x, high - y]), true).stroke(mid, texel * 1.5);
     }
-    p.fill(toward(deep, ink, 0.55), 0.6);
-  }
-  // The stalks of what stands over the leaves.
-  for (const f of flowers) if (f.head !== 'ball' && f.head !== 'trumpet') p.corners([[f.x, high - f.y], [f.x + (0.5 - f.x / wide) * 40, high - f.y * 0.3]], true).stroke(mid, line * 1.9);
-  // A leaf up to every tip of the outline but the heads'.
-  OUTLINES[name].forEach(([x, y], i) => {
-    if (i % 2 === 0 || flowers.some((f) => Math.abs(f.x - x * wide) < f.r && f.y + f.r * 2.2 > y * high)) return;
-    for (const s of [-1, 1, 0]) {
-      const turn = s * 0.55;
-      const l = long * (s === 0 ? 1 : 0.85);
-      const [bx, by] = [x * wide - l * Math.sin(turn) * 0.4, y * high - l - 4 + (s === 0 ? 0 : l * 0.1)];
-      for (const over of name === 'hedge' ? [-wide, 0, wide] : [0]) leaf(p, kind, bx + over, high - by, turn, l, s === 0 ? light : mid, s === 0 ? mid : deep, ink, line);
+    for (const { from, to } of sprigs) {
+      p.curve(stem(from, to).map(([x, y]) => [x, high - y]), true).stroke(ink, STEM * 2 + texel);
+      p.curve(stem(from, to).map(([x, y]) => [x, high - y]), true).stroke(mid, STEM * 1.4);
     }
-  });
-  // The light comes from the upper left: on the crown of every tuft, fanned out.
-  lumps.sort((a, b) => b.y - a.y);
-  for (const lump of lumps) {
-    for (let i = 0; i < 9; i++) {
-      const spread = ((i * 4) % 9) / 8 - 0.5;
-      const turn = spread * 2.3 - 0.12;
-      const y = lump.y * top(lump.x) - long * random.range(0.8, 1.25);
-      put(lump.x + spread * long * 1.5, y - Math.abs(spread) * long * 0.5, turn, sizeOf() * 0.96, i < 6 ? light : mid, i < 6 ? mid : deep, mass ? 0 : line);
+    for (const leaf of leaves) if (leaf.tone !== 'deep') drawLeaf(p, leaf, high, tones, texel * 0.8);
+    for (const [x, y] of buds) {
+      const bend: Point[] = [[x - 26, high - y + 44], [x - 22, high - y - 14], [x - 8, high - y - 24], [x, high - y - 10]];
+      p.curve(bend, true).stroke(ink, texel * 2.4);
+      p.curve(bend, true).stroke(mid, texel * 1.1);
+      const [lit, shade, dark] = DRAWN.petals[flowers[0]!.petals];
+      p.oval(x, high - y, 11, 15).fill(lit);
+      p.inside(() => p.oval(x, high - y, 11, 15), () => p.box(x + 1, high - y - 20, 20, 40, shade));
+      p.oval(x, high - y, 11, 15).stroke(dark, texel * 0.8);
     }
-  }
-  if (kind === 'broad') for (let i = 0; i < 9; i++) put(random.range(0.05, 0.95) * wide, random.range(0.12, 0.5) * high, random.range(-1.2, 1.2), long, light, mid, line);
-  // The heads, the lowest in front.
-  for (const f of [...flowers].sort((a, b) => b.y - a.y)) flower(p, f, high, random);
-}
-
-/** The petals of a sunflower, which its mesh is cut to as well, and how far out the hollows between them lie. */
-export const SUNFLOWER = { petals: 14, hollow: 0.74 } as const;
-
-/** A sunflower's head, 100 across: two rounds of petals and a heart of seeds. */
-export function sunflower(p: Print): void {
-  const [lit, shade, ink] = DRAWN.petals.sunflower;
-  const { petals: n } = SUNFLOWER;
-  const { c } = p;
-  p.box(-10, -10, 120, 120, ink);
-  const ray = (a: number, r: number, wide: number): void => {
-    c.beginPath();
-    c.moveTo(0, 0);
-    const [x, y, sx, sy] = [Math.cos(a), Math.sin(a), -Math.sin(a) * wide, Math.cos(a) * wide];
-    c.quadraticCurveTo(x * r * 0.62 + sx, y * r * 0.62 + sy, x * r, y * r);
-    c.quadraticCurveTo(x * r * 0.62 - sx, y * r * 0.62 - sy, 0, 0);
-    c.closePath();
-  };
-  p.at(50, 50, 0, 1, () => {
-    const step = (Math.PI * 2) / n;
-    for (let i = 0; i < n; i++) {
-      ray((i + 0.5) * step, 43, 11);
-      p.fill(shade);
-    }
-    for (let i = 0; i < n; i++) {
-      const a = i * step - Math.PI / 2;
-      ray(a, 49, 12.5);
-      // Those turned down and away from the light are in shade.
-      p.fill(Math.sin(a) + Math.cos(a) * 0.6 > 0.55 ? toward(shade, lit, 0.35) : lit);
-      ray(a, 49, 12.5);
-      p.stroke(ink, 1.2);
-      p.corners([[Math.cos(a) * 22, Math.sin(a) * 22], [Math.cos(a) * 36, Math.sin(a) * 36]], true).stroke(shade, 1.4);
-    }
-    const [rim, deep, seed] = DRAWN.heart;
-    p.oval(0, 0, 20.5).fill(rim);
-    p.oval(0, 0, 20.5).stroke(ink, 1.6);
-    p.oval(1.4, 1.6, 14.5).fill(deep);
-    for (let i = 0; i < 46; i++) {
-      const [a, r] = [i * 2.39996, 2.8 * Math.sqrt(i)];
-      p.oval(Math.cos(a) * r, Math.sin(a) * r, 0.85).fill(seed, r < 13 ? 0.75 : 1);
-    }
+    // The heads, the lowest in front.
+    for (const f of [...flowers].sort((a, b) => b.y - a.y)) drawFlower(p, f, high);
   });
 }

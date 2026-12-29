@@ -1,3 +1,4 @@
+import { FRONT_PAINTERS } from '../src/render/fronts/Fronts';
 import { FACE_FAMILY, Print, type Face, type PrintContext } from '../src/render/posters/print';
 import { SHEETS, type Sheet } from '../src/render/posters/sheets';
 
@@ -59,9 +60,9 @@ export function typeOf(sheet: Pick<Sheet, 'draw'>, words = true): SetType[] {
   return set;
 }
 
-/** Every character the advertisements set in each face, in code point order: what the faces' subsets hold. */
+/** Every character the advertisements and the drawn fronts (render/fronts/) set in each face, in code point order: what the faces' subsets hold. */
 export function posterCharacters(): Record<Face, string> {
-  const all = Object.values(SHEETS).flatMap((sheet) => typeOf(sheet));
+  const all = [...Object.values(SHEETS), ...Object.values(FRONT_PAINTERS).map((draw) => ({ draw }))].flatMap((sheet) => typeOf(sheet));
   const of = (face: Face): string => [...new Set(all.filter((set) => set.face === face).flatMap(({ text }) => [...text]))].sort().join('');
   return { gothic: of('gothic'), mincho: of('mincho'), round: of('round') };
 }

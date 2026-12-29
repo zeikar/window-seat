@@ -1319,9 +1319,9 @@ export const DRAWN = {
     hydrangea: [0x8cc05a, 0x5c9a4c, 0x3c7648, 0x1f4a44],
     bed: [0xa2cb52, 0x6fa644, 0x487d44, 0x255040],
   },
-  /** Petals: the light, the shade and the ink, and the heart. */
+  /** Petals: the light, the shade and the ink, and the heart; of a head of many florets, its palest. */
   petals: {
-    geranium: [0xf0503f, 0xc22f4c, 0x7a1f3a, 0xffd7a0],
+    geranium: [0xf0503f, 0xc22f4c, 0x7a1f3a, 0xff8672],
     marigold: [0xffb52a, 0xee7f1e, 0x9a4420, 0xffdf6a],
     petunia: [0xc77be6, 0x8f52c4, 0x4f2f86, 0xfff2b0],
     petuniaPale: [0xfdeef6, 0xd3b4e0, 0x8a5aa0, 0xf6d85a],
@@ -1331,6 +1331,7 @@ export const DRAWN = {
     cosmos: [0xf79ab8, 0xd9608f, 0x8a3560, 0xffdf6a],
     daisy: [0xfffaf0, 0xcfd0ea, 0x7a7fae, 0xf6c23c],
     salvia: [0xe2432f, 0xb02a44, 0x6a1f38, 0xffc08a],
+    salviaViolet: [0x9a7ee0, 0x7355bd, 0x3f2f78, 0xd9ccf6],
   },
   /** A sunflower's heart, from its rim in. */
   heart: [0x8a5a2e, 0x5a3825, 0xb98a3c],
@@ -1489,8 +1490,8 @@ export const FENCE = {
 // Villages and forests (render/villages.ts, render/forests.ts, and the kawara atlas in render/bake.ts)
 
 /**
- * Village surfaces: dark kawara roofs over light walls, as rural Japanese houses are, and the
- * vending machines out front (fictional schemes, no brand, unlit). Lists run dark → light.
+ * Village surfaces: dark kawara roofs over light walls, as rural Japanese houses are. Lists run
+ * dark → light.
  */
 export const VILLAGE = {
   /** Kawara roof tiles: the shadow between courses, the tile body, its sheen, the crest highlight. */

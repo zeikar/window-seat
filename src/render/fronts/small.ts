@@ -18,7 +18,7 @@ export function bin(p: Print): void {
   p.box(-10, 74, w + 20, 28, lid[1]);
   p.box(-10, 100, w + 20, 6, ink);
   p.line('カン・ビン', w / 2, 62, { face: 'gothic', size: 54, weight: 800, ink: plate[1], align: 'centre', tight: 0.3 });
-  for (const [x, colour, kind, look] of [[116, can, 'can', 3], [304, bottle, 'bottle', 0]] as const) {
+  for (const [x, colour, kind, look] of [[116, can, 'can', 5], [304, bottle, 'bottle', 0]] as const) {
     // The hole: a pale ring standing out, the dark in it, and the light on its lower lip.
     p.oval(x + 5, 262, 82).fill(shade);
     p.oval(x, 254, 80).fill(lid[0]);
@@ -31,7 +31,7 @@ export function bin(p: Print): void {
     panel(p, x - 80, 372, 160, 250, 14, [plate[0], lid[1], ink], { side: 14, foot: 12, line: 5 });
     p.box(x - 80, 566, 160, 56, colour);
     p.line(kind === 'can' ? 'カン' : 'ビン', x, 610, { face: 'gothic', size: 46, weight: 800, ink: plate[0], align: 'centre' });
-    p.at(x, 550, 0, kind === 'can' ? 1.1 : 0.78, () => drink(p, 0, 0, kind, look, kind === 'can' ? 0 : 4));
+    p.at(x, 550, 0, kind === 'can' ? 1.1 : 0.78, () => drink(p, 0, 0, kind, look, kind === 'can' ? 3 : 4));
   }
   // A seal on its door, scuffs, and its own line.
   smallPrint(p, 60, 676, 220, 2, 26, plate[0], 9, 0.7);

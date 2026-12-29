@@ -52,7 +52,7 @@ function pinned(p: Print, x: number, y: number, w: number, h: number, turn: numb
 /** The trains of the day: the hours down the middle, and the minutes of the two ways either side. */
 const timetable: Draw = (p, w, h) => {
   p.box(0, 0, w, h * 0.13, n.green);
-  p.line('発車時間', w * 0.5, h * 0.103, { face: 'gothic', size: h * 0.1, weight: 800, ink: n.papers[0], align: 'centre', track: 0.1 });
+  p.line('発車時刻表', w * 0.5, h * 0.103, { face: 'gothic', size: h * 0.1, weight: 800, ink: n.papers[0], align: 'centre', track: 0.04, fit: w * 0.86 });
   const [top, rows] = [h * 0.225, 14];
   const pitch = (h * 0.945 - top) / rows;
   const [l, r] = [w * 0.055, w * 0.945];

@@ -12,7 +12,7 @@ import { OTHER_TRAIN, STATION, STATION_BOARD, STATION_BRICK, STATION_SWATCHES, W
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, type Raster } from './bake';
 import { layFlat } from './fronts/glow';
-import { FRONT_CELLS, FRONT_ROWS, frontHeight, type FrontName } from './fronts/layout';
+import { FRONT_CELLS, FRONT_ROWS, frontHeight, plantMargins, type FrontName } from './fronts/layout';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import { RELIEF_FLAT, weather } from './wear';
@@ -148,6 +148,13 @@ export function paintCell(name: PaintCell): AtlasCell {
 export function frontCell(name: FrontName): AtlasCell {
   const [x, y, w, h] = FRONT_CELLS[name];
   return cell(x, x + w, STATION_ATLAS_SIZE + y, STATION_ATLAS_SIZE + y + h, 0.5);
+}
+
+/** What of a plant's cell its mesh takes: all within its margins (fronts/layout.ts), to the texel, as the hedge goes on into its own copy. */
+export function plantCell(name: FrontName): AtlasCell {
+  const [x, y, w, h] = FRONT_CELLS[name];
+  const [side, end] = plantMargins(name);
+  return cell(x + side, x + w - side, STATION_ATLAS_SIZE + y + end, STATION_ATLAS_SIZE + y + h - end, 0);
 }
 
 /** Part of a drawn thing's cell: x, y, width and height in its own units, from its upper left. */

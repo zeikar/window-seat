@@ -22,7 +22,7 @@ import { VILLAGE } from '../palette';
 import type { FarmThing, Greenhouse } from '../world/farmland';
 import type { FieldThing } from '../world/fieldThings';
 import type { ChunkDescription, GroundCover } from '../world/generate';
-import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS, type House, type VendingKind } from '../world/villages';
+import { MAX_VILLAGE_VENDING, VILLAGE_VENDING_KINDS, type House, type VendingKind, type VendingMachine } from '../world/villages';
 import type { YardThing } from '../world/yards';
 import { kawaraBandV, type KawaraBand } from './bake';
 import { MAX_GROUND_STRIPS, type FeatureLayer, type LayerKind } from './ChunkBuilder';
@@ -33,7 +33,7 @@ import type { MachineMake } from './fronts/machines';
 import type { GroundKind } from './roads';
 import { flatCell, paintCell } from './stationAtlas';
 import { PLINTH_M, STATION_LAMP_KIND, STATION_LAMPS } from './stationMesh';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, LAMP_SPREAD, lampU, surfaceNormalMaps } from './surface';
+import { createOutlineMaterial, createSurfaceMaterial, lampOnAt, lampU, surfaceNormalMaps } from './surface';
 
 /*
  * The village layer (middle band): rural houses under dark kawara roofs, the vending machines
@@ -43,8 +43,8 @@ import { createOutline, createOutlineMaterial, createSurfaceMaterial, LAMP_SPREA
  * No two houses are alike, so a chunk's are written house by house into one mesh of its slot
  * (render/houseMesh.ts), and after them what stands about in the yards (render/yardThings.ts), of a fixed size and refilled in place. Every surface of it is on the
  * kawara atlas (render/bake.ts, render/houseAtlas.ts), so it is one draw, with one more for the
- * thin fittings, which take no ink, and one per shadow cascade. A vending scheme is one shared
- * geometry, an InstancedMesh a slot, sized for the most a chunk can hold.
+ * thin fittings, which take no ink, and one per shadow cascade. The vending machines of a chunk,
+ * whatever their schemes, are written into another mesh of its slot in the same way: one draw too.
  *
  * On Low an inverted hull outlines the houses and the machines; from Medium up the depth edges ink
  * them (post/edges.ts). Low draws the houses without their relief and fittings.
@@ -209,14 +209,18 @@ export function gables(b: ShapeBuilder, width: number, depth: number, wallHeight
   }
 }
 
-/** When the machine at (x, z) in its chunk lights up: as the surface's shader has it (surface.ts). */
-export function vendingMoment(x: number, z: number): number {
+/** The machines come on one after another over this share of the evening's lamps' coming on. */
+const VENDING_SPREAD = 0.35;
+/** How far on in the evening the machine at (x, z) in its chunk lights up (surface.ts, lampU). */
+function vendingStep(x: number, z: number): number {
   const m = 0.618 * x + 0.371 * z;
-  return 0.02 + 0.95 * (m - Math.floor(m)) * LAMP_SPREAD;
+  return VENDING_SPREAD * (m - Math.floor(m));
 }
+/** The hour's `lampsOn` at which it does. */
+export const vendingMoment = (x: number, z: number): number => lampOnAt(lampU(0.5, STATION_LAMP_KIND.drinks, vendingStep(x, z)))!;
 
 /** Which of the platforms' makes a village's kinds are: drawn in the station's atlas (fronts/machines.ts). */
-export const VENDING_MAKES: Readonly<Record<VendingKind, MachineMake>> = { pale: 'green', deep: 'blue' };
+export const VENDING_MAKES: Readonly<Record<VendingKind, MachineMake>> = { pale: 'green', deep: 'blue', red: 'red' };
 
 /** A vending machine's geometry: base centred at the origin, its drawn front at +z, and the rest in its body's colour. */
 export function vendingGeometry(kind: VendingKind): BufferGeometry {
@@ -243,6 +247,50 @@ export function vendingGeometry(kind: VendingKind): BufferGeometry {
   }
   b.face([[-hx, h, hz], [hx, h, hz], [hx, h, -hz], [-hx, h, -hz]], plain, [0, 1, 0]);
   return b.geometry();
+}
+
+/** The machines of a slot's chunk in one geometry, refilled in place: each kind's own shape, turned and stood where it stands, its lamps coming on at their own moment. */
+export class VendingWriter {
+  readonly geometry = new BufferGeometry();
+  private readonly shapes: Readonly<Record<VendingKind, BufferGeometry>>;
+  private written = 0;
+
+  constructor(shapes: Readonly<Record<VendingKind, BufferGeometry>>) {
+    this.shapes = shapes;
+    const all = Object.values(shapes);
+    const corners = MAX_VILLAGE_VENDING * Math.max(...all.map((g) => g.getAttribute('position').count));
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) this.geometry.setAttribute(name, new BufferAttribute(new Float32Array(corners * size), size).setUsage(DynamicDrawUsage));
+    this.geometry.setIndex(new BufferAttribute(new Uint16Array(MAX_VILLAGE_VENDING * Math.max(...all.map((g) => g.index!.count))), 1).setUsage(DynamicDrawUsage));
+    this.geometry.setDrawRange(0, 0);
+    this.geometry.boundingSphere = new Sphere();
+  }
+
+  /** Write a chunk's machines; returns how many there are. */
+  fill(machines: readonly VendingMachine[]): number {
+    const [position, normal, uv] = (['position', 'normal', 'uv'] as const).map((name) => this.geometry.getAttribute(name) as BufferAttribute) as [BufferAttribute, BufferAttribute, BufferAttribute];
+    const index = this.geometry.index!;
+    const count = Math.min(machines.length, MAX_VILLAGE_VENDING);
+    let [vertex, corner] = [0, 0];
+    for (let k = 0; k < count; k++) {
+      const { kind, x, lateral, rotation } = machines[k]!;
+      const shape = this.shapes[kind];
+      const [p, n, t, own] = [shape.getAttribute('position'), shape.getAttribute('normal'), shape.getAttribute('uv'), shape.index!];
+      const [sin, cos] = [Math.sin(rotation), Math.cos(rotation)];
+      const lit = lampU(0, STATION_LAMP_KIND.drinks, vendingStep(x, -lateral)) - lampU(0, STATION_LAMP_KIND.drinks, 0);
+      for (let i = 0; i < own.count; i++) index.setX(corner++, vertex + own.getX(i));
+      for (let i = 0; i < p.count; i++, vertex++) {
+        position.setXYZ(vertex, x + p.getX(i) * cos + p.getZ(i) * sin, p.getY(i), -lateral - p.getX(i) * sin + p.getZ(i) * cos);
+        normal.setXYZ(vertex, n.getX(i) * cos + n.getZ(i) * sin, n.getY(i), -n.getX(i) * sin + n.getZ(i) * cos);
+        uv.setXY(vertex, t.getX(i) + (t.getX(i) < 0 ? lit : 0), t.getY(i));
+      }
+    }
+    // Nothing of the last chunk is left past what this one wrote.
+    if (this.written > vertex) for (const a of [position, normal, uv]) a.array.fill(0, vertex * a.itemSize, this.written * a.itemSize);
+    this.written = vertex;
+    this.geometry.setDrawRange(0, corner);
+    if (count > 0) flagFilled(this.geometry, vertex, corner);
+    return count;
+  }
 }
 
 /**
@@ -348,13 +396,6 @@ export function placeInstance(mesh: InstancedMesh, i: number, x: number, lateral
   mesh.setMatrixAt(i, matrix);
 }
 
-/** An instanced mesh's outline (sharing its instances), named after it. */
-function outlined(mesh: InstancedMesh, material: ShaderMaterial): InstancedMesh {
-  const outline = createOutline(mesh, material) as InstancedMesh;
-  outline.name = `${mesh.name}-outline`;
-  return outline;
-}
-
 /**
  * The most vertices and triangles one chunk's houses are written in. render/houseMesh.test.ts checks
  * a sample of chunks stays within 80% of them; past them whole faces would be left out.
@@ -379,6 +420,26 @@ export function createHouseGeometry(): { geometry: BufferGeometry; writer: House
   return { geometry, writer: new HouseWriter(attribute('position', 3), attribute('normal', 3), attribute('uv', 2), index.array as Uint16Array) };
 }
 
+/** Flag what a refilled geometry holds, its first `vertices` and `corners`, for upload, and bound it by them. */
+function flagFilled(geometry: BufferGeometry, vertices: number, corners: number): void {
+  for (const a of [geometry.getAttribute('position'), geometry.getAttribute('normal'), geometry.getAttribute('uv'), geometry.index] as BufferAttribute[]) {
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, a === geometry.index ? corners : vertices * a.itemSize);
+    a.needsUpdate = true;
+  }
+  const p = geometry.getAttribute('position').array;
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < vertices * 3; i++) {
+    const k = i % 3;
+    if (p[i]! < lo[k]!) lo[k] = p[i]!;
+    if (p[i]! > hi[k]!) hi[k] = p[i]!;
+  }
+  const { center } = geometry.boundingSphere!;
+  center.set((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2);
+  geometry.boundingSphere!.radius = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
+}
+
 /** Write houses into a slot's geometry, bound it by them, and flag what they use of it for upload; returns the triangles. */
 export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses: readonly House[], greenhouses: readonly Greenhouse[] = [], things: readonly FarmThing[] = [], inFields: readonly FieldThing[] = [], yard: readonly YardThing[] = []): number {
   const filled = writer.vertices;
@@ -392,22 +453,7 @@ export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses
   if (filled > writer.vertices) writer.position.fill(0, writer.vertices * 3, filled * 3);
   const triangles = writer.finish();
   if (triangles === 0) return 0;
-  for (const a of [geometry.getAttribute('position'), geometry.getAttribute('normal'), geometry.getAttribute('uv'), geometry.index] as BufferAttribute[]) {
-    a.clearUpdateRanges();
-    a.addUpdateRange(0, a === geometry.index ? triangles * 3 : writer.vertices * a.itemSize);
-    a.needsUpdate = true;
-  }
-  const p = writer.position;
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < writer.vertices * 3; i++) {
-    const k = i % 3;
-    if (p[i]! < lo[k]!) lo[k] = p[i]!;
-    if (p[i]! > hi[k]!) hi[k] = p[i]!;
-  }
-  const { center } = geometry.boundingSphere!;
-  center.set((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2);
-  geometry.boundingSphere!.radius = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
+  flagFilled(geometry, writer.vertices, triangles * 3);
   return triangles;
 }
 
@@ -415,7 +461,7 @@ export function fillHouses(geometry: BufferGeometry, writer: HouseWriter, houses
 export const villageLayer: LayerKind<ChunkDescription> = {
   name: 'villages',
   setup({ look, textures }) {
-    const vendingGeometries = VILLAGE_VENDING_KINDS.map(vendingGeometry);
+    const machines = Object.fromEntries(VILLAGE_VENDING_KINDS.map((kind) => [kind, vendingGeometry(kind)])) as Record<VendingKind, BufferGeometry>;
     const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW, lamps: { kinds: HOUSE_LAMPS } });
     // A gutter or a washing pole is a pixel or two wide: inked, it would be a black line and no more.
     const fittingMaterial = createSurfaceMaterial(look, 'kawara', { map: textures.kawara });
@@ -448,25 +494,18 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         houses.onBeforeShadow = () => geometry.setDrawRange(0, upTo(solid));
         hull.onBeforeRender = () => geometry.setDrawRange(0, upTo(solid));
         fittings.onBeforeRender = () => geometry.setDrawRange(upTo(relief), surfaceNormalMaps(look) ? writer.triangles[fitting]! * 3 : 0);
+        // The machines the same way. Their mesh stays drawn (with no instance) wherever the slot holds a chunk,
+        // as the houses' does, so its shader and atlas are ready from the first frame, not made when the ride first reaches a village.
+        const row = new VendingWriter(machines);
+        const vending = own('vending', new InstancedMesh(row.geometry, vendingMaterial, 1));
+        const vendingHull = own('vending-outline', new Mesh(row.geometry, outlineMaterial));
         // Never drawn (it has no material), but in every frame's scene, so the renderer has each slot's
         // buffers from the first frame on, and makes none when a slot first holds a house.
-        const keeper = new Points(geometry, []);
-        keeper.frustumCulled = false;
-        object.add(keeper);
-
-        const vending = vendingGeometries.map((g, k) => {
-          const mesh = new InstancedMesh(g, vendingMaterial, MAX_VILLAGE_VENDING_PER_KIND);
-          mesh.name = `vending-${VILLAGE_VENDING_KINDS[k]}`;
-          return mesh;
-        });
-        const vendingOutlines = vending.map((mesh) => outlined(mesh, outlineMaterial));
-        // The first machine mesh and the houses' stay drawn (with no instances) wherever the slot holds a chunk,
-        // so their materials' shader and atlases are ready from the first frame, not
-        // made when the ride first reaches a village.
-        const primer = vending[0] as InstancedMesh;
-        primer.frustumCulled = false;
-        object.add(...vending, ...vendingOutlines);
-        const counts = new Array<number>(VILLAGE_VENDING_KINDS.length).fill(0);
+        for (const g of [geometry, row.geometry]) {
+          const keeper = new Points(g, []);
+          keeper.frustumCulled = false;
+          object.add(keeper);
+        }
         return {
           object,
           build(chunk) {
@@ -476,25 +515,21 @@ export const villageLayer: LayerKind<ChunkDescription> = {
             houses.frustumCulled = hull.visible = triangles > 0;
             fittings.visible = writer.triangles[fitting]! > 0;
             if (triangles > 0) for (const mesh of [houses, fittings]) mesh.computeBoundingSphere();
-            counts.fill(0);
-            for (const m of chunk.middle.vendingMachines) {
-              const k = VILLAGE_VENDING_KINDS.indexOf(m.kind);
-              const mesh = vending[k];
-              const n = counts[k] ?? 0;
-              if (!mesh || n >= MAX_VILLAGE_VENDING_PER_KIND) continue;
-              placeInstance(mesh, n, m.x, m.lateral, m.rotation, 1);
-              counts[k] = n + 1;
-            }
-            vending.forEach((mesh, k) => refreshInstances(mesh, counts[k] ?? 0, vendingOutlines[k], mesh === primer));
+            const standing = row.fill(chunk.middle.vendingMachines) > 0;
+            vending.visible = true;
+            vending.count = standing ? 1 : 0;
+            vending.frustumCulled = vendingHull.visible = standing;
+            if (standing) vending.computeBoundingSphere();
           },
           dispose() {
             geometry.dispose();
-            for (const mesh of [houses, fittings, ...vending]) mesh.dispose();
+            row.geometry.dispose();
+            for (const mesh of [houses, fittings, vending]) mesh.dispose();
           },
         };
       },
       dispose() {
-        for (const g of vendingGeometries) g.dispose();
+        for (const g of Object.values(machines)) g.dispose();
         material.dispose();
         vendingMaterial.dispose();
         fittingMaterial.dispose();

@@ -1,5 +1,5 @@
 import { DRAWN } from '../../palette';
-import { FRONT_CELLS, FRONT_NAMES, type FrontName } from './layout';
+import { FRONT_CELLS, FRONT_NAMES, FRONT_ROWS, type FrontName } from './layout';
 import { MACHINES, MACHINE_HEIGHT, MACHINE_WIDTH, type Box, type MachineMake } from './machines';
 
 /*
@@ -37,6 +37,8 @@ const FLAT: Readonly<Record<FrontName, number>> = {
   bin: DRAWN.bin.body[0],
   clock: DRAWN.clock[0],
   sunflower: DRAWN.petals.sunflower[0],
+  sunflowerLeaf: DRAWN.leaves.hydrangea[1],
+  sunflowerBud: DRAWN.leaves.hydrangea[1],
   geranium: DRAWN.leaves.planter[1],
   marigold: DRAWN.leaves.planter[1],
   petunia: DRAWN.leaves.planter[1],
@@ -59,6 +61,8 @@ export function layFlat(data: Uint8Array, width: number, top: number): void {
     flat.set([(colour >> 16) & 255, (colour >> 8) & 255, colour & 255, 255]);
     for (let y = y0; y < y0 + h; y++) texels.fill(texel[0]!, y * width + x0, y * width + x0 + w);
   };
+  // Between them dark, and no lamp: a smaller level of the texture takes some of it in.
+  box(DRAWN.ink, 0, top, width, FRONT_ROWS);
   for (const name of FRONT_NAMES) {
     const [x, y, w, h] = FRONT_CELLS[name];
     box(FLAT[name], x, top + y, w, h);

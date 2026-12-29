@@ -4,7 +4,6 @@ import {
   ClampToEdgeWrapping,
   InstancedMesh,
   type Material,
-  Matrix4,
   Mesh,
   type Object3D,
   Points,
@@ -17,7 +16,7 @@ import { MAX_TREE_CARDS, TRAVEL_SCREEN_X, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VEND
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
-import { MAX_VILLAGE_VENDING_PER_KIND, VILLAGE_VENDING_KINDS } from '../world/villages';
+import { MAX_VILLAGE_VENDING, VILLAGE_VENDING_KINDS } from '../world/villages';
 import {
   bakeCount,
   getBakedTextures,
@@ -37,8 +36,9 @@ import { KAWARA_COLUMNS } from './houseAtlas';
 import { GROUND_COVER_DRAW, MIDDLE_LAYERS } from './layers';
 import { frontCell } from './stationAtlas';
 import { PLINTH_M } from './stationMesh';
+import { lampOnAt } from './surface';
 import { createLook } from './toon';
-import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, VENDING_MAKES, vendingGeometry, villageLayer } from './villages';
+import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES, VENDING_MAKES, vendingGeometry, vendingMoment, villageLayer } from './villages';
 import { World } from './World';
 
 const look = createLook(ACTIVE_PALETTE);
@@ -97,7 +97,7 @@ describe('the kawara atlas', () => {
     const maps = { houses: new Set<unknown>(), vending: new Set<unknown>() };
     const trees = new Set<unknown>();
     world.object.traverse((o) => {
-      const village = o instanceof Mesh && /^(houses|vending)-[a-z]+$/.exec(o.name);
+      const village = o instanceof Mesh && /^(houses|vending)(?:-(?!outline)[a-z]+)?$/.exec(o.name);
       if (village) maps[village[1] as keyof typeof maps].add(((o as Mesh).material as ShaderMaterial).uniforms.uMap?.value);
       if (o instanceof Mesh && /^trees-[a-z]+$/.test(o.name)) trees.add((o.material as ShaderMaterial).uniforms.uTrees?.value);
     });
@@ -186,8 +186,8 @@ describe('village and forest geometries', () => {
       expect(front).toBeGreaterThanOrEqual(4);
       g.dispose();
     }
-    // Two schemes that differ, their colours the palette's.
-    expect(VENDING_MAKES.deep).not.toBe(VENDING_MAKES.pale);
+    // Schemes that differ, their colours the palette's.
+    expect(new Set(Object.values(VENDING_MAKES)).size).toBe(VILLAGE_VENDING_KINDS.length);
     for (const list of [VILLAGE.kawara, VILLAGE.plaster, VILLAGE.wood, VILLAGE.glass, VILLAGE.blockWall, FOREST.cedar, FOREST.cedarWarm, FOREST.broadleaf, FOREST.broadleafWarm, FOREST.bamboo, FOREST.bark]) {
       const l = list.map((c) => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11);
       expect([...l].sort((a, b) => a - b)).toEqual(l);
@@ -211,7 +211,7 @@ describe('the village and forest layers', () => {
 
   it('turn each vending machine to its road with its front reading the right way round on screen, at every quarter turn', () => {
     const turns = new Set<number>();
-    const m = new Matrix4();
+    const shapes = Object.fromEntries(VILLAGE_VENDING_KINDS.map((kind) => [kind, vendingGeometry(kind).getAttribute('position').count]));
     for (const seed of [7, 2024, 31337]) {
       const world = new World(look, textures, { seed });
       for (let k = 1; k < 5; k++) {
@@ -220,32 +220,30 @@ describe('the village and forest layers', () => {
         world.prime((village.start + village.end) / 2);
         world.object.updateMatrixWorld(true);
         for (const { index, object } of middleLayers(world, 'villages')) {
-          for (const kind of VILLAGE_VENDING_KINDS) {
-            const mesh = instanced(object, `vending-${kind}`);
-            const list = generateChunk(seed, index).middle.vendingMachines.filter((v) => v.kind === kind);
-            const pos = mesh.geometry.getAttribute('position');
-            const nor = mesh.geometry.getAttribute('normal');
-            const uv = mesh.geometry.getAttribute('uv');
-            const { u0, u1 } = frontCell(MACHINE_CELLS[VENDING_MAKES[kind]]);
-            list.forEach((v, i) => {
-              turns.add(v.rotation);
-              mesh.getMatrixAt(i, m);
-              m.premultiply(mesh.matrixWorld);
-              // Out of the front as the screen has it: x mirrored by World.object's scale.
-              const out = new Vector3(TRAVEL_SCREEN_X * Math.sin(v.rotation), 0, Math.cos(v.rotation));
-              // To someone standing before it, looking at it, right is up × out.
-              const right = new Vector3(0, 1, 0).cross(out);
-              const centre = new Vector3().setFromMatrixPosition(m);
-              for (let c = 0; c < pos.count; c++) {
-                if (nor.getZ(c) < 0.99) continue;
-                const p = new Vector3().fromBufferAttribute(pos, c).applyMatrix4(m).sub(centre);
-                expect(p.dot(out)).toBeGreaterThan(0);
-                // Its plinth has no picture.
-                if (uv.getX(c) >= 0) continue;
-                const u = uv.getX(c) - Math.floor(uv.getX(c));
-                expect(apart(u, u0 + (u1 - u0) * (0.5 + p.dot(right) / VILLAGE_VENDING_WIDTH_M)), `turned ${v.rotation}`).toBeLessThan(1e-4);
-              }
-            });
+          const mesh = instanced(object, 'vending');
+          const [pos, nor, uv] = (['position', 'normal', 'uv'] as const).map((name) => mesh.geometry.getAttribute(name)) as [BufferAttribute, BufferAttribute, BufferAttribute];
+          let at = 0;
+          for (const v of generateChunk(seed, index).middle.vendingMachines) {
+            const { u0, u1 } = frontCell(MACHINE_CELLS[VENDING_MAKES[v.kind]]);
+            turns.add(v.rotation);
+            // Out of the front as the screen has it: x mirrored by World.object's scale.
+            const out = new Vector3(TRAVEL_SCREEN_X * Math.sin(v.rotation), 0, Math.cos(v.rotation));
+            // To someone standing before it, looking at it, right is up × out.
+            const right = new Vector3(0, 1, 0).cross(out);
+            const centre = new Vector3(v.x, 0, -v.lateral).applyMatrix4(mesh.matrixWorld);
+            const shape = shapes[v.kind]!;
+            for (let c = at; c < at + shape; c++) {
+              if (new Vector3().fromBufferAttribute(nor, c).transformDirection(mesh.matrixWorld).dot(out) < 0.99) continue;
+              const p = new Vector3().fromBufferAttribute(pos, c).applyMatrix4(mesh.matrixWorld).sub(centre);
+              expect(p.dot(out)).toBeGreaterThan(0);
+              // Its plinth has no picture.
+              if (uv.getX(c) >= 0) continue;
+              const u = uv.getX(c) - Math.floor(uv.getX(c));
+              expect(apart(u, u0 + (u1 - u0) * (0.5 + p.dot(right) / VILLAGE_VENDING_WIDTH_M)), `turned ${v.rotation}`).toBeLessThan(1e-3);
+              // It comes on when its light on the road does (render/lamps.ts).
+              expect(lampOnAt(uv.getX(c))).toBeCloseTo(vendingMoment(v.x, -v.lateral), 6);
+            }
+            at += shape;
           }
         }
       }
@@ -254,7 +252,7 @@ describe('the village and forest layers', () => {
     expect([...turns].sort((a, b) => a - b)).toEqual([-Math.PI / 2, 0, Math.PI / 2, Math.PI]);
   });
 
-  it('size each pool from the most a chunk holds: one house mesh a slot, an instanced one per vending scheme, and two for a chunk’s trees', () => {
+  it('size each pool from the most a chunk holds: one house mesh and one of vending machines a slot, and two for a chunk’s trees', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const villages = middleLayers(world, 'villages');
@@ -264,7 +262,7 @@ describe('the village and forest layers', () => {
       const { geometry } = housesOf(object);
       expect(geometry.getAttribute('position').count).toBe(MAX_HOUSE_VERTICES);
       expect(geometry.index!.count).toBe(MAX_HOUSE_TRIANGLES * 3);
-      for (const k of VILLAGE_VENDING_KINDS) expect(instanced(object, `vending-${k}`).instanceMatrix.count).toBe(MAX_VILLAGE_VENDING_PER_KIND);
+      expect(instanced(object, 'vending').geometry.getAttribute('position').count).toBe(MAX_VILLAGE_VENDING * vendingGeometry('red').getAttribute('position').count);
       expect(object.children.filter((o) => o instanceof Mesh && /^houses-[a-z]+$/.test(o.name)).map((o) => (o as Mesh).geometry)).toEqual([geometry, geometry]);
     }
     for (const { object } of forests) {
@@ -293,9 +291,10 @@ describe('the village and forest layers', () => {
         }
         expect(geometry.index!.array.slice(0, triangles * 3)).toEqual(want.geometry.index!.array.slice(0, triangles * 3));
         houses += chunk.middle.houses.length;
-        for (const k of VILLAGE_VENDING_KINDS) {
-          expect(instanced(object, `vending-${k}`).count).toBe(chunk.middle.vendingMachines.filter((v) => v.kind === k).length);
-        }
+        const vending = instanced(object, 'vending');
+        const each = vendingGeometry('red').index!.count;
+        expect(vending.count).toBe(chunk.middle.vendingMachines.length > 0 ? 1 : 0);
+        expect(vending.geometry.drawRange.count).toBe(chunk.middle.vendingMachines.length * each);
       }
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
@@ -338,7 +337,7 @@ describe('the village and forest layers', () => {
         for (const o of object.children) {
           if (!(o instanceof InstancedMesh) || (o.material as ShaderMaterial).name === 'surface-outline') continue;
           const matrices = o.instanceMatrix;
-          if (o.name.startsWith('houses-')) {
+          if (o.name.startsWith('houses-') || o.name === 'vending') {
             // One instance where its geometry says: its matrix never changes, so it is never sent again.
             expect(matrices.version, o.name).toBe(0);
           } else if (o.count > 0) {
@@ -352,11 +351,16 @@ describe('the village and forest layers', () => {
         }
       }
     }
-    // The houses' vertices and index likewise.
+    // The houses' vertices and index likewise, and the vending machines'.
     let filled = 0;
+    let machines = 0;
     for (const { index, object } of middleLayers(world, 'villages')) {
       const { geometry } = housesOf(object);
-      const { houses, greenhouses, farmThings, fieldThings, yardThings } = generateChunk(7, index).middle;
+      const { houses, greenhouses, farmThings, fieldThings, yardThings, vendingMachines } = generateChunk(7, index).middle;
+      const vending = instanced(object, 'vending').geometry;
+      const corners = vendingMachines.length * vendingGeometry('red').index!.count;
+      expect(vending.index!.updateRanges).toEqual(corners > 0 ? [{ start: 0, count: corners }] : []);
+      if (corners > 0) machines++;
       if (houses.length === 0) continue;
       const want = createHouseGeometry();
       const triangles = fillHouses(want.geometry, want.writer, houses, greenhouses, farmThings, fieldThings, yardThings);
@@ -365,25 +369,22 @@ describe('the village and forest layers', () => {
       filled++;
     }
     expect(filled).toBeGreaterThan(0);
+    expect(machines).toBeGreaterThan(0);
     expect(used).toBeGreaterThan(3);
     expect(empty).toBeGreaterThan(0);
     world.dispose();
   });
 
-  it('outline the houses with an inverted hull on their own geometry, and every vending scheme with one sharing its instances', () => {
+  it('outline the houses with an inverted hull on their own geometry, and the vending machines with another on theirs', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const { object } = middleLayers(world, 'villages')[0]!;
     const hull = object.getObjectByName('houses-body-outline') as Mesh;
     expect(hull.geometry).toBe(housesOf(object).geometry);
     expect((hull.material as ShaderMaterial).name).toBe('surface-outline');
-    for (const name of VILLAGE_VENDING_KINDS.map((k) => `vending-${k}`)) {
-      const mesh = instanced(object, name);
-      const outline = object.children.find((o) => o !== mesh && o instanceof InstancedMesh && o.geometry === mesh.geometry) as InstancedMesh;
-      expect(outline).toBeDefined();
-      expect(outline.instanceMatrix).toBe(mesh.instanceMatrix);
-      expect((outline.material as ShaderMaterial).name).toBe('surface-outline');
-    }
+    const outline = object.getObjectByName('vending-outline') as Mesh;
+    expect(outline.geometry).toBe(instanced(object, 'vending').geometry);
+    expect((outline.material as ShaderMaterial).name).toBe('surface-outline');
     world.dispose();
   });
 
@@ -431,22 +432,22 @@ describe('the village and forest layers', () => {
     for (const slot of world.middle.slots) {
       for (const layer of slot.layers) expect(layer.update).toBeUndefined();
     }
-    // There are no machines here, but their first mesh is still drawn (with no instances),
+    // There are no machines here, but their mesh is still drawn (with no instances),
     // so the atlas and its shader are ready before the first village.
     const layers = middleLayers(world, 'villages');
     expect(layers.length).toBeGreaterThan(0);
     for (const { object, index } of layers) {
       const { houses, greenhouses, farmThings, fieldThings, yardThings } = generateChunk(7, index).middle;
-      const primer = instanced(object, `vending-${VILLAGE_VENDING_KINDS[0]}`);
+      const primer = instanced(object, 'vending');
       expect(primer.count).toBe(0);
       expect(primer.visible).toBe(true);
       expect(primer.frustumCulled).toBe(false);
-      expect(instanced(object, `vending-${VILLAGE_VENDING_KINDS[1]}`).visible).toBe(false);
+      expect(object.getObjectByName('vending-outline')!.visible).toBe(false);
       // Drawn exactly where a farm, a field or a yard has something of its own to draw.
       expect(housesOf(object).visible).toBe(true);
       expect(housesOf(object).count > 0).toBe(houses.length + greenhouses.length + farmThings.length + fieldThings.length + yardThings.length > 0);
       // And the houses' buffers are in every frame's scene, so none is made mid-ride.
-      expect(object.children.some((o) => o instanceof Points && o.geometry === housesOf(object).geometry && o.visible && !o.frustumCulled)).toBe(true);
+      for (const { geometry } of [housesOf(object), primer]) expect(object.children.some((o) => o instanceof Points && o.geometry === geometry && o.visible && !o.frustumCulled)).toBe(true);
     }
     world.dispose();
   });

@@ -6,9 +6,10 @@ import { cat, CATS, type CatName } from './cat';
 import { FRONT_CELLS, FRONT_NAMES, type FrontName } from './layout';
 import { machine } from './machines';
 import { noticeSummer, noticeTrains } from './notices';
-import { CLUMPS, clump, sunflower, type ClumpName } from './plants';
+import { CLUMPS, clump, type ClumpName } from './plants';
 import { layGlow } from './glow';
 import { bin, clock } from './small';
+import { sunflower, sunflowerBud, sunflowerLeaf } from './sunflower';
 
 /*
  * Prints the drawn things of the platforms (layout.ts) into the lower part of the station's atlas. The bake lays a
@@ -27,6 +28,8 @@ export const FRONT_PAINTERS: Readonly<Record<FrontName, (p: Print) => void>> = {
   bin,
   clock,
   sunflower,
+  sunflowerLeaf,
+  sunflowerBud,
   ...(Object.fromEntries(CLUMPS.map((name) => [name, (p: Print) => clump(p, name)])) as Record<ClumpName, (p: Print) => void>),
   ...(Object.fromEntries(CATS.map((name) => [name, (p: Print) => cat(p, name)])) as Record<CatName, (p: Print) => void>),
 };

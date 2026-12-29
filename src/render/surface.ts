@@ -128,8 +128,6 @@ export const LAMP_MOMENTS = 32;
 export const LAMP_EARLY = 4;
 const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
 const LAMP_U = 64;
-/** How long instanced lamps take to come on, one after another, as a share of the hour's `lampsOn`. */
-export const LAMP_SPREAD = 0.35;
 
 /** The moments before the evening's, as {@link lampU} takes them: from −1 up to 0, which is the evening's first. */
 export const EARLY = -1;
@@ -142,7 +140,7 @@ export function lampU(u: number, kind: number, moment: number): number {
   const step = moment < 0 ? LAMP_MOMENTS + Math.min(Math.floor((moment - EARLY) * LAMP_EARLY), LAMP_EARLY - 1) : Math.min(Math.floor(moment * LAMP_MOMENTS), LAMP_MOMENTS - 1);
   return u - (LAMP_U + kind * LAMP_STEPS + step);
 }
-/** The hour's `lampsOn` at which the lamp written in a `u` comes on, or null where it holds none: as the vertex shader has it, instanced lamps aside. */
+/** The hour's `lampsOn` at which the lamp written in a `u` comes on, or null where it holds none: as the vertex shader has it. */
 export function lampOnAt(u: number): number | null {
   if (u >= 1 - LAMP_U) return null;
   const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
@@ -378,11 +376,6 @@ void main() {
       vUv.x = fract(vUv.x);
       vec4 kind = uLamps[int(lamp / ${LAMP_STEPS}.0)];
       float moment = mod(lamp, ${LAMP_STEPS}.0) / ${LAMP_MOMENTS}.0;
-      #ifdef USE_INSTANCING
-        // A thing of many instances: each its own moment, by where it stands.
-        vec2 at = instanceMatrix[3].xz;
-        if (dot(at, at) > 0.0) moment = ${LAMP_SPREAD} * fract(0.618 * at.x + 0.371 * at.y);
-      #endif
       // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
       float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;

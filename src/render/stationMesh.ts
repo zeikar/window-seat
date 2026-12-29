@@ -71,11 +71,13 @@ import {
 } from './stationMakes';
 import { machineBody, machineFront } from './fronts/machineMesh';
 import { clumpAt, kindAt, PLANTER_KINDS } from './fronts/clumpMesh';
+import { plantSize } from './fronts/layout';
 import { LAMP_KINDS, lampU } from './surface';
 import {
   bandCell,
   DECK_PANELS,
   DECK_SLAB_DEPTH_M,
+  flatCell,
   frontCell,
   NOTICE_PANEL_M,
   paintCell,
@@ -521,8 +523,8 @@ function bench(w: TrimWriter, p: StationProp): void {
 
 /** How far the vending machine stands off the platform, on its plinth (m). */
 export const PLINTH_M = 0.07;
-/** How far back in its front the window stands (m). */
-const MACHINE_RECESS_M = 0.055;
+/** How far back in its front the window stands (m): the frame hides no more of it from beside it than its case's side walls (fronts/machines.ts, CASE_SIDE). */
+export const MACHINE_RECESS_M = 0.03;
 
 /** The machine: its body, and its front with the window standing back in it, all of it lit by its own lamps in the evening. */
 function vending(w: TrimWriter, p: StationProp): void {
@@ -614,11 +616,19 @@ function weeds(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
   }
 }
 
-/** The planter's plants: a clump of one kind of flower, over all of its soil. */
+/** How far a planter's stems lean out past its ends (m). */
+const SPRIG_M = 0.04;
+/** The planter's plants: a mound of one kind of flower out of its soil, as large as it is drawn (fronts/plants.ts), a stem or two over its rim. */
 function plants(w: TrimWriter, p: StationProp, chunk: ChunkDescription): void {
-  const foot = p.bottom + STATION_PLANTER_BOX_M - 0.03;
   const depth = p.lateral1 - p.lateral0;
-  clumpAt(w, kindAt(PLANTER_KINDS, chunk.start + mid(p)), { x0: p.x0 + 0.01, x1: p.x1 - 0.01, foot, height: 0.9 * (p.top - foot), lateral: p.lateral0 + depth * 0.12, lean: depth * 0.4 });
+  const name = kindAt(PLANTER_KINDS, chunk.start + mid(p));
+  const [wide, high] = plantSize(name);
+  const [x0, x1] = [p.x0 - SPRIG_M, p.x1 + SPRIG_M];
+  // The soil, dark inside its rim, and rough: seen along it, it must not shine with the sky.
+  const { u0: u, v0: v } = flatCell(swatchCell('timberDark'));
+  const [y, rim] = [p.bottom + STATION_PLANTER_BOX_M + 0.003, 0.025];
+  w.quad([[p.x0 + rim, y, -(p.lateral0 + rim)], [p.x1 - rim, y, -(p.lateral0 + rim)], [p.x1 - rim, y, -(p.lateral1 - rim)], [p.x0 + rim, y, -(p.lateral1 - rim)]], [[u, v], [u, v], [u, v], [u, v]], UP, [0, 0.6, 0.8]);
+  clumpAt(w, name, { x0, x1, foot: p.bottom + STATION_PLANTER_BOX_M - 0.03, height: ((x1 - x0) * high) / wide, lateral: p.lateral0 + depth * 0.12, lean: depth * 0.4 });
 }
 
 /** What hangs on the platforms' notice boards: a picture a board, but the trains' where a hut's case has them already. */
@@ -721,7 +731,7 @@ const PLAIN: typeof OUTLINED = {
   },
   'lamp-post': (w, p) => lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43),
   weeds: (w, p, chunk) => weeds(w, chunk, p),
-  railing: (w, p, chunk) => bedFlowers(w, p, chunk.start, chunk.seed),
+  railing: (w, p, chunk) => bedFlowers(w, p, chunk.start, chunk.length, chunk.seed),
   hut: (w, p) => p.kind === 'hut' && hutFittings(w, p),
   house: houseFittings,
   wagon: wagonFittings,
