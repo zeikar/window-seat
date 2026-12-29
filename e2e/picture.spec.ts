@@ -99,6 +99,19 @@ for (const quality of ['low', 'medium'] as const) {
     expect(paused.saved).toEqual(paused.canvas);
     expect(paused).toMatchObject({ apart: 0, seeThrough: 0 });
     expect(paused.colours).toBeGreaterThan(1000);
+
+    // Enter held: its repeats come after the picture is saved too, and save no other.
+    await page.keyboard.down('Enter');
+    await expect.poll(() => downloads.length, RENDER_WAIT).toBe(3);
+    await expect(item).toHaveText('Picture saved', RENDER_WAIT);
+    // Each click of the button would say so before the next key.
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.down('Enter');
+      expect(await item.textContent()).toBe('Picture saved');
+    }
+    await page.keyboard.up('Enter');
+    expect(downloads).toHaveLength(3);
+
     // The moving one is as whole; the train has gone on since.
     const moving = await compare(page, riding);
     expect(moving.saved).toEqual(moving.canvas);

@@ -108,16 +108,21 @@ describe('keeping it', () => {
     }
   });
 
-  it('says nothing of a share sheet put away, and tries the download where the sheet is refused', async () => {
+  it('says nothing of a share sheet put away, and fails without one rather than put the file in the ride’s place', async () => {
     const refusing = (name: string) => ({ share: () => Promise.reject(new DOMException('', name)) });
-    const away = pageWith({ standalone: true, ...refusing('AbortError') });
-    expect(await keepPicture(PNG, 'a.png', away.page)).toBe('left');
-    expect(away.done).toEqual([]);
-    const refused = pageWith({ standalone: true, ...refusing('NotAllowedError') });
-    expect(await keepPicture(PNG, 'a.png', refused.page)).toBe('saved');
-    expect(refused.done).toEqual(['click blob:1 a.png']);
-    // Neither way.
-    expect(await keepPicture(PNG, 'a.png', pageWith({ download: false }).page)).toBe('failed');
-    expect(await keepPicture(PNG, 'a.png', pageWith({ download: false, ...refusing('NotAllowedError') }).page)).toBe('failed');
+    for (const without of [{ standalone: true }, { download: false }]) {
+      const away = pageWith({ ...without, ...refusing('AbortError') });
+      expect(await keepPicture(PNG, 'a.png', away.page)).toBe('left');
+      const refused = pageWith({ ...without, ...refusing('NotAllowedError') });
+      expect(await keepPicture(PNG, 'a.png', refused.page)).toBe('failed');
+      const missing = pageWith(without);
+      expect(await keepPicture(PNG, 'a.png', missing.page)).toBe('failed');
+      // One that takes no files.
+      const none = pageWith({ ...without, share: () => Promise.resolve() });
+      none.page.navigator.canShare = () => false;
+      expect(await keepPicture(PNG, 'a.png', none.page)).toBe('failed');
+      expect(none.shared).toEqual([]);
+      for (const { done } of [away, refused, missing, none]) expect(done).toEqual([]);
+    }
   });
 });

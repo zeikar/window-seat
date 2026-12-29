@@ -1121,8 +1121,8 @@ export function installControls(options: ControlsOptions): Controls {
    * browser that does not focus a clicked button, leaves it outside the options): Esc closes
    * it (focus back on its button); the arrows, Home and End move between its options (into
    * them from outside); Space picks the focused option and is swallowed otherwise, so it never
-   * pauses under the menu (Enter picks by the button's own click); Tab closes it and moves on
-   * from its button. True when the key was the menu's.
+   * pauses under the menu (Enter picks by the button's own click, once however long it is held);
+   * Tab closes it and moves on from its button. True when the key was the menu's.
    */
   const menuKey = (event: KeyboardEvent): boolean => {
     if (event.key === 'Escape') {
@@ -1147,7 +1147,10 @@ export function installControls(options: ControlsOptions): Controls {
       if (index >= 0 && !event.repeat) menuItems[index]?.click();
       return true;
     }
-    return event.key === 'Enter';
+    if (event.key !== 'Enter') return false;
+    // Held, it would click again and again: a picture each time.
+    if (event.repeat) event.preventDefault();
+    return true;
   };
 
   const controls: Controls = {

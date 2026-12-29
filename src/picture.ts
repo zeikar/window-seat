@@ -53,24 +53,21 @@ export interface PicturePage {
 /**
  * Put a picture among the rider's downloads. A page opened from an iPhone's home screen has no downloads: a link to a
  * file fills it with that file, and there may be no way back to the ride. There, and where links know no `download`,
- * the share sheet takes it instead, which has "Save Image".
+ * the share sheet takes it instead, which has "Save Image"; without the sheet it fails, and the ride stays.
  */
 export async function keepPicture(picture: Blob, name: string, page: PicturePage): Promise<Saved> {
   const link = page.document.createElement('a');
-  const downloads = 'download' in link;
   // Only iOS and iPadOS have the property.
   const fromHomeScreen = (page.navigator as { readonly standalone?: boolean }).standalone === true;
-  if (!downloads || fromHomeScreen) {
+  if (fromHomeScreen || !('download' in link)) {
     const files = [new File([picture], name, { type: 'image/png' })];
-    if (page.navigator.canShare?.({ files })) {
-      try {
-        await page.navigator.share?.({ files });
-        return 'saved';
-      } catch (error) {
-        if ((error as Error).name === 'AbortError') return 'left';
-      }
+    if (!page.navigator.share || !page.navigator.canShare?.({ files })) return 'failed';
+    try {
+      await page.navigator.share({ files });
+      return 'saved';
+    } catch (error) {
+      return (error as Error).name === 'AbortError' ? 'left' : 'failed';
     }
-    if (!downloads) return 'failed';
   }
   const address = page.URL.createObjectURL(picture);
   link.href = address;
