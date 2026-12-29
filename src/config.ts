@@ -649,11 +649,11 @@ export const FPS_CAP = 60;
 export const FPS_MAX = 75;
 /** Where that would leave fewer than this (80 Hz), the cap's uneven grid shows more. */
 export const FPS_MIN = 41;
-/** The refresh is measured over this many callbacks in which nothing is done, before the ride's first picture and after a hide: a sixth of a second at 60 Hz. */
+/** The refresh is measured over this many callbacks in a row in which nothing is done, before the ride's first picture and after a hide: a sixth of a second at 60 Hz. */
 export const REFRESH_CALLBACKS = 10;
-/** Three in four of the gaps between them must lie this near (ms) to the middle one, or the refresh is unknown. */
+/** Three in four of the gaps between them must lie this near (ms) to the middle one, or the next callbacks are asked too: the page is still busy starting. */
 export const REFRESH_AGREE_MS = 1.5;
-/** The picture waits no longer than this (ms) for them. */
+/** The picture waits no longer than this (ms) for them; after that the refresh is unknown. */
 export const REFRESH_WAIT_MS = 400;
 /** A refresh this near (a share) to a multiple of the cap counts as one: timestamps in whole ms measure no better. */
 export const REFRESH_NEAR = 0.05;

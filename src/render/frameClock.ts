@@ -109,14 +109,14 @@ export class FrameClock {
     if (this.unsure) this.stamps = [];
   }
 
-  /** A callback of the measurement: true while it wants more, false at its last, which is drawn as ever. */
+  /** A callback of the measurement: true while it wants more, which it does until the last few agree or its time is up; false at its last, which is drawn as ever. */
   listen(now: number): boolean {
     const stamps = (this.stamps ??= []);
     stamps.push(now);
-    if (stamps.length < REFRESH_CALLBACKS && now - (stamps[0] as number) < REFRESH_WAIT_MS) return true;
-    this.stamps = null;
-    this.refresh = idleRefresh(stamps);
+    this.refresh = stamps.length < REFRESH_CALLBACKS ? Number.NaN : idleRefresh(stamps.slice(-REFRESH_CALLBACKS));
     this.unsure = Number.isNaN(this.refresh);
+    if (this.unsure && now - (stamps[0] as number) < REFRESH_WAIT_MS) return true;
+    this.stamps = null;
     this.hold(refreshesHeld(1000 / this.refresh, 1000 / this.intervalMs));
     return false;
   }

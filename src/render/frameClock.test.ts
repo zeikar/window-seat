@@ -292,9 +292,11 @@ describe('FrameClock, the refresh measured (#276)', () => {
     let now = 0;
     const gaps = [7, 14, 7, 21, 7, 28, 14, 7, 21];
     expect(clock.listen(now)).toBe(true);
-    const listening = gaps.map((gap) => clock.listen((now += gap)));
-    expect(listening).toEqual([...gaps.slice(1).map(() => true), false]);
+    let i = 0;
+    while (clock.listen((now += gaps[i++ % gaps.length]!))) expect(now).toBeLessThan(REFRESH_WAIT_MS);
+    expect(now).toBeGreaterThanOrEqual(REFRESH_WAIT_MS);
     expect(clock.pacing).toEqual({ hz: Number.NaN, held: 0 });
+    expect(clock.measuring).toBe(false);
 
     // Unknown, so asked again; here callbacks hardly come.
     clock.measure();
@@ -320,6 +322,24 @@ describe('FrameClock, the refresh measured (#276)', () => {
         expect(clock.heldMs, `${stamps}, ${seed}`).toBe(0);
       }
     }
+  });
+
+  it.each([
+    [75, 1, [12, 20, 3, 12, 19, 7, 14, 13, 13]],
+    [75, 1, [17, 15, 11, 10, 13, 13, 14, 13, 13]],
+    [75, 1, [6, 14, 18, 8, 14, 13, 13, 14, 13]],
+    [144, 2, [3, 12, 2, 11, 5, 9, 7, 7, 7]],
+  ])('listens on while the page is still busy starting, and knows a %i Hz display once it is quiet', (hz, held, busy) => {
+    // Stamps at the callbacks' start, in whole ms; the 75 Hz ones as logged on a real page.
+    const clock = measuring();
+    let now = 0;
+    clock.listen(now);
+    for (const gap of busy) expect(clock.listen((now += gap))).toBe(true);
+    const quiet = now;
+    let refresh = 0;
+    while (clock.listen(quiet + Math.floor((++refresh * 1000) / hz)));
+    expect(clock.pacing.held).toBe(held);
+    expect(refresh).toBeLessThan(REFRESH_CALLBACKS);
   });
 
   it('is not put off by one stall in the measurement', () => {
