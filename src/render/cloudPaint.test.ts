@@ -52,7 +52,7 @@ describe('the clouds’ atlas', () => {
     const having = (is: (o: (typeof outlines)[number]) => boolean): number[] => outlines.flatMap((o, i) => (is(o) ? [i] : []));
     const apart = having((o) => o.dip > 0.4);
     const anvil = having((o) => o.over > 0.1);
-    const wall = having((o) => o.level > 0.6 && o.long > 4.5);
+    const wall = having((o) => o.level > 0.65 && o.long > 3.3);
     const told = JSON.stringify(outlines);
     for (const one of [apart, anvil, wall]) expect(one, told).toHaveLength(1);
     expect(new Set([...apart, ...anvil, ...wall]).size, told).toBe(3);

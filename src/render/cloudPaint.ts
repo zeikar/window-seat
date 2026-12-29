@@ -69,12 +69,12 @@ export type CloudKind = Heap['kind'] | Shred['kind'];
 const HEAPS: readonly Heap[] = [
   { kind: 'tower', width: 43, height: 12.8, lump: 0.2, levels: 3, towers: [[0.1, 1, 0.28], [0.38, 0.86, 0.22], [-0.2, 0.93, 0.26], [0.6, 0.64, 0.21], [-0.52, 0.82, 0.24], [-0.79, 0.52, 0.19], [0.82, 0.34, 0.16]] },
   { kind: 'tower', width: 36, height: 12.4, lump: 0.2, levels: 3, towers: [[-0.04, 1, 0.3], [-0.36, 0.88, 0.22], [0.28, 0.9, 0.24], [0.52, 0.72, 0.22], [-0.62, 0.64, 0.22], [-0.83, 0.38, 0.16], [0.72, 0.5, 0.2], [0.85, 0.3, 0.14]] },
-  // Two apart: a tall one and a lesser, over one low foot.
-  { kind: 'tower', width: 41, height: 11.4, lump: 0.2, levels: 3, towers: [[-0.6, 1, 0.24], [-0.4, 0.74, 0.22], [-0.82, 0.6, 0.16], [0, 0.26, 0.5], [0.6, 0.72, 0.22], [0.78, 0.5, 0.18], [0.42, 0.44, 0.18]] },
+  // Two apart: a lesser one and a tall, over one foot that stands higher than the hills.
+  { kind: 'tower', width: 39, height: 11.4, lump: 0.2, levels: 3, towers: [[0.6, 1, 0.24], [0.4, 0.78, 0.2], [0.82, 0.6, 0.16], [0, 0.55, 0.6], [-0.6, 0.9, 0.22], [-0.78, 0.6, 0.18], [-0.44, 0.62, 0.16]] },
   // An anvil: one column that spreads out flat where it can rise no further.
-  { kind: 'tower', width: 34, height: 12.6, lump: 0.19, levels: 3, towers: [[-0.11, 0.98, 0.25], [0.22, 0.74, 0.19], [-0.35, 0.73, 0.18], [-0.5, 0.68, 0.13], [0.45, 0.73, 0.2], [0.59, 0.64, 0.16], [0.82, 0.29, 0.15], [-0.68, 0.35, 0.2]], head: [0.05, 0.52, 0.6] },
+  { kind: 'tower', width: 34, height: 12.6, lump: 0.19, levels: 3, towers: [[-0.05, 0.98, 0.26], [0.16, 0.86, 0.18], [-0.4, 0.7, 0.24], [-0.52, 0.7, 0.16], [0.42, 0.7, 0.24], [0.56, 0.7, 0.18], [0.84, 0.28, 0.15], [-0.76, 0.38, 0.18]], head: [0.02, 0.54, 0.5] },
   // A long wall, its top nearly level.
-  { kind: 'tower', width: 47, height: 8, lump: 0.27, levels: 3, towers: [[-0.84, 0.56, 0.15], [-0.62, 0.84, 0.2], [-0.36, 0.96, 0.22], [-0.06, 0.9, 0.24], [0.22, 1, 0.2], [0.5, 0.88, 0.22], [0.7, 0.9, 0.16], [0.86, 0.5, 0.13]] },
+  { kind: 'tower', width: 40, height: 10.6, lump: 0.22, levels: 3, towers: [[-0.84, 0.56, 0.15], [-0.62, 0.84, 0.2], [-0.36, 0.96, 0.22], [-0.06, 0.9, 0.24], [0.22, 1, 0.2], [0.5, 0.88, 0.22], [0.7, 0.9, 0.16], [0.86, 0.5, 0.13]] },
   { kind: 'bank', width: 36, height: 4.6, lump: 0.34, levels: 2, towers: [[-0.6, 0.7, 0.4], [-0.1, 1, 0.36], [0.34, 0.74, 0.3], [0.7, 0.5, 0.3]] },
   { kind: 'bank', width: 30, height: 5, lump: 0.32, levels: 2, towers: [[-0.5, 0.6, 0.45], [0.2, 1, 0.4], [0.66, 0.66, 0.32]] },
   { kind: 'bank', width: 38, height: 3.6, lump: 0.36, levels: 2, towers: [[-0.7, 0.9, 0.3], [-0.25, 0.6, 0.35], [0.2, 1, 0.3], [0.66, 0.76, 0.34]] },
@@ -115,7 +115,7 @@ export interface CloudTile {
 export const CLOUD_ATLAS_WIDTH = 1024;
 export const CLOUD_ATLAS_HEIGHT = 612;
 /** The order the tiles are laid out in: found by trying, as the one that leaves the least room between them. */
-const LAID = [0, 3, 4, 2, 8, 11, 9, 10, 6, 1, 7, 13, 5, 12];
+const LAID = [12, 13, 2, 1, 4, 5, 10, 9, 3, 8, 0, 6, 7, 11];
 
 /** Lay the tiles out, each as low down as it finds room, and there as far to the left. */
 function layOut(): readonly CloudTile[] {
@@ -251,9 +251,11 @@ function towersAt(heap: Heap, u: number): number {
   return top;
 }
 
-/** The billows of an anvil's head, and how deep it is at its tips, a share of the height. */
-const HEAD_BILLOWS = 110;
-const HEAD_TIP = 0.07;
+/** The billows of an anvil's head, and how deep it is at its tips, a share of the height: small ones there, so that it frays. */
+const HEAD_BILLOWS = 150;
+const HEAD_TIP = 0.025;
+/** How far its tips hang below its middle, a share of the height. */
+const HEAD_DROOP = 0.12;
 
 /** One of a heap's big billows: its middle, its radius (texels) and its levels of smaller ones. */
 interface Billow {
@@ -304,15 +306,15 @@ class HeapBuilder {
     for (const { x, y, z, r, levels } of big) this.billow(x, y, z, r, levels);
   }
 
-  /** An anvil's head: level above, and thinner towards its tips, each billow as deep as it is there. */
+  /** An anvil's head: nearly level above, its underside sloping up from the neck to its tips, each billow as deep as it is there. */
   private spread([at, half, low]: Vec3, w: number, h: number, foot: number, lump: number): Billow[] {
     const { rng } = this;
     const out: Billow[] = [];
     for (let i = 0; i < HEAD_BILLOWS; i++) {
       const d = ((i + rng.next()) / HEAD_BILLOWS) * 2 - 1;
-      const thick = mix(1 - low, HEAD_TIP, Math.abs(d) ** 0.8) * h;
+      const thick = mix(1 - low, HEAD_TIP, Math.abs(d) ** 1.2) * h;
       const r = Math.min(thick / 2, lump) * mix(0.75, 1, rng.next());
-      const y = mix(h - thick + r, h - r, rng.next() ** 0.6) - 0.05 * d * d * h;
+      const y = mix(h - thick + r, h - r, rng.next() ** 0.6) - HEAD_DROOP * d * d * h;
       out.push({ x: this.w / 2 + ((at + d * half) * w) / 2, y: foot + y, z: (rng.next() - 0.4 - Math.abs(d) * 0.3) * lump, r, levels: 2 });
     }
     return out;

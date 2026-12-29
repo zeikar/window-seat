@@ -131,19 +131,26 @@ class Lane {
 
   at(k: number): number {
     if (this.opens(k)) {
-      const [from, to] = CLOUD_FIRST_TOWER.betweenDeg;
-      const span = (this.tileAt(k).width / CLOUD_TEXELS_PER_DEG) * this.scaleAt(k);
-      return (from + to) / 2 + (this.draw(k, DRAW.jitter) - 0.5) * (to - from - span);
+      const { topDeg, rightDeg, sideDeg, lost } = CLOUD_FIRST_TOWER;
+      const { rise, width } = this.tileAt(k);
+      const scale = this.scaleAt(k);
+      const span = (width / CLOUD_TEXELS_PER_DEG) * scale;
+      const from = Math.max(rightDeg[0], sideDeg + (1 - lost) * span);
+      const to = rightDeg[1] - (topDeg[1] - this.footAt(k) - rise * scale);
+      // Oftener towards either end than between them, so that two rides differ in it.
+      const along = (1 - Math.cos(Math.PI * this.draw(k, DRAW.jitter))) / 2;
+      return from + (to - from) * along - span / 2;
     }
     return k * this.spec.pitchDeg + (this.draw(k, DRAW.jitter) * 2 - 1) * this.spec.jitterDeg;
   }
 
   scaleAt(k: number): number {
     if (this.opens(k)) {
-      const { scale, topDeg, betweenDeg } = CLOUD_FIRST_TOWER;
-      const tile = this.tileAt(k);
-      const whole = Math.min((topDeg - this.footAt(k)) / tile.rise, ((betweenDeg[1] - betweenDeg[0]) * CLOUD_TEXELS_PER_DEG) / tile.width);
-      return Math.min(this.between(scale, k, DRAW.scale), whole);
+      const { topDeg, spanDeg } = CLOUD_FIRST_TOWER;
+      const { rise, width } = this.tileAt(k);
+      const foot = this.footAt(k);
+      const highest = Math.min(topDeg[1], foot + (rise * spanDeg * CLOUD_TEXELS_PER_DEG) / width);
+      return (topDeg[0] + (highest - topDeg[0]) * this.draw(k, DRAW.scale) - foot) / rise;
     }
     const { share, huge, scale } = this.spec;
     if (this.draw(k, DRAW.there) >= share) return 0;
