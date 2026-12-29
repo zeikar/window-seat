@@ -13,8 +13,8 @@ import { segmentFeatures, type StationFeature } from './line';
  * - `waits`: it stands there as we come in, and leaves while we stand, on to the line we have cleared.
  *
  * All of it is a pure function of the seed, the station and how long we have stood there, so it pauses, steps and
- * freezes with the ride. The first station has none: the ride opens there with its doors about to close. Pure; no
- * Three.js.
+ * freezes with the ride. The station the ride opens at has none, its doors about to close, nor has the next, segment
+ * 0's: rides opened there before #279, and their lines stay as they were. Pure; no Three.js.
  */
 
 export type MeetingKind = 'through' | 'stops' | 'waits';
@@ -27,7 +27,7 @@ export interface Meeting {
   readonly speed: number;
 }
 
-/** Such that seed 7's first station with a loop, the `facing` reference view's, has none. */
+/** Such that seed 7's first station with a loop beyond distance 0, the `facing` reference view's, has none. */
 const SALT_KIND = 0x7816;
 const SALT_AT = 0x7901;
 const SALT_SPEED = 0x7a01;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STATION_DWELL_S } from '../config';
-import { FEATURE_ID_STRIDE, nextStop, type DoorSide, type StationFeature } from '../world/line';
+import { FEATURE_ID_STRIDE, nextStop, openingStation, type DoorSide, type StationFeature } from '../world/line';
 import { meetingAt, MeetingWatch } from '../world/meetings';
 import { Ride } from '../sim/Ride';
 import { aboard } from './aboard';
@@ -99,9 +99,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** The ride from its first station, or from shortly before `station`, with the trains it meets. */
+/** The ride from the station it opens at, or from shortly before `station`, with the trains it meets. */
 function riding({ station, reduced = false }: { station?: StationFeature; reduced?: boolean } = {}) {
-  const first = nextStop(SEED, 0);
+  const first = openingStation(SEED);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop - 400 } : { startAt: first }) });
   const meeting = new MeetingWatch(SEED);
   const motion = { reduced };

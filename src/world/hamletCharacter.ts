@@ -9,7 +9,7 @@ import { hash01 } from '../sim/random';
 
 const SALT_CHARACTER = 0xb201;
 
-/** The character of segment `k`'s hamlet. Every other one is an old village or a new one, so that no two alike follow each other; the first, by the ride's first station, is mixed. */
+/** The character of segment `k`'s hamlet. Every other one is an old village or a new one, so that no two alike follow each other; segment 0's, the reference views', is mixed. */
 export function hamletCharacter(seed: number, k: number): HamletCharacter {
   const first = hash01(seed, k, SALT_CHARACTER) < 0.5;
   if (k % 2 !== 0) return first ? HAMLET_CHARACTERS.farming : HAMLET_CHARACTERS.newer;

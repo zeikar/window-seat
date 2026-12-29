@@ -12,7 +12,7 @@ import { CICADAS, CRICKETS, FROGS, type ChorusTone } from './tone';
 
 /** All that may be heard while the seat is between two distances along the line. */
 export function sceneryBetween(seed: number, from: number, to: number): Scenery {
-  const features = featuresIn(seed, Math.max(0, from - HEARD_M), to + HEARD_M);
+  const features = featuresIn(seed, from - HEARD_M, to + HEARD_M);
   const stations = features.filter((f) => f.kind === 'station');
   const scenery = {
     frogs: perches(seed, FROGS, WET, [], YARD_GRASS_M, from, to),
@@ -20,7 +20,7 @@ export function sceneryBetween(seed: number, from: number, to: number): Scenery 
     crickets: perches(seed, CRICKETS, GRASS, stations, YARD_GRASS_M, from, to),
     crossings: [] as Crossing[], tunnels: [] as Span[], bridges: [] as Span[], platforms: [] as PlatformSpan[], facing: [] as PlatformSpan[], strikes: stations.flatMap(strikesOf),
     shoreFrom: from,
-    shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, Math.max(0, from + i * SHORE_EVERY_M)) ?? NaN),
+    shore: Float32Array.from({ length: Math.ceil((to - from) / SHORE_EVERY_M) + 1 }, (_, i) => shoreLateral(seed, from + i * SHORE_EVERY_M) ?? NaN),
   };
   for (const f of features) {
     if (f.kind === 'crossing') {
@@ -57,7 +57,6 @@ function perches(seed: number, { every, share, out }: ChorusTone, kinds: readonl
   for (let i = 0; i < count; i++) {
     const cell = first + i;
     const along = (cell + 0.8 * (hash01(seed, cell, SALT_ALONG + every) - 0.5)) * every;
-    if (along < 0) continue;
     // The insects by a station are its own (../stop/insects.ts), in the yard behind its platform, whatever land that is: heard as
     // the train comes in, they are the same that are there when it stands.
     const station = stations.find(({ start, end }) => along > start && along < end);

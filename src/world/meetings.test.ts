@@ -14,7 +14,7 @@ import {
 } from '../config';
 import { REFERENCE_SEED, REFERENCE_VIEWS } from '../referenceViews';
 import { Ride } from '../sim/Ride';
-import { featureAt, nextStop, segmentFeatures, type StationFeature } from './line';
+import { featureAt, nextStop, openingStation, segmentFeatures, type StationFeature } from './line';
 import { loopLateral } from './loop';
 import { meetingAt, meetingFront, MeetingWatch, type Meeting, type MeetingKind } from './meetings';
 
@@ -60,9 +60,12 @@ describe('which stations have a meeting', () => {
     expect(all.length / loops).toBeLessThan(0.85);
   });
 
-  it('is never the first station, where the ride opens with its doors about to close', () => {
-    expect(all.filter((m) => m.station.segment === 0)).toEqual([]);
-    expect(SEEDS.filter((seed) => stationOf(seed, 0).loop).length).toBeGreaterThan(5);
+  it('is never the station the ride opens at, its doors about to close, nor the next, where rides once opened', () => {
+    for (const k of [-1, 0]) {
+      expect(SEEDS.filter((seed) => meetingAt(seed, stationOf(seed, k)))).toEqual([]);
+      expect(SEEDS.filter((seed) => stationOf(seed, k).loop).length).toBeGreaterThan(5);
+    }
+    expect(SEEDS.every((seed) => openingStation(seed) === stationOf(seed, -1))).toBe(true);
   });
 
   it('is not the reference view’s, whose platform is judged with nothing before it', () => {

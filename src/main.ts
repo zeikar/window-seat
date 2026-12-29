@@ -51,7 +51,7 @@ import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { shownUnder } from './world/fireworks';
 import { MeetingWatch } from './world/meetings';
-import { nextStop, stopAt } from './world/line';
+import { nextStop, openingStation, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
@@ -88,10 +88,10 @@ const share = testable ? hourShare(window.location.search) : null;
 // The line: the seed from `?seed=`, or a new one written into the URL.
 const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.history);
 
-// Where the ride begins: standing at the line's first station, or, by a link to a place (`?at=`, #255), under way there;
+// Where the ride begins: standing at the last station before distance 0, the opening stretch ahead of it, or, by a link to a place (`?at=`, #255), under way there;
 // a link made while the train stood at a station begins standing at it.
 const place = measuring || frozen !== null ? null : placeParam(window.location.search);
-const opening = frozen !== null ? null : place === null ? nextStop(seed, 0) : stopAt(seed, place);
+const opening = frozen !== null ? null : place === null ? openingStation(seed) : stopAt(seed, place);
 
 // The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
 // `?measure` runs: there `auto` is clear.
@@ -140,7 +140,7 @@ const gpuOverlay = isGpuTimerEnabled(window.location.search, GPU_TIMER_FLAG);
 // The ride starts on load, with no interaction: the engine advances its one ride every frame,
 // the carriage (holding the camera) sways with its distance and speed, and the world streams
 // along it. The ride stops at the line's stations, found from the seed. It starts standing at
-// the line's first station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere; a
+// its opening station (PLAN §4), its name board in view, and departs after a short dwell, unless a link begins it elsewhere; a
 // frozen view keeps its distance.
 const engine = new Engine({
   container,

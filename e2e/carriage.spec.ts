@@ -7,7 +7,7 @@ import {
   STATION_BOARD_OFFSET_M,
   OPENING_DWELL_S,
 } from '../src/config';
-import { nextStop } from '../src/world/line';
+import { openingStation } from '../src/world/line';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 
@@ -51,7 +51,7 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   page.on('pageerror', (err) => errors.push(err.message));
   // It stands for only a few seconds, so the page itself looks once it has drawn a few frames: a
   // slow machine could take longer than that to answer.
-  const station = nextStop(SEED, 0);
+  const station = openingStation(SEED);
   await page.addInitScript((boardAt) => {
     const look = (): void => {
       const h = window.__windowSeat;
@@ -72,7 +72,7 @@ test('the ride starts on load with no interaction, and distance increases', asyn
       __first: Pick<Handle, 'distance' | 'speed' | 'targetSpeed' | 'paused' | 'sway'> & { state: string; dwell: number; board: ReturnType<Handle['screenPoint']> };
     }).__first;
   });
-  // It starts standing at the line's first station (PLAN §4): the window at the platform's
+  // It starts standing at the line's opening station (PLAN §4): the window at the platform's
   // middle, at rest, with the station's name board in view.
   expect(first.paused).toBe(false);
   expect(first.distance).toBe(station.stop);
@@ -205,7 +205,7 @@ test('a commuter-car interior frames a big window onto the moving view', async (
   }
 
   await page.evaluate(() => window.__windowSeat!.setWorldVisible(true));
-  // The ride starts standing at its first station: ride on through the stop first.
+  // The ride starts standing at a station: ride on through the stop first.
   await departStation(page);
 
   // Riding on, the interior holds still on screen (it rides with the camera) while the view

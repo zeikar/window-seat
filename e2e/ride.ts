@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { OPENING_DWELL_S, STATION_DEPART_ACCEL } from '../src/config';
 
-// The ride starts standing at the line's first station (PLAN §4) and departs after a short dwell.
+// The ride starts standing at the last station before distance 0 (PLAN §4) and departs after a short dwell.
 // A test that needs the train already running at its speed rides through the stop first.
 
 /**

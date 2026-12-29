@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OPENING_DWELL_S, SPEED_MAX, SPEED_MIN, STATION_BRAKE_DECEL, STATION_DWELL_S } from '../../config';
 import { Ride } from '../../sim/Ride';
-import { nextStop } from '../../world/line';
+import { nextStop, openingStation } from '../../world/line';
 import { GUARD_LEAD_S, OPENING_GUARD_LEAD_S } from '../stop/scene';
 import { ARRIVAL_LEAD_S, hasRadio, Timetable, type Cue } from './timetable';
 
@@ -16,17 +16,17 @@ interface Given {
   readonly station: number;
 }
 
-/** A ride from the line's first station, the times the train changed its state, and the cues given on the way. */
+/** A ride from the station it opens at, the times the train changed its state, and the cues given on the way. */
 class Watched {
   readonly ride: Ride;
-  readonly timetable = new Timetable(SEED, stationAfter, nextStop(SEED, 0).id);
+  readonly timetable = new Timetable(SEED, stationAfter, openingStation(SEED).id);
   readonly given: Given[] = [];
   readonly changes: { readonly state: string; readonly at: number }[] = [];
   lengths = { ...LENGTHS };
   time = 0;
 
   constructor(targetSpeed = 60 / 3.6) {
-    this.ride = new Ride({ targetSpeed, stops: stationAfter, startAt: nextStop(SEED, 0) });
+    this.ride = new Ride({ targetSpeed, stops: stationAfter, startAt: openingStation(SEED) });
     this.look(0);
   }
 
@@ -71,7 +71,7 @@ describe('the timetable', () => {
       if (stands) expect(arrivals[i]!.at + LENGTHS.arrival).toBeLessThan(stands.at);
     });
     // Each is about the station the train is coming to, and no two about the same.
-    let at = nextStop(SEED, 0).stop;
+    let at = openingStation(SEED).stop;
     for (const { station } of arrivals) {
       const next = nextStop(SEED, at);
       expect(station).toBe(next.id);

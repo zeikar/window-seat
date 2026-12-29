@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Ride } from '../../sim/Ride';
-import { nextStop } from '../../world/line';
+import { nextStop, openingStation } from '../../world/line';
 import { stationName } from '../../world/stationNames';
 import { spokenName, wording } from './announcements';
 import { Booth, type CrewWorker, type Made, type Order } from './Booth';
@@ -37,8 +37,8 @@ function onBoard({ prompt = true } = {}) {
   });
   const speakers = { play: vi.fn(), hush: vi.fn(), close: vi.fn() };
   const doors = 'left' as const;
-  const crew = new Crew({ seed: SEED, stationAfter: (d) => stations(d, doors), opensAt: nextStop(SEED, 0).id, booth, speakers });
-  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: nextStop(SEED, 0) });
+  const crew = new Crew({ seed: SEED, stationAfter: (d) => stations(d, doors), opensAt: openingStation(SEED).id, booth, speakers });
+  const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: openingStation(SEED) });
   let made = 0;
   const run = (until: () => boolean, most = 60 * 900): void => {
     for (let i = 0; !until(); i++) {
@@ -64,7 +64,7 @@ describe('the crew', () => {
     const { ride, run, workers } = onBoard();
     run(() => ride.state === 'DEPARTING');
     expect(workers).toHaveLength(1);
-    const first = nextStop(SEED, 0);
+    const first = openingStation(SEED);
     const second = nextStop(SEED, first.stop);
     const [opening, ...rest] = workers[0]!.orders;
     expect(opening).toMatchObject({ cue: 'opening', station: first.segment, seed: SEED, muffle: 0.6, doors: 'left' });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { crossingSignal } from '../../world/crossings';
 import { shoreLateral } from '../../world/coast';
 import { landUseAt } from '../../world/landuse';
-import { featuresIn, type DoorSide } from '../../world/line';
+import { featuresIn, openingStation, type DoorSide } from '../../world/line';
 import { strikesOf } from '../../world/loop';
 import { stationLook } from '../../world/stationLooks';
 import { cover, shoreAt, type Perches } from './scenery';
@@ -45,6 +45,43 @@ describe('sceneryBetween', () => {
     }
     expect(frogs).toBeGreaterThan(20);
     expect(cicadas).toBeGreaterThan(20);
+  });
+});
+
+describe('round the station the ride opens at (#279)', () => {
+  const seeds = Array.from({ length: 24 }, (_, i) => i + 1);
+
+  it('hears the line before distance 0 as it does the rest: its platform, its crossing, its turnouts and its singers', () => {
+    let [frogs, trees] = [0, 0];
+    for (const seed of seeds) {
+      const station = openingStation(seed);
+      const { platforms, facing, crossings, strikes, crickets, ...heard } = sceneryBetween(seed, station.stop - 40, station.stop + 900);
+      expect([...platforms, ...facing]).toContainEqual(expect.objectContaining({ start: station.start, end: station.end }));
+      expect(strikes).toEqual(expect.arrayContaining([...strikesOf(station)]));
+      const near = featuresIn(seed, station.stop - 40, 0).filter((f) => f.kind === 'crossing');
+      expect(crossings.map(({ post }) => post)).toEqual(expect.arrayContaining(near.map((f) => crossingSignal(f.roadStart, f.roadEnd).postX)));
+      const before = ({ along }: Perches): number => along.filter((x) => x < 0).length;
+      // The insects of its own yard, all along the platform.
+      expect(before(crickets), `seed ${seed}`).toBeGreaterThan(3);
+      frogs += before(heard.frogs);
+      trees += before(heard.trees);
+    }
+    expect(frogs).toBeGreaterThan(10);
+    expect(trees).toBeGreaterThan(10);
+  });
+
+  it('hears the sea there, where the line comes from the coast', () => {
+    let seas = 0;
+    for (const seed of seeds) {
+      const scenery = sceneryBetween(seed, -3000, 0);
+      for (let at = -2995; at < 0; at += 37) {
+        const [heard, seen] = [shoreAt(scenery, at), shoreLateral(seed, at)];
+        if (Number.isNaN(heard) || seen === null) continue;
+        expect(Math.abs(heard - seen)).toBeLessThan(2.5);
+        seas++;
+      }
+    }
+    expect(seas).toBeGreaterThan(20);
   });
 });
 

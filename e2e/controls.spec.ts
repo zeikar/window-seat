@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openingStation } from '../src/world/line';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
@@ -20,11 +21,11 @@ const ride = (page: Page) =>
     return { distance: h.distance, targetSpeed: h.targetSpeed, paused: h.paused };
   });
 
-/** The ride is drawing and, past its first station's stop (it starts standing there), running. */
+/** The ride is drawing and, past the station it opens standing at, running. */
 const started = async (page: Page): Promise<void> => {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
   await departStation(page);
-  await expect.poll(async () => (await ride(page)).distance, RENDER_WAIT).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('RUNNING');
 };
 
 /** The carriage's motion now: body roll, heave and rail-joint nod, and the largest strap swing. */
@@ -580,6 +581,28 @@ test.describe('a link to here (#255)', () => {
     await expect(share).toHaveText('Link copied');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
     expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain`);
+    expect(errors).toEqual([]);
+  });
+
+  test('holds a place before distance 0 as any other: a ride opens there (#279)', async ({ page }) => {
+    const errors = collectErrors(page);
+    // Just away from the station seed 7 opens at: without the place the ride would begin at that, standing.
+    const from = Math.round(openingStation(7).stop) + 40;
+    await page.goto(`./?seed=7&at=${from}`);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+    await page.keyboard.press('Space');
+    const { distance } = await ride(page);
+    expect(distance).toBeGreaterThan(from);
+    expect(distance).toBeLessThan(0);
+    expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('RUNNING');
+
+    await wakeControls(page);
+    await page.locator('#settings-button').evaluate((el) => (el as HTMLElement).click());
+    const share = page.locator('#settings-share');
+    await share.evaluate((el) => (el as HTMLElement).click());
+    await expect(share).toHaveText('Link copied');
+    const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+    expect(link.searchParams.get('at')).toBe(String(Math.round(distance)));
     expect(errors).toEqual([]);
   });
 });

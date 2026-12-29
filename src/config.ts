@@ -708,7 +708,7 @@ export const STATION_BRAKE_DECEL_MAX = 1.0;
 /** How long the train stands at a platform (s): time to look at it, and for the doors and a melody (#164). */
 export const STATION_DWELL_S = 18;
 /**
- * How long it stands at the first station when the page opens (s), for nothing moves until then: the
+ * How long it stands at the station the ride opens at when the page opens (s), for nothing moves until then: the
  * doors stand open, close after about 4 s (#164), and the train is away.
  */
 export const OPENING_DWELL_S = 6;
@@ -1157,19 +1157,20 @@ export const BRIDGE_LENGTH_MIN_M = 60;
 export const BRIDGE_LENGTH_MAX_M = 160;
 
 /**
- * The opening stretch. From distance 0 the ride passes a crossing, a village and a tunnel and
- * stops at a station within OPENING_STOP_BY_S at cruise speed (PLAN §9 Phase 2, "done when").
- * OPENING_STOP_RESERVE_S of that is kept for the stop itself: the time braking loses against
- * cruising on to the stop point, plus the dwell (the ride planner's numbers must fit in it). So
- * the first station's stop point, and every feature before it, lies within OPENING_STRETCH_M
- * (4 km) of distance 0, for every seed.
+ * The opening stretch. From where a ride begins, standing at the last station before distance 0
+ * (world/line.ts, `openingStation`), it passes a crossing, a village and a tunnel and stops at the next
+ * station within OPENING_STOP_BY_S at cruise speed (PLAN §9 Phase 2, "done when").
+ * OPENING_STOP_RESERVE_S of that is kept for the stops themselves: the opening dwell, the time pulling
+ * away and braking lose against cruising, and the dwell (the ride planner's numbers must fit in it). So
+ * the next station's stop point, and every feature before it, lies within OPENING_STRETCH_M
+ * (4 km) of the opening one's, for every seed.
  */
 export const OPENING_STOP_BY_S = 300;
 export const OPENING_STOP_RESERVE_S = 60;
 export const OPENING_STRETCH_M = CRUISE_SPEED * (OPENING_STOP_BY_S - OPENING_STOP_RESERVE_S);
 /**
  * Segment 0, from distance 0, is always paddies (with one crossing), then mountain (with a
- * tunnel), then the village round the first station: the paddies' length range, the crossing
+ * tunnel), then the village round its station: the paddies' length range, the crossing
  * centre's range and the village's length range (m), and the longest opening tunnel.
  */
 export const OPENING_PADDIES_MIN_M = 800;
