@@ -659,7 +659,7 @@ export class FarSlot {
       for (const i of quadIndex(n, 2)) index.push(i + vertices);
       vertices += n * 2;
     });
-    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1 }, index);
+    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1, aRaised: 1 }, index);
     this.ridges = new Mesh(g, kit.ridgeMaterial);
     this.ridges.name = 'ridges';
     this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
@@ -671,8 +671,8 @@ export class FarSlot {
 
   /**
    * Fill with a far chunk: the ridges of its FAR_CHUNK_SPAN consecutive chunks
-   * (generateChunkRidges), the first at the far chunk's start. Ridge heights and slopes come
-   * straight from the descriptions.
+   * (generateChunkRidges), the first at the far chunk's start. Ridge heights, slopes and mountains
+   * come straight from the descriptions.
    */
   build(far: FarChunk): void {
     const chunks = far.chunks;
@@ -681,6 +681,7 @@ export class FarSlot {
     const layerAttr = float32(g, 'aLayer');
     const below = float32(g, 'aBelow');
     const slope = float32(g, 'aSlope');
+    const raised = float32(g, 'aRaised');
     const origin = chunks[0]?.start ?? 0;
     RIDGE_LAYERS.forEach((spec, layer) => {
       let v = this.layerStart[layer] ?? 0;
@@ -706,6 +707,7 @@ export class FarSlot {
           below[v + 1] = 0;
           slope[v] = ridge.slopes[i] ?? 0;
           slope[v + 1] = slope[v]!;
+          raised[v] = raised[v + 1] = ridge.raised[i] ?? 0;
           v += 2;
           written++;
         }

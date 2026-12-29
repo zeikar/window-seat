@@ -186,6 +186,13 @@ The guard reads the table below, so keep to this format:
     white read as violet (#128), with the shadow tint alone and with the sky's light on it.
     [src/world/generate.test.ts](../src/world/generate.test.ts) holds the nearest ridge tall in
     places and low in others along the line.
+  - **Mountains.** [src/world/mountains.test.ts](../src/world/mountains.test.ts) holds the ranges
+    kilometres long with open plain between, each with one leading peak, over foothills that lie
+    before it and clear the woods, not all alike, without a step or a wall, under the moon's middle,
+    in open land, clear of the coasts, and the wooded ridges as they were.
+    [src/render/atmosphere/aerial.test.ts](../src/render/atmosphere/aerial.test.ts) holds the air
+    thinner before their heads than at their feet, and all that shows of them darker than the sky
+    behind it at every hour, in either weather.
   - **Relief.** [src/world/generate.test.ts](../src/world/generate.test.ts) and
     [src/render/World.test.ts](../src/render/World.test.ts) hold the ridges' slopes equal at every
     chunk and far-chunk join, and every relief tile whole to a chunk.

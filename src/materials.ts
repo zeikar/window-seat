@@ -540,7 +540,7 @@ export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, fu
  * hillside to the sun, and between which leans (as render/relief.ts's `form`) it passes from the
  * shadow band to full light.
  */
-export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58], dark: -0.5, lit: 0.9 } as const;
+export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0.5, lit: 0.9 } as const;
 
 /**
  * The light inside the carriage (#66; render/light/cabin.ts), which its surfaces shade in:
