@@ -505,7 +505,7 @@ export class Engine {
   /**
    * Draw the scene to the screen as it stands, without advancing anything: through the HDR
    * target and the final pass, or straight to the canvas. The frame loop draws with it, and so
-   * does anything that reads the screen back (the e2e debug handle), so a read shows exactly
+   * does anything that reads the screen back (the rider's picture, the e2e debug handle), so a read shows exactly
    * what the screen does. The sun's cascades are locked to the ride's distance first, so the
    * shadows hold still on the world. Allocates nothing.
    */

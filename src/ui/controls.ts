@@ -1,5 +1,6 @@
 import { VOLUMES, type Volume } from '../audio/SoundSetting';
 import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_FIRST_SHOWING_MS, UI_HIDE_DELAY_MS } from '../config';
+import type { Saved } from '../picture';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
 import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
@@ -320,8 +321,10 @@ export function soundStatus(on: boolean): string {
   return `Sound: ${on ? 'on' : 'off'}`;
 }
 
-/** The words above the sound button: at the first showing, and where a reload may bring the sound. */
+/** The menu's two acts, by what has become of them. */
 export const SHARE_TEXT = { idle: 'Copy a link to here', copied: 'Link copied', shown: 'Link in the address bar' } as const;
+export const SAVE_TEXT = { idle: 'Save a picture', busy: 'Saving…', saved: 'Picture saved', failed: 'Could not save it' } as const;
+/** The words above the sound button: at the first showing, and where a reload may bring the sound. */
 export const SOUND_NOTES = { first: 'Ride with sound', missing: 'Reload for sound' } as const;
 
 /** The menu's choices of sound: none, or how loud. */
@@ -650,6 +653,30 @@ html.${IDLE_CLASS} #credit {
 .ws-menu-item[role="menuitem"]::before {
   content: none;
 }
+/* Two of them side by side, as the menu is tall already; a longer answer breaks, and moves neither the other nor the menu's edge. */
+.ws-menu-acts {
+  display: grid;
+  grid-template-columns: 5fr 4fr;
+  gap: 5px;
+  width: min-content;
+  min-width: 100%;
+}
+.ws-menu-acts .ws-menu-item {
+  position: relative;
+  padding: 0 4px 0 10px;
+  line-height: 16px;
+  white-space: normal;
+  text-wrap: balance;
+}
+/* A short line between, or the two would read as one. */
+.ws-menu-acts .ws-menu-item + .ws-menu-item::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: -3px;
+  border-left: 1px solid var(--ws-ui-edge);
+}
 /* A word above the sound button, on a menu's more opaque fill so that it reads over any view. */
 .ws-spot {
   position: relative;
@@ -805,6 +832,8 @@ export interface ControlsOptions {
   readonly sound?: SoundControl | null;
   /** Copies a link to the view as it is now, and says whether it is on the clipboard (else it is in the address bar); omitted leaves its item out of the menu. */
   readonly share?: () => Promise<boolean>;
+  /** Saves a picture of the view as it is now, and says what became of it; omitted leaves its item out of the menu. */
+  readonly save?: () => Promise<Saved>;
   /** The first picture of the ride: the controls stay until it is drawn, and for a while from then on. Omitted, it is there. */
   readonly firstPicture?: Promise<void>;
   readonly hideDelayMs?: number;
@@ -911,7 +940,7 @@ export function installControls(options: ControlsOptions): Controls {
   soundSpot.append(soundButton, firstNote, reloadNote);
   const settingsButton = button(doc, 'ws-button', 'settings-button');
   settingsButton.innerHTML = ICONS.settings;
-  settingsButton.hidden = sections.length === 0 && !options.share;
+  settingsButton.hidden = sections.length === 0 && !options.share && !options.save;
   settingsButton.setAttribute('aria-haspopup', 'menu');
   settingsButton.setAttribute('aria-expanded', 'false');
   settingsButton.setAttribute('aria-controls', 'settings-menu');
@@ -952,16 +981,24 @@ export function installControls(options: ControlsOptions): Controls {
     menu.append(group);
   }
 
-  // Below them, the way to this very view: an act, not a choice.
+  // Below them, the way to this very view, and a picture of it: acts, not choices.
   const shareItem = button(doc, 'ws-menu-item', 'settings-share');
   shareItem.setAttribute('role', 'menuitem');
   shareItem.tabIndex = -1;
   shareItem.textContent = SHARE_TEXT.idle;
-  if (options.share) {
+  const saveItem = button(doc, 'ws-menu-item', 'settings-save');
+  saveItem.setAttribute('role', 'menuitem');
+  saveItem.tabIndex = -1;
+  const acts = [...(options.share ? [shareItem] : []), ...(options.save ? [saveItem] : [])];
+  if (acts.length > 0) {
     const group = doc.createElement('div');
     group.className = 'ws-menu-section';
     group.setAttribute('role', 'none');
-    group.append(shareItem);
+    const row = doc.createElement('div');
+    row.className = 'ws-menu-acts';
+    row.setAttribute('role', 'none');
+    row.append(...acts);
+    group.append(row);
     menu.append(group);
   }
 
@@ -1056,11 +1093,14 @@ export function installControls(options: ControlsOptions): Controls {
     win.setTimeout(endFirstShowing, UI_FIRST_SHOWING_MS);
   });
 
-  const menuItems = [...items.map((item) => item.el), ...(options.share ? [shareItem] : [])];
+  const menuItems = [...items.map((item) => item.el), ...acts];
+  /** A picture is on its way to the rider. */
+  let saving = false;
   const openSettings = (): void => {
     menuOpen = true;
     menu.hidden = false;
     shareItem.textContent = SHARE_TEXT.idle;
+    saveItem.textContent = saving ? SAVE_TEXT.busy : SAVE_TEXT.idle;
     endFirstShowing();
     settingsButton.setAttribute('aria-expanded', 'true');
     render();
@@ -1283,6 +1323,18 @@ export function installControls(options: ControlsOptions): Controls {
     void options.share?.().then((copied) => {
       shareItem.textContent = copied ? SHARE_TEXT.copied : SHARE_TEXT.shown;
       status.textContent = shareItem.textContent;
+    });
+  });
+  saveItem.addEventListener('click', () => {
+    if (saving || !options.save) return;
+    saving = true;
+    saveItem.textContent = SAVE_TEXT.busy;
+    // Else a second picture's answer, the same as the first's, would not be read out.
+    status.textContent = '';
+    void options.save().catch((): Saved => 'failed').then((saved) => {
+      saving = false;
+      saveItem.textContent = SAVE_TEXT[saved === 'left' ? 'idle' : saved];
+      if (saved !== 'left') status.textContent = saveItem.textContent;
     });
   });
   slower.addEventListener('click', () => controls.changeSpeed(-1));
