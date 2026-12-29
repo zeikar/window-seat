@@ -1,8 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { REFERENCE_SEED } from '../src/referenceViews';
 import { PRESETS, type QualityPreset } from '../src/render/quality';
-import { SKY_LIGHT_RENDER_TARGETS } from './budgets';
+import { nextStop } from '../src/world/line';
+import { stationLook } from '../src/world/stationLooks';
+import { greatTreeOf, stationKnoll } from '../src/world/stations';
+import { budgetOverruns, RENDER_BUDGETS, SKY_LIGHT_RENDER_TARGETS } from './budgets';
 import { expectPlatformShadows } from './shadowProbe';
 import { expectSurfaceProbe } from './surfaceProbe';
+import { RENDER_WAIT } from './timing';
 import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, SMALL_VIEWPORT, stopLoop, VIEW_NAMES, watchProblems } from './views';
 
 // Smoke tests of the presets above Low (#48), at every reference view of e2e/budgets.ts:
@@ -17,6 +22,16 @@ import { drawFrozen, expectFrozenFramesIdentical, expectWithinBudget, openView, 
 // e2e/withoutEffects.spec.ts (GTAO, the grass).
 
 test.use({ viewport: SMALL_VIEWPORT });
+
+/** The first stop on the line under a great tree with a rise behind it. */
+function underTree(): number {
+  for (let at = 0; ; ) {
+    const { segment, stop } = nextStop(REFERENCE_SEED, at);
+    const look = stationLook(REFERENCE_SEED, segment);
+    if (greatTreeOf(REFERENCE_SEED, segment, look) && stationKnoll(REFERENCE_SEED, segment, stop, look)) return stop;
+    at = stop;
+  }
+}
 
 const PRESETS_ABOVE_LOW: readonly QualityPreset[] = ['medium', 'high', 'ultra'];
 
@@ -73,3 +88,23 @@ test('High at the village view by night: draws without errors, within its render
   expect(problems).toEqual([]);
   await stopLoop(page);
 });
+
+// A stop under a great tree with a rise and its stair (#300), the shader of whose leaves' light lies on all of the platform: none of the reference views has one. At their hour, when the sun shafts are drawn too.
+for (const preset of ['low', 'high'] satisfies QualityPreset[]) {
+  test(`${preset}: a stop under a great tree draws without errors, within the station view's render budget and with its programs and textures, frozen frames identical`, async ({ page }) => {
+    const problems = watchProblems(page);
+    await openView(page, 'station', preset);
+    const before = await page.evaluate(() => window.__windowSeat!.renderInfo);
+    await page.goto(`./?seed=${REFERENCE_SEED}&time=golden&freeze=${underTree()}&quality=${preset}`);
+    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+    const drawn = await drawFrozen(page);
+    // The trees' triangles have an allowance for the reference views alone: most of them here are the hedges and woods of the village about it.
+    const { calls, triangles, programs, textures, renderTargets, grassTriangles, treeTriangles } = drawn.renderInfo;
+    const counts = { calls, triangles: triangles - grassTriangles - treeTriangles, programs, textures, renderTargets };
+    expect(budgetOverruns(counts, RENDER_BUDGETS[preset].station)).toEqual([]);
+    expectFrozenFramesIdentical(drawn, `${preset} under a great tree`);
+    expect([programs, textures]).toEqual([before.programs, before.textures]);
+    expect(problems).toEqual([]);
+    await stopLoop(page);
+  });
+}

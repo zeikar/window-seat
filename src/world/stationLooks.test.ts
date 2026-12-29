@@ -59,8 +59,35 @@ describe('station looks', () => {
     expect(cats / all).toBeLessThan(0.25);
   });
 
+  it('are of every age, a great tree’s never kept neat, and only an old one has pots, some with something that climbs', () => {
+    const ages = new Map<StationMake, Set<number>>();
+    let [all, neat, pots, climbers, blue] = [0, 0, 0, 0, 0];
+    for (const seed of SEEDS) {
+      for (let k = 0; k < 20; k++) {
+        const { make, age, tree, slope, climber, clock, benchPaint, ...look } = stationLook(seed, k);
+        ages.set(make, (ages.get(make) ?? new Set()).add(age));
+        if (tree) expect(age).toBeGreaterThan(0);
+        if (slope) expect(tree).toBe(true);
+        if (climber) expect(look.pots).toBe(true);
+        if (look.pots) expect(age).toBeGreaterThan(0);
+        if (clock) expect(['shelter', 'block']).toContain(make);
+        all++;
+        if (age === 0) neat++;
+        if (look.pots) pots++;
+        if (climber) climbers++;
+        if (benchPaint === 'blue') blue++;
+      }
+    }
+    for (const make of ['roof', 'hut', 'block'] as const) expect(ages.get(make)).toContain(0);
+    expect(ages.get('old')).toEqual(new Set([2]));
+    for (const [n, low, high] of [[neat, 0.15, 0.35], [pots, 0.35, 0.65], [climbers, 0.2, 0.45], [blue, 0.55, 0.75]] as const) {
+      expect(n / all).toBeGreaterThan(low);
+      expect(n / all).toBeLessThan(high);
+    }
+  });
+
   it('keep the test seed’s first two stations as the reference views show them', () => {
-    expect(stationLook(7, 0)).toMatchObject({ make: 'roof', side: 1, frame: 'cream', ceiling: 'sheets', bench: 'slats', machine: 'blue', notice: true, planter: true, stripe: 'green', cat: null, forecourt: false });
-    expect(stationLook(7, 1)).toMatchObject({ make: 'hut', side: 1, bench: 'slats', machine: 'blue', stripe: 'green', cat: null, forecourt: false });
+    expect(stationLook(7, 0)).toMatchObject({ make: 'roof', side: 1, frame: 'cream', ceiling: 'sheets', bench: 'slats', machine: 'blue', notice: true, planter: true, stripe: 'green', cat: null, forecourt: false, age: 0, pots: false });
+    expect(stationLook(7, 1)).toMatchObject({ make: 'hut', side: 1, bench: 'slats', machine: 'blue', stripe: 'green', cat: null, forecourt: false, age: 0, pots: false });
   });
 });

@@ -1480,9 +1480,9 @@ export const STATION_SWATCHES = {
   tile: 0x68707f,
   tinRed: 0xa4513f,
   asphalt: 0x8b8787,
-  asphaltPatch: 0x7a7779,
+  asphaltPatch: 0x807c7d,
   earth: 0xc9b089,
-  earthPatch: 0xb79c75,
+  earthPatch: 0xbda37b,
   /** Glass, with a room dark behind it by day. */
   glass: 0x5f7688,
   /** A headlamp's glass. */
@@ -1515,6 +1515,24 @@ export const STATION_SWATCHES = {
   wagonBlue: 0x456583,
   wagonGreen: 0x5d7d5c,
   wagonRed: 0x94503f,
+  /** What age brings (#300): moss, in the light and in the shade; a crack, a damp stain, and a mended place; rust, fresh and deep; paint worn to its undercoat, and to bare grey wood. */
+  moss: 0x8da24a,
+  mossDark: 0x64803f,
+  crack: 0x6f665f,
+  damp: 0x9c9285,
+  mended: 0xd6cebf,
+  rust: 0x8f5440,
+  rustDark: 0x6e4238,
+  undercoat: 0xc9bfae,
+  bareWood: 0xb7a48c,
+  /** Grass and weeds in the joints: their blades in the light, between, and in the shade, and a dandelion. */
+  bladeTip: 0xc3da55,
+  blade: 0x8dbb3f,
+  bladeDark: 0x5b8f3a,
+  dandelion: 0xffd23c,
+  /** Pots: terracotta, its shade under the rim, a bucket's zinc and a glaze. */
+  terracotta: 0xc97b56,
+  zinc: 0xa9b3b8,
 } as const satisfies Record<string, number>;
 
 /** The brick of an old platform's back: its bricks' tones, and the mortar between them. */
@@ -1625,6 +1643,15 @@ export const DRAWN = {
     salvia: [0xe2432f, 0xb02a44, 0x6a1f38, 0xffc08a],
     salviaViolet: [0x9a7ee0, 0x7355bd, 0x3f2f78, 0xd9ccf6],
   },
+  /** An old tree's bark: where it takes the light, its middle tone, its shade, the ink of its fissures, and the moss on it. */
+  bark: [0xb59a80, 0x94765f, 0x6d5558, 0x43364a, 0x7f9455],
+  /** Old boards the weather has turned grey, from the light on their grain to the dark between them; and old paint on wood, a faded blue: lit, its shade, the wood where it has worn through, and the dark between two slats. */
+  oldWood: [0xa08c78, 0x84705f, 0x6a584d, 0x40343a],
+  oldBlue: [0x8fbfc6, 0x6d9fae, 0xb29a80, 0x35525f],
+  /** The turf of a green slope: blades in the light, its middle, its shade and its deep. */
+  turf: [0xb4d44c, 0x8dbf43, 0x72a83f, 0x5a913d],
+  /** Morning glory: its leaves (lit, middle, shade, ink); its trumpets, blue, violet and pink (lit, shade, ink), the star down each and its pale throat; and the leaf's green behind a shut one. */
+  glory: { leaf: [0x9ccc50, 0x6aa945, 0x438543, 0x24543f], blue: [0x5a7be8, 0x3f59c4, 0x26337f], violet: [0xa06ae0, 0x7a48bd, 0x452a7c], pink: [0xf27fb0, 0xd0558f, 0x87305f], star: 0xd9d4fb, throat: 0xfffdf2 },
   /** A sunflower's heart, from its rim in. */
   heart: [0x8a5a2e, 0x5a3825, 0xb98a3c],
   /** The cats asleep on the benches: a coat (lit, shade), its ink, its muzzle and paws, and its stripes; the pink of a nose, and shut eyes on a light coat and on a dark one. */

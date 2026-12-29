@@ -2,7 +2,10 @@ import {
   BLOCK,
   FACING,
   FORECOURT,
+  GREAT_TREE,
   HUT,
+  KNOLL,
+  KNOLL_GATE,
   LOOP_TRACK_SPACING_M,
   MAKE_LAMP_POSTS,
   PLATFORM_BACK_LATERAL_M,
@@ -65,6 +68,8 @@ import {
   STATION_PLANTER_LATERAL_M,
   STATION_PLANTER_LENGTH_M,
   STATION_PLANTER_OFFSET_M,
+  STATION_POTS,
+  STATION_POTS_ROW,
   STATION_PROP_MARGIN_M,
   STATION_RAFTER_DEPTH_M,
   STATION_RAILING_HEIGHT_M,
@@ -89,9 +94,12 @@ import {
 import { hash01 } from '../sim/random';
 import { forecourt } from './forecourt';
 import type { Tree } from './forests';
+import { clumpTree, greatTree, type GreatTree, type TreeLimb } from './greatTree';
 import type { FootprintSource } from './gauge';
+import { knollOf, knollTrees, onKnoll, type Knoll } from './knoll';
 import { featuresIn, ownsPoint, toChunkFeature, type ChunkFeature } from './line';
-import { stationLook, type StationLook } from './stationLooks';
+import { stationLook, treeBuild, type StationLook, type StationMake } from './stationLooks';
+import { memoBySegment } from './memo';
 import { stationName, type StationName } from './stationNames';
 import type { VehicleLook } from './vehicles';
 
@@ -153,6 +161,10 @@ export const STATION_PROP_KINDS = [
   'post-box',
   'car',
   'palm',
+  'tree',
+  'boughs',
+  'pots',
+  'knoll',
 ] as const;
 export type StationPropKind = (typeof STATION_PROP_KINDS)[number];
 
@@ -166,6 +178,8 @@ interface StationPropBase {
   across: number;
   /** What its station looks like. */
   style: StationLook;
+  /** Where a stair up a rise leaves its platform's back (world/knoll.ts), from the stop along the line (m), or null. */
+  stair: number | null;
   /**
    * The prop's box: along the line, chunk-local (m), x0 < x1; lateral, window side positive
    * (m); heights above the ground datum (m). Its footprint is exactly this box.
@@ -218,11 +232,25 @@ export interface StationCarProp extends StationPropBase {
   heading: 1 | -1;
 }
 
-export interface StationPlainProp extends StationPropBase {
-  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car'>;
+/** A great old tree (world/greatTree.ts): its bed, trunk and roots, or the boughs above them, by the limbs they are drawn from. */
+export interface StationTreeProp extends StationPropBase {
+  kind: 'tree' | 'boughs';
+  limbs: readonly TreeLimb[];
+  /** Whether its trunk has a hollow, and which way along the line that is turned; 0 for none. */
+  hollow: 1 | -1 | 0;
 }
 
-export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationPlainProp;
+/** The rise behind a great tree, with its stair (world/knoll.ts). */
+export interface StationKnollProp extends StationPropBase {
+  kind: 'knoll';
+  knoll: Knoll;
+}
+
+export interface StationPlainProp extends StationPropBase {
+  kind: Exclude<StationPropKind, 'board' | 'lamp' | 'hut' | 'car' | 'tree' | 'boughs' | 'knoll'>;
+}
+
+export type StationProp = StationBoardProp | StationLampProp | StationHutProp | StationCarProp | StationTreeProp | StationKnollProp | StationPlainProp;
 
 /** Most props of each kind one chunk can hold (a chunk holds at most one station). */
 export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
@@ -253,8 +281,14 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   'post-box': 1,
   car: 1,
   palm: 1,
+  tree: 1,
+  boughs: 1,
+  pots: 1,
+  knoll: 1,
 };
 
+/** No other tree stands this near a great one along the line (m). */
+const CLEAR_OF_GREAT_M = 6;
 const WEED_SALT = 0x7eed;
 const HUT_SALT = 0x7a11;
 
@@ -322,7 +356,9 @@ interface Site {
   readonly length: number;
   readonly out: StationProp[];
   readonly look: StationLook;
-  readonly base: Pick<StationPropBase, 'station' | 'segment' | 'stopX' | 'across' | 'style'>;
+  readonly base: Pick<StationPropBase, 'station' | 'segment' | 'stopX' | 'across' | 'style' | 'stair'>;
+  /** The rise behind its great tree, if there is one. */
+  readonly knoll: Knoll | null;
 }
 
 type PlainKind = StationPlainProp['kind'];
@@ -357,7 +393,7 @@ function place(site: Site, kind: PlainKind, ...at: [offset: number, width: numbe
 const fits = (f: Station, offset: number, half: number): boolean => Math.abs(offset) + half <= (f.x1 - f.x0) / 2 - STATION_PROP_MARGIN_M;
 
 /** The platform and its railing: what lies in this chunk. */
-function pushPlatform({ f, length, out, base, look }: Site): void {
+function pushPlatform({ f, length, out, base, look, knoll }: Site): void {
   const clip0 = Math.max(f.x0, 0);
   const clip1 = Math.min(f.x1, length);
   if (clip1 <= clip0) return;
@@ -373,7 +409,7 @@ function pushPlatform({ f, length, out, base, look }: Site): void {
   });
   // The railing (or what stands in its place), open at the exit and where something else stands in its line.
   const back = backBox(look);
-  const gaps = backGaps(look).map(([from, to]) => (look.side > 0 ? [f.stopX + from, f.stopX + to] : [f.stopX - to, f.stopX - from]) as [number, number]);
+  const gaps = backGaps(look, knoll).map(([from, to]) => (look.side > 0 ? [f.stopX + from, f.stopX + to] : [f.stopX - to, f.stopX - from]) as [number, number]);
   let from = clip0;
   for (const [gap0, gap1] of [...gaps.sort((p, q) => p[0] - q[0]), [Infinity, Infinity] as const]) {
     const to = Math.min(gap0, clip1);
@@ -399,11 +435,17 @@ function backBox({ back, flowers }: StationLook): Pick<StationPropBase, 'lateral
   }
 }
 
-/** Where the back is open, from and to, as offsets from the stop: at the exit, or along the station house it leads through, and behind a wagon. */
-export function backGaps({ make }: StationLook): [number, number][] {
-  if (make === 'house') return [[STATION_HOUSE.from, STATION_HOUSE.to]];
-  const gaps: [number, number][] = [[STATION_EXIT_OFFSET_M - STATION_EXIT_WIDTH_M / 2, STATION_EXIT_OFFSET_M + STATION_EXIT_WIDTH_M / 2]];
+/** Where the back is open, from and to, as offsets from the stop, none over another: at the exit, or along the station house it leads through, behind a wagon, and at the foot of a stair up the rise behind it. */
+export function backGaps({ make, side }: StationLook, knoll: Knoll | null): [number, number][] {
+  const half = STATION_EXIT_WIDTH_M / 2;
+  const gaps: [number, number][] = [make === 'house' ? [STATION_HOUSE.from, STATION_HOUSE.to] : [STATION_EXIT_OFFSET_M - half, STATION_EXIT_OFFSET_M + half]];
   if (make === 'wagon') gaps.push([WAGON.offsetM - WAGON.lengthM / 2 - 0.15, WAGON.offsetM + WAGON.lengthM / 2 + 0.15]);
+  if (knoll && knoll.side !== side) {
+    const [from, to] = [-knoll.foot - half, -knoll.foot + half];
+    const [first] = gaps;
+    if (to > first![0]) first![0] = from;
+    else gaps.push([from, to]);
+  }
   return gaps;
 }
 
@@ -536,8 +578,8 @@ function pushFacing(site: Site): void {
   if (hut) out.push({ ...hut, kind: 'hut', look });
   pushLamp(site, look.side * HUT.offsetM, HUT.frontM + HUT.lampM, HUT.lampTopM, HUT.eavesM);
   pushBoards(site, FACING.boardM);
-  pushMachine(site, away * FACING.vendingAt, away);
-  place(site, 'notice', away * FACING.noticeAt, STATION_NOTICE_WIDTH_M, FACING.noticeM, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
+  if (site.look.machine) pushMachine(site, away * FACING.vendingAt, away);
+  if (site.look.notice) place(site, 'notice', away * FACING.noticeAt, STATION_NOTICE_WIDTH_M, FACING.noticeM, STATION_NOTICE_DEPTH_M, STATION_NOTICE_HEIGHT_M);
   place(site, 'bench', away * FACING.benchAt, STATION_BENCH_LENGTH_M, STATION_BENCH_LATERAL_M, STATION_BENCH_DEPTH_M, STATION_BENCH_HEIGHT_M);
   place(site, 'planter', FACING.planterAt, STATION_PLANTER_LENGTH_M, FACING.planterM, STATION_PLANTER_DEPTH_M, STATION_PLANTER_HEIGHT_M);
   pushGuide(site);
@@ -546,6 +588,7 @@ function pushFacing(site: Site): void {
     [STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2],
     [away * FACING.vendingAt, VENDING_WIDTH_M / 2],
     [look.side * HUT.offsetM, HUT.widthM / 2],
+    ...stairFoot(site),
   ]);
 }
 
@@ -560,14 +603,24 @@ const FURNITURE: Readonly<Record<'bare' | 'shelter' | 'house' | 'old' | 'wagon' 
   garden: { bench: -3.8, machine: -6.4, notice: 6.6, planter: 0 },
 };
 
+/** Where the bench and the pots stand instead at a make whose rise has its stair where they do: clear of it as the seat sees it. */
+const BY_STAIR: Readonly<Partial<Record<StationMake, { bench: number; pots: number }>>> = {
+  bare: { bench: 5, pots: 3.3 },
+  old: { bench: 5, pots: -1.84 },
+  garden: { bench: -2.9, pots: 3.3 },
+};
+/** The foot of its stair, where nothing grows. */
+const stairFoot = ({ knoll, look }: Site): [number, number][] => (knoll ? [[look.side * knoll.side * knoll.foot, STATION_EXIT_WIDTH_M / 2]] : []);
+
 /** The other makes (#195): the same platform and boards, and another shelter, or none, with the look's own fittings. */
 function pushMade(site: Site, make: keyof typeof FURNITURE): void {
   const { f, look, out } = site;
-  const at = FURNITURE[make];
+  const by = site.knoll ? BY_STAIR[make] : undefined;
+  const at = { ...FURNITURE[make], ...(by && { bench: by.bench }) };
   const boardM = f.doors === 'left' ? FACING.boardM : STATION_BOARD_LATERAL_M;
   pushBoards(site, boardM);
   /** What stands there already, and how far to either side, for the weeds. */
-  const taken: (readonly [number, number])[] = [[STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2]];
+  const taken: (readonly [number, number])[] = [[STATION_EXIT_OFFSET_M, STATION_EXIT_WIDTH_M / 2], ...stairFoot(site)];
   if (make === 'shelter') {
     const { offsetM, widthM, frontM, backM } = SHELTER;
     const box = boxAt(site, offsetM, widthM, frontM, backM - frontM, HUT.topM);
@@ -596,12 +649,21 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
     if (look.cat) pushCat(site, offsetM + 1.95, backM - 0.5, 0);
     taken.push([offsetM, widthM / 2]);
   }
+  if (look.pots) {
+    // Under the shelter's own eaves, or beside what shelters or seats.
+    const { frontM, up } = STATION_POTS[make];
+    const offsetM = by?.pots ?? STATION_POTS[make].offsetM;
+    const { lengthM, depthM, heightM, upM } = STATION_POTS_ROW;
+    place(site, 'pots', offsetM, lengthM, frontM, depthM, look.climber ? upM[up] : heightM);
+    taken.push([offsetM, lengthM / 2]);
+  }
   if (at.bench !== null) pushBench(site, at.bench);
   if (look.machine) {
     pushMachine(site, at.machine, Math.sign(at.machine));
     taken.push([at.machine, VENDING_WIDTH_M / 2]);
   }
-  if (look.notice) pushNotice(site, at.notice);
+  // Before a concrete shelter's tree it is further on, past the trunk.
+  if (look.notice) pushNotice(site, look.tree && make === 'block' ? 8 : at.notice);
   if (look.planter) pushPlanter(site, at.planter, at.planter === 0 ? boardM + STATION_PLANTER_BEHIND_BOARD_M : undefined);
   // No path of tactile blocks over bare earth.
   if (look.deck !== 'earth') pushGuide(site);
@@ -611,8 +673,8 @@ function pushMade(site: Site, make: keyof typeof FURNITURE): void {
 
 /** The forecourt behind it: its ground, and what stands on it, from the ground up; as far out whichever platform is before it. */
 function pushForecourt(site: Site): void {
-  const { seed, f, start, look, out, base } = site;
-  const { ground, things } = forecourt(seed, f.segment, start + f.stopX, look);
+  const { seed, f, start, look, out, base, knoll } = site;
+  const { ground, things } = forecourt(seed, f.segment, start + f.stopX, look, knoll);
   if (!ground) return;
   const middle = (ground.x0 + ground.x1) / 2 - start;
   const { innerM, outerM } = FORECOURT;
@@ -625,13 +687,72 @@ function pushForecourt(site: Site): void {
   }
 }
 
-/** The trees behind the stations among `features`, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
+const treeAt = memoBySegment(8, (seed: number, k: number): GreatTree | null => {
+  const { make, tree, side } = stationLook(seed, k);
+  return tree && make !== 'roof' ? greatTree(seed, k, make, make === 'hut' ? hutLook(seed, k).side : side, treeBuild(seed, k)) : null;
+});
+/** The great tree behind station `k`, whose look is `look`, if one stands there (world/greatTree.ts): on the side away from a hut, which has its own. */
+export const greatTreeOf = (seed: number, k: number, look: StationLook): GreatTree | null => (look.tree ? treeAt(seed, k) : null);
+
+/** The great tree's bed and trunk, and over them its boughs, which hang clear of all that stands on the platform. */
+function pushGreatTree(site: Site): void {
+  const { seed, f, look, out, base } = site;
+  const tree = greatTreeOf(seed, f.segment, look);
+  if (!tree || !ownsPoint(site, f.stopX + tree.x)) return;
+  const x = f.stopX + tree.x;
+  const across = base.across + tree.lateral;
+  const { bed, forkM } = GREAT_TREE;
+  const { limbs } = tree;
+  const hollow = tree.build === 'upright' ? tree.inward : 0;
+  out.push({ ...base, kind: 'tree', limbs, hollow, x0: x - bed.halfM, x1: x + bed.halfM, lateral0: across - bed.deepM, lateral1: across + bed.deepM, bottom: 0, top: PLATFORM_HEIGHT_M + forkM });
+  const points = limbs.filter((l) => l.kind === 'bough').flatMap((l) => l.points);
+  out.push({
+    ...base,
+    kind: 'boughs',
+    limbs,
+    hollow,
+    x0: f.stopX + Math.min(...points.map((p) => p.x - p.r)),
+    x1: f.stopX + Math.max(...points.map((p) => p.x + p.r)),
+    lateral0: base.across + Math.min(...points.map((p) => p.lateral - p.r)),
+    lateral1: base.across + Math.max(...points.map((p) => p.lateral + p.r)),
+    bottom: Math.min(...points.map((p) => p.y - p.r)),
+    top: Math.max(...points.map((p) => p.y + p.r)),
+  });
+}
+
+/** The rise behind the great tree of station `k`, whose stop is at `stop` (world m), if there is one. */
+export function stationKnoll(seed: number, k: number, stop: number, look: StationLook): Knoll | null {
+  const tree = greatTreeOf(seed, k, look);
+  return tree && knollOf(seed, k, stop, look, tree.x > 0 ? 1 : -1);
+}
+
+/** The rise, with its stair: whole in the chunk its tree is in. */
+function pushKnoll({ f, length, out, base, look, seed, knoll }: Site): void {
+  const tree = greatTreeOf(seed, f.segment, look);
+  if (!knoll || !tree || !ownsPoint({ length }, f.stopX + tree.x)) return;
+  const [a, b] = knoll.side > 0 ? [knoll.from, knoll.to] : [-knoll.to, -knoll.from];
+  out.push({ ...base, kind: 'knoll', knoll, x0: f.stopX + a, x1: f.stopX + b, lateral0: knoll.lateral0, lateral1: knoll.lateral1, bottom: 0, top: KNOLL.topM + 1 + KNOLL_GATE.highM });
+}
+
+/** The trees behind the stations among `features`, and the clumps of a great tree's leaves, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
 export function stationTrees(seed: number, features: readonly ChunkFeature[], start: number, length: number): Tree[] {
   const out: Tree[] = [];
   for (const f of features) {
     if (f.kind !== 'station') continue;
-    for (const t of forecourt(seed, f.segment, start + f.stopX, stationLook(seed, f.segment)).trees) {
+    const look = stationLook(seed, f.segment);
+    const great = greatTreeOf(seed, f.segment, look);
+    const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
+    for (const t of forecourt(seed, f.segment, start + f.stopX, look, knoll).trees) {
+      // Behind a great tree the sky is left open, and on a rise only its own bushes stand.
+      if (knoll && onKnoll(knoll, t.x - start - f.stopX, t.crown)) continue;
+      if (great && Math.abs(t.x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M) continue;
       if (ownsPoint({ length }, t.x - start)) out.push({ ...t, x: t.x - start });
+    }
+    // Its leaves are all in the one its trunk is in, as its wood is.
+    if (great && ownsPoint({ length }, f.stopX + great.x)) {
+      const across = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
+      for (const c of great.clumps) out.push(clumpTree(c, f.stopX + c.x, across));
+      if (knoll) out.push(...knollTrees(knoll, f.stopX));
     }
   }
   return out;
@@ -641,12 +762,15 @@ export function stationTrees(seed: number, features: readonly ChunkFeature[], st
 function pushStation(seed: number, f: Station, start: number, length: number, out: StationProp[]): void {
   const across = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
   const look = stationLook(seed, f.segment);
-  const site: Site = { seed, f, start, length, out, look, base: { station: f.id, segment: f.segment, stopX: f.stopX, across, style: look } };
+  const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
+  const site: Site = { seed, f, start, length, out, look, knoll, base: { station: f.id, segment: f.segment, stopX: f.stopX, across, style: look, stair: knoll && knoll.side * knoll.foot } };
   pushPlatform(site);
   if (look.make === 'hut') pushFacing(site);
   else if (look.make === 'roof') pushRoofed(site);
   else pushMade(site, look.make);
   pushForecourt(site);
+  pushGreatTree(site);
+  pushKnoll(site);
 }
 
 /**

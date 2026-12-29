@@ -23,7 +23,7 @@ import {
   Vector4,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BLOOM, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { BLOOM, CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -594,8 +594,8 @@ describe('the surface material', () => {
     expect(concrete.defines).toEqual(wood.defines);
     expect(concrete.vertexShader).toContain('vMapPos = local.xyz');
     expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('return uMapScale>0.0?p*uMapScale:part;');
-    // An atlas higher than its maps (the station's): its bands follow its UVs, and what lies under them takes one plain spot.
-    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('vec2 part=uMapScale<0.0?(v<0.0?vec2(SURFACE_MAP_PLAIN):vec2(vUv.x,v)):vUv;');
+    // An atlas higher than its maps (the station's): its bands follow its UVs, and what lies under them takes one plain spot, or a matte one.
+    expect(normaliseGlsl(SURFACE_MAPS_GLSL)).toContain('vec2 part=uMapScale<0.0?(v<0.0?(v<SURFACE_MAP_MATTE_BELOW?vec2(SURFACE_MAP_MATTE):vec2(SURFACE_MAP_PLAIN)):vec2(vUv.x,v)):vUv;');
     const station = createSurfaceMaterial(look, 'stationTrim', { map: getBakedTextures().station });
     expect(station.uniforms.uMapScale!.value).toBe(-STATION_MAP_SCALE);
     // The bands' last row is their maps' last.
@@ -740,12 +740,24 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  bool land = false;                                  // grown land in a map (#300) lies in the light of the fields about it
+  float reached = 1.0;
+  #ifdef USE_SURFACE_MAP
+    land = vGlow.y < 0.0 && vGlow.y > -0.0002;
+    float own = mix(0.04, 1.0, smoothstep(0.12, 0.45, uSunDir.y));
+    if (land) {
+      n = normalize(vec3(n.x * own, mix(1.0, n.y, own), n.z * own));
+      reached = smoothstep(0.11, 0.20, uSunDir.y);    // a light as low as the moon's passes over it
+      base *= mix(0.74, 1.0, reached);
+    }
+  #endif
   vec3 orm = surfaceOrm();                            // options.occlusion, roughness, metalness
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
+  shadow *= reached;
 
   // shadeDiffuse: level, light (the sky's occluded, the sun's by ORM_VARIATION.sun of it, a
   // ridge's extra sky light in the light too), base × (1 − metalness) × light + lift × tint, the
@@ -754,6 +766,12 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {             // a great tree's leaves (#300, light/leafLight.ts), else all 1
+    float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    leaves = 1.0 - uLeafShare * (1.0 - leaves);      // less of it on a name board's face
+    level *= leaves;
+    shadow *= leaves;
+  }
   vec3 sky = surfaceSkyLight(n);
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
@@ -791,8 +809,8 @@ void main() {
   if (uWet > 0.0 && uEnvSky > 0.5) {
     float up = smoothstep(0.35, 0.9, n.y);
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
-    color = soaked(color, wet, 1.0 - up);
-    if (up > 0.0) {
+    color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
+    if (up > 0.0 && !land) {
       color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
     }
@@ -1013,8 +1031,10 @@ describe('the shader, pinned to its CPU mirror', () => {
       'float moment=mod(lamp,36.0)/32.0;',
       'float on=step(moment<1.0?0.02+0.95*moment:0.096*moment-0.093,uLampsOn);',
       'vUv+=on*kind.xy;',
-      'vGlow=vec2(mix(max(-kind.z,0.0),kind.w,on),kind.z);',
-      'if(lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
+      // One that moves with no light of its own, a flower that shuts (#300), stays lit as what is about it.
+      'bool shuts=kind.y !=0.0 && kind.z==0.0 && kind.w==0.0;',
+      'if(!shuts)vGlow=vec2(mix(max(-kind.z,0.0),kind.w,on),kind.z);',
+      'if(!shuts && lamp>=36.0 && vGlow.x<=0.0)vPane=uPaneSky;',
     ]) expect(vertex, step).toContain(step);
     for (const u of [0.002, 0.37, 0.998]) for (let kind = 0; kind < LAMP_KINDS; kind++) for (const moment of [EARLY, -0.6, -1e-9, 0, 0.3, 0.99, 1]) {
       // As a 32-bit float holds it.
@@ -1033,6 +1053,8 @@ describe('the shader, pinned to its CPU mirror', () => {
       else expect(on).toBeGreaterThanOrEqual(LAMPS_CAST_FROM);
       expect(GOLDEN_HOUR.lampsOn).toBeLessThan(LAMPS_CAST_FROM);
     }
+    // Glass that never lights moves to no other picture, so the hour's sky lies in it still.
+    expect(HOUSE_LAMPS.filter((k) => k.z === 0 && k.w === 0).every((k) => k.y === 0)).toBe(true);
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
   });

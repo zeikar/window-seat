@@ -2028,6 +2028,38 @@ export const WIND = {
  */
 export const CLOUD_SHADOW = { wrapM: 2400, windMps: 6, from: 1.0, soft: 0.14, outFromM: [14, 34] } as const;
 /**
+ * The sun through a great tree's leaves (render/light/leafLight.ts, #300). Its shade is whole within `aroundM[0]` of its middle along
+ * the line and gone by the second, and so out from the line (`outM`); its middle is `inwardM` from the trunk towards the stop. The leaves are at
+ * `levelM` over the ground, and the sun comes through them no flatter than `slant` across to 1 down. `gapM`: the cells the gaps between its
+ * leaves lie in, the large ones' and the small ones', up to twice as long as wide; over the seats, an arm's length off, all is `finer` times smaller; `soft` half the breadth of their edges (m).
+ * `open`: from where, and to where wholly, the crown's waves (about ±2.7) are an opening, and how much is added towards its edge. `deep` is how much of the sun the shade keeps out,
+ * `fill` how much of an opening's light its gaps let by on the whole, and `mean` how much of it all of the shade has: where nothing is told apart it lies so.
+ * On a name board's face it is `onBoard` as deep, for the name is read first. The wind moves them by `swayM`, `swayHz` a second. In the carriage the patches run together by `patchesM` (m/s),
+ * where its light lies as `still` as that, `openings` of the difference between an opening and its shade left, and the openings by `crownM`, so that at no seat it changes more than some three
+ * times a second; as the train comes to a stand they part again, no faster than in `settleS` from 0 to 1: from half a second before it stands to about two after.
+ */
+export const LEAF_LIGHT = {
+  aroundM: [4.2, 7.6],
+  outM: [12, 17],
+  inwardM: 1.4,
+  levelM: 6.4,
+  slant: 1.05,
+  gapM: [0.5, 0.24],
+  finer: 1.6,
+  soft: 0.044,
+  open: { from: -0.35, whole: 1.5, edge: 1.2 },
+  deep: 0.86,
+  /** It is as deep by any hour's sun whose clouds cast shadows at least this deep (Palette.cloudShadow). */
+  wholeAt: 0.7,
+  fill: 0.78,
+  mean: 0.215,
+  onBoard: 0.42,
+  swayM: 0.035,
+  swayHz: 0.23,
+  blur: { still: 0.5, patchesM: 0.35, crownM: 2.8, openings: 0.6 },
+  settleS: 5,
+} as const;
+/**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
  * wind, `crestM` apart on average, that move with the gusts. On one the leaves turn their pale undersides
  * up, `pale` of the way to it (and between two they stand `deep` darker), and lean `lean` further
@@ -2488,6 +2520,72 @@ export const FORECOURT = {
   palm: { length: 0.36, depth: 0.36, height: 6.2, crown: 1.9, frontM: 17.6 },
   carM: 17.2,
 } as const;
+/**
+ * The great old tree behind some of the small stations' platforms (#300; world/greatTree.ts): a camphor by its form. `roll` is
+ * the share of stations it falls to, before one in every running pair of them is passed over and the roofed ones are: about one
+ * in three is left. Its trunk's lateral, off the platform's back and what grows along it, and its radius at a man's chest (m); where
+ * it parts into boughs, over the platform (m); where it stands along the line from the stop, by make (m, as FURNITURE has it): never
+ * before the clouds over the name board; and the bed of earth its roots lie on, walled up to the platform's height, half as
+ * long and half as deep, and how much it rises to the trunk (m).
+ */
+export const GREAT_TREE = {
+  roll: 0.6,
+  lateralM: 8.45,
+  radiusM: 0.5,
+  forkM: 1.95,
+  offsetM: { bare: -6.2, old: -6.2, garden: -7.6, house: -5.4, wagon: 6.2, shelter: 5.5, block: 6.6, hut: -7 },
+  bed: { halfM: 1.75, deepM: 1.05, riseM: 0.2 },
+  /** Its leaves hang no lower than this over the top of a name board they come before or beside, and no lower over the platform and behind it (m). */
+  overBoardM: 0.14,
+  hangM: 2.05,
+  hangBehindM: 1.6,
+} as const;
+/**
+ * The rise behind some of those trees (#300; world/knoll.ts), up to the lane, all in metres. It starts this far off the platform's back,
+ * runs from this far before the trunk on the stop's side, or this far before its stair, to this far past the trunk (no less than `leastPastM` where a track cuts it short), and
+ * is as high at its near edge, which an old wall holds, and on its top over the ground datum; how far it takes to rise to that from the stop's side, to end on the
+ * other, and to fall to the lane. Its stair: how far to the trunk's side it passes the bed, as it comes from the way out and with a gap of its own, how long its landing at the platform's back is, how far onto the rise its gate stands, and where its head is, past the trunk and
+ * in from the lane; and the run, and the least and the most rise of a stone. `painted` is the share of the gates that are, and the rest of stone. `behindM` is
+ * how far into the land beyond the station's ground is looked at for what lies there.
+ */
+export const KNOLL = {
+  offBackM: 2.4,
+  beforeTreeM: 4.9,
+  beforeStairM: 1.9,
+  pastTreeM: 13.5,
+  leastPastM: 10.5,
+  footM: 2.6,
+  topM: 5.4,
+  shoulderM: 4.2,
+  endM: 8,
+  backM: 1.7,
+  besideTreeM: [2.1, 2.6],
+  landingM: 0.75,
+  gateM: 0.4,
+  headM: [1.7, 3.3],
+  runM: 0.42,
+  riseM: 0.085,
+  mostM: 0.2,
+  painted: 0.6,
+  behindM: 16,
+} as const;
+/** The small gate over its stair (m): half the way between its posts' middles, half a post's width, its top, how far its top beam runs out past the posts, and where the one under that is and how deep. */
+export const KNOLL_GATE = { halfM: 0.78, postM: 0.065, highM: 1.86, pastM: 0.38, tieM: [1.4, 0.12] } as const;
+/**
+ * The pots set out at the makes that have some (#300): their middle from the stop, as FURNITURE has it, and their row's front (m); and
+ * what climbs from them, where something does: up a post of the shelter, along the fence, or up a rack of canes.
+ */
+export const STATION_POTS = {
+  shelter: { offsetM: -2.08, frontM: 4.62, up: 'post' },
+  house: { offsetM: -2.32, frontM: 6.02, up: 'canes' },
+  old: { offsetM: -1.84, frontM: 5.75, up: 'canes' },
+  wagon: { offsetM: -1.95, frontM: 4.58, up: 'canes' },
+  bare: { offsetM: 3.3, frontM: 5.95, up: 'fence' },
+  block: { offsetM: -2.12, frontM: 5.55, up: 'canes' },
+  garden: { offsetM: -2.35, frontM: 5.95, up: 'canes' },
+} as const;
+/** A row of them: as long, deep and high as its flowers, and how high what climbs goes: up a post, up canes, and along a fence (m). */
+export const STATION_POTS_ROW = { lengthM: 0.96, depthM: 0.36, heightM: 0.62, upM: { post: 1.95, canes: 1.85, fence: 1.2 } } as const;
 /** A small car of the light class, as those about the stations and at the crossings are: length, width and height (m). A light truck is KEI_TRUCK. */
 export const KEI_CAR = { length: 3.35, width: 1.48, height: 1.56 } as const;
 /** How high a van of that class is, and a light truck with the frame behind its cab or a hood over its bed (m). */
@@ -2932,7 +3030,7 @@ export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 /** Share of the other kind mixed into either. */
 export const FOREST_MIX = 0.12;
 /**
- * The cards a wood is closed with (render/vegetation/standPictures.ts): a card's width over its height, its
+ * The cards a wood is closed with (render/vegetation/standPictures.ts), and a willow's and a great tree's: a card's width over its height, its
  * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps. In those
  * seen into (`boles`, `sugiWall`, `caneWall`) that height is also how far up the light between its trunks fades.
  */
@@ -2944,6 +3042,9 @@ export const WOOD_CARDS = {
   caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [7, 0.24] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },
+  // The leaves of the great tree by a platform (world/greatTree.ts), many to a tree: a clump in the light, and one in the shade behind.
+  bough: { wide: 1.6, heightM: [0.7, 3], dark: [1.5, 0.86] },
+  boughShade: { wide: 1.6, heightM: [0.9, 3.4], dark: [1.5, 0.8] },
 } as const;
 /**
  * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far

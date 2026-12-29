@@ -2,6 +2,7 @@ import { FORECOURT, TREE_SHAPES } from '../config';
 import { hash01 } from '../sim/random';
 import type { Tree } from './forests';
 import { landUseIn } from './landuse';
+import type { Knoll } from './knoll';
 import type { StationLook } from './stationLooks';
 import { vehicleLook, vehicleSize, type VehicleLook } from './vehicles';
 
@@ -44,14 +45,15 @@ const SHADED = new Set<StationLook['make']>(['bare', 'old', 'garden', 'shelter',
 
 const NONE: Forecourt = { ground: null, things: [], trees: [] };
 
-/** What is behind station `k` (its segment's number), whose stop is at `stop` (world m). */
-export function forecourt(seed: number, k: number, stop: number, look: StationLook): Forecourt {
+/** What is behind station `k` (its segment's number), whose stop is at `stop` (world m), beside the rise there is behind it, if any. */
+export function forecourt(seed: number, k: number, stop: number, look: StationLook, knoll: Knoll | null = null): Forecourt {
   const shaded = SHADED.has(look.make);
   if (!look.forecourt && !shaded) return NONE;
   const roll = (n: number): number => hash01(seed, k, SALT + n);
   const reach = FORECOURT.to + 4;
   const tracks = landUseIn(seed, stop - reach, stop + reach).roads.filter((r) => r.lateral0 < FORECOURT.outerM);
-  const free = freeSpans(stop - reach, stop + reach, tracks);
+  const rise = knoll ? [knoll.side > 0 ? { x0: stop + knoll.from, x1: stop + knoll.to } : { x0: stop - knoll.to, x1: stop - knoll.from }] : [];
+  const free = freeSpans(stop - reach, stop + reach, [...tracks, ...rise]);
   const [a, b] = look.side > 0 ? [stop + FORECOURT.from, stop + FORECOURT.to] : [stop - FORECOURT.to, stop - FORECOURT.from];
   let ground: Forecourt['ground'] = null;
   if (look.forecourt) {

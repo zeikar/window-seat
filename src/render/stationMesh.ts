@@ -16,6 +16,7 @@ import {
   STATION_BOARD_POST_RADIUS_M,
   STATION_BOARD_THICKNESS_M,
   STATION_BOARD_WIDTH_M,
+  STATION_EXIT_WIDTH_M,
   STATION_GUTTER_DEPTH_M,
   STATION_GUTTER_DROP_M,
   STATION_GUTTER_WIDTH_M,
@@ -52,6 +53,7 @@ import {
   bicycles,
   bikeShed,
   blockBody,
+  blockFittings,
   blockWalls,
   cat,
   FRAMES,
@@ -69,10 +71,15 @@ import {
   wagonFittings,
   yardGround,
 } from './stationMakes';
+import { potPlants, potsFrame } from './climberMesh';
+import { oldSlat } from './agedMesh';
+import { knollGate, knollGrass, knollGround, knollStair, knollWall } from './knollMesh';
+import { backWear, boardWear, lampPostWear, platformWear } from './wearMesh';
+import { greatBoughs, greatTreeBed, greatTrunk } from './greatTreeMesh';
 import { machineBody, machineFront } from './fronts/machineMesh';
 import { clumpAt, kindAt, PLANTER_KINDS } from './fronts/clumpMesh';
 import { plantSize } from './fronts/layout';
-import { LAMP_KINDS, lampU } from './surface';
+import { LAND, lampU } from './surface';
 import {
   bandCell,
   DECK_PANELS,
@@ -111,7 +118,7 @@ export type V3 = readonly [number, number, number];
 type Uv = readonly [number, number];
 
 /** The most quads one chunk's station takes (a test builds many and checks). */
-export const MAX_STATION_QUADS = 2500;
+export const MAX_STATION_QUADS = 5900;
 
 /** The faces of a box: towards the track, away from it, back and on along the line, up and down. */
 export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -137,8 +144,8 @@ export class TrimWriter {
     this.uv = new Float32Array(capacity * 8);
   }
 
-  /** One quad (corners in order round it), wound to face along `facing`, shaded by its own normal or `normal`. */
-  quad(corners: readonly [V3, V3, V3, V3], uvs: readonly [Uv, Uv, Uv, Uv], facing: V3, normal?: V3): void {
+  /** One quad (corners in order round it), wound to face along `facing`, shaded by its own normal, by `normal`, or round by one at each corner. */
+  quad(corners: readonly [V3, V3, V3, V3], uvs: readonly [Uv, Uv, Uv, Uv], facing: V3, normal?: V3, round?: readonly [V3, V3, V3, V3]): void {
     if (this.count >= this.capacity) {
       this.dropped++;
       return;
@@ -159,16 +166,28 @@ export class TrimWriter {
     nx *= k;
     ny *= k;
     nz *= k;
-    if (normal) [nx, ny, nz] = normal;
-    const v = this.count++ * 4;
+    if (normal) {
+      nx = normal[0];
+      ny = normal[1];
+      nz = normal[2];
+    }
+    const { position, normal: normals, uv } = this;
+    let at = this.count * 12;
+    let to = this.count++ * 8;
+    // Number by number: a station is some five thousand of these, written in one go.
     for (let i = 0; i < 4; i++) {
       const from = flip ? (4 - i) % 4 : i;
-      this.position.set(corners[from]!, (v + i) * 3);
-      this.position[(v + i) * 3 + 2]! -= this.across;
-      this.normal[(v + i) * 3] = nx;
-      this.normal[(v + i) * 3 + 1] = ny;
-      this.normal[(v + i) * 3 + 2] = nz;
-      this.uv.set(uvs[from]!, (v + i) * 2);
+      const [p, n, t] = [corners[from]!, round && round[from]!, uvs[from]!];
+      position[at] = p[0];
+      position[at + 1] = p[1];
+      position[at + 2] = p[2] - this.across;
+      normals[at] = n ? n[0] : nx;
+      normals[at + 1] = n ? n[1] : ny;
+      normals[at + 2] = n ? n[2] : nz;
+      uv[to] = t[0];
+      uv[to + 1] = t[1];
+      at += 3;
+      to += 2;
     }
   }
 
@@ -387,17 +406,26 @@ function roofFrame(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void
 /** The gutter's top: hung under the roof's back edge, low enough to show below the beam from the seat. */
 const gutterTop = (): number => roofTopAt(PLATFORM_BACK_LATERAL_M) - STATION_GUTTER_DROP_M;
 
-/** Where the platform's back is open, along the line here: at the exit, or before the station house. */
-function exitGap(p: StationProp): readonly [number, number] {
-  const [from, to] = backGaps(p.style)[0]!;
-  return p.style.side > 0 ? [p.stopX + from, p.stopX + to] : [p.stopX - to, p.stopX - from];
+/** Where the platform's back is open, along the line here, in its order: at the exit, or before the station house, and at the foot of a stair up a rise. */
+function openings(p: StationProp): (readonly [number, number])[] {
+  const [from, to] = backGaps(p.style, null)[0]!;
+  const out: [number, number][] = [p.style.side > 0 ? [p.stopX + from, p.stopX + to] : [p.stopX - to, p.stopX - from]];
+  if (p.stair !== null) {
+    const [a, b] = [p.stopX + p.stair - STATION_EXIT_WIDTH_M / 2, p.stopX + p.stair + STATION_EXIT_WIDTH_M / 2];
+    // One that runs into the other makes it wider.
+    if (a < out[0]![1] && b > out[0]![0]) out[0] = [Math.min(a, out[0]![0]), Math.max(b, out[0]![1])];
+    else out.push([a, b]);
+  }
+  return out.sort((q, r) => q[0] - r[0]);
 }
 
 /** The kerb along the platform's back, open at the exit; of stone where the deck is earth. */
 function kerb(w: TrimWriter, p: StationProp, length: number): void {
   const cell = p.style.deck === 'earth' ? swatchCell('stone') : paintCell('kerb');
-  const [gap0, gap1] = exitGap(p);
-  for (const [a, b] of [[p.x0, Math.min(p.x1, gap0)], [Math.max(p.x0, gap1), p.x1]] as const) {
+  let from = p.x0;
+  for (const [gap0, gap1] of [...openings(p), [Infinity, Infinity] as const]) {
+    const [a, b] = [from, Math.min(p.x1, gap0)];
+    from = Math.max(from, gap1);
     if (b <= a) continue;
     long(w, { ...p, x0: a, x1: b }, length, p.top, p.top + PLATFORM_KERB_HEIGHT_M, p.lateral1 - PLATFORM_KERB_WIDTH_M, p.lateral1, cell, ['front', 'top']);
   }
@@ -419,9 +447,9 @@ function railing(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
     const x = k * s - chunk.start;
     w.box(x - half, x + half, foot, p.top, l - half, l + half, cell, SIDES);
   }
-  // The exit's posts: stouter, and capped.
+  // The openings' posts: stouter, and capped.
   for (const [x, side] of [[p.x1, 1], [p.x0, -1]] as const) {
-    if (p.style.make === 'house' || Math.abs(x - exitGap(p)[side > 0 ? 0 : 1]) > 1e-6) continue;
+    if (!openings(p).some((gap) => Math.abs(x - gap[side > 0 ? 0 : 1]) < 1e-6 && (p.style.make !== 'house' || gap[1] - gap[0] < 2))) continue;
     w.box(x - (side > 0 ? 0.1 : 0), x + (side > 0 ? 0 : 0.1), p.bottom, p.top + 0.08, l - 0.05, l + 0.05, cell, STANDING);
   }
   if (p.style.back === 'pickets') return;
@@ -512,11 +540,13 @@ const BENCH_PIECES: readonly BenchPiece[] = (() => {
 function bench(w: TrimWriter, p: StationProp): void {
   if (p.style.bench !== 'slats') return plainBench(w, p);
   const wood = bandCell('wood');
+  const { age, benchPaint } = p.style;
   BENCH_PIECES.forEach(([width, height, depth, x, y, z], i) => {
     const cx = mid(p) + x;
     // Each board from its own stretch of the grain.
     const u0 = (i * 0.37) % 1;
-    const cell = { ...wood, u0, u1: u0 + Math.max(width, 0.1) / STATION_TILE_M };
+    // An old one's slats are painted, or have been; its frames are grey.
+    const cell = age === 0 ? { ...wood, u0, u1: u0 + Math.max(width, 0.1) / STATION_TILE_M } : width > 0.1 ? oldSlat(benchPaint, width, i) : swatchCell('timberGrey');
     w.box(cx - width / 2, cx + width / 2, p.bottom + y - height / 2, p.bottom + y + height / 2, p.lateral0 - z - depth / 2, p.lateral0 - z + depth / 2, cell, y < STATION_BENCH_SEAT_M ? SIDES : STANDING);
   });
 }
@@ -562,9 +592,16 @@ function lamp(w: TrimWriter, x0: number, x1: number, y0: number, y1: number, l0:
 }
 /** One flat paint down the atlas: from what is unlit to the same thing lit (palette.ts, STATION_SWATCHES). */
 const LIT_V = -SWATCH_PX / STATION_ATLAS_HEIGHT;
+/** No lamp, but by the same way (#300): a morning glory goes over to its picture when shut. */
+const SHUTS = new Vector4(0, frontCell('gloryBlueShut').v0 - frontCell('gloryBlue').v0, 0, 0);
+/** What is in this mesh but no part of the platform, the rise behind it: beyond the lamps' reach, which lights all the rest, and grown land (surface.ts, `LAND`). */
+const APART = new Vector4(0, 0, -LAND, LAND);
+/** What is behind the platform and of wood or stone, with a little of the light of its lamps on it, that never runs out all at once: a great tree's trunk, and fainter its boughs over them, the stair and its gate. */
+const BESIDE = new Vector4(0, 0, 1, 0.058);
+const BEYOND = new Vector4(0, 0, 1, 0.04);
 /** A platform's lamps (#139), as kinds of the atlas's: its tubes, a machine's front (as much of it as its alpha says: fronts/glow.ts; a third as strongly by day, to show what it sells under a roof), a room behind glass and a parked car's lamps; how much of the whole shines, and how strongly. */
-export const STATION_LAMP_KIND = { tube: 0, drinks: 1, room: 2, lens: 3 } as const;
-export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, -VENDING_GLOW / 3, VENDING_GLOW), new Vector4(0, LIT_V, 1, 1.25), new Vector4(0, LIT_V, 1, 1.6), ...Array.from({ length: LAMP_KINDS - 4 }, () => new Vector4())];
+export const STATION_LAMP_KIND = { tube: 0, drinks: 1, room: 2, lens: 3, flower: 4, land: 5, beyond: 6, beside: 7 } as const;
+export const STATION_LAMPS: readonly Vector4[] = [new Vector4(0, 0, 1, 2.4), new Vector4(0, 0, -VENDING_GLOW / 3, VENDING_GLOW), new Vector4(0, LIT_V, 1, 1.25), new Vector4(0, LIT_V, 1, 1.6), SHUTS, APART, BEYOND, BESIDE];
 /** The tubes start one after another; the drinks before them all. */
 const lampMoment = (x: number): number => 0.06 + 0.14 * hash01(Math.round(x * 10), 0x5a11);
 export const stationLampMoment = (_chunk: ChunkDescription, x: number): number => 0.02 + 0.95 * lampMoment(2 * x);
@@ -598,8 +635,16 @@ export function leaf(w: TrimWriter, corners: readonly [V3, V3, V3, V3], cell: At
   w.quad(corners, [uv, uv, uv, uv], FRONT, [0, 0.8, 0.6]);
 }
 
-/** A tuft of weeds in a joint: pairs of blades, each a narrow V out of one root. */
+/** Leave what `write` writes out of the platform's lamplight, or in as much of it as its kind has. */
+function outOfLamps(w: TrimWriter, kind: 'land' | 'beyond' | 'beside', write: () => void): void {
+  const from = w.count;
+  write();
+  for (let i = from * 4; i < w.count * 4; i++) w.uv[i * 2] = lampU(w.uv[i * 2]!, STATION_LAMP_KIND[kind], 0);
+}
+
+/** A tuft of weeds in a joint of a kept platform: pairs of blades, each a narrow V out of one root. An older one has grass there (wearMesh.ts). */
 function weeds(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
+  if (p.style.age > 0) return;
   const rng = createRandom(hash(chunk.seed, Math.round((chunk.start + mid(p)) * 10), PLANT_SALT));
   const width = p.x1 - p.x0;
   for (let i = 0; i < 4; i++) {
@@ -636,7 +681,7 @@ const NOTICE_BOARDS = ['noticeTrains', 'noticeSummer'] as const;
 const noticeOn = (p: StationProp, { start, near }: ChunkDescription): (typeof NOTICE_BOARDS)[number] =>
   near.stations.some((s) => s.kind === 'hut') ? 'noticeSummer' : kindAt(NOTICE_BOARDS, start + mid(p));
 
-/** The pieces an outline hull draws round. */
+/** The pieces an outline hull draws round, but for the pots, which come before them all ({@link StationParts}). */
 const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chunk: ChunkDescription) => unknown>> = {
   platform: (w, p, chunk) => kerb(w, p, chunk.length),
   roof: (w, p, chunk) => roofFrame(w, chunk, p),
@@ -677,6 +722,9 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   'post-box': postBox,
   car: (w, p) => p.kind === 'car' && parkedCar(w, p),
   palm,
+  // The lamps are under its boughs, and it is behind them: they light it a little, and no more.
+  tree: (w, p) => outOfLamps(w, 'beside', () => greatTrunk(w, p)),
+  boughs: (w, p) => outOfLamps(w, 'beyond', () => greatBoughs(w, p)),
 };
 
 /** What casts a shadow without an outline. */
@@ -690,11 +738,22 @@ const CASTING: typeof OUTLINED = {
   cat,
   'bike-shed': bicycles,
   palm: palmFronds,
+  tree: greatTreeBed,
+  knoll: (w, p) => {
+    outOfLamps(w, 'land', () => knollGround(w, p));
+    outOfLamps(w, 'beyond', () => {
+      knollWall(w, p);
+      knollGate(w, p);
+    });
+  },
 };
 
 /** The rest: laid surfaces, panes and rims, thin fittings and plants. */
 const PLAIN: typeof OUTLINED = {
-  platform: (w, p, chunk) => deck(w, chunk, p),
+  platform: (w, p, chunk) => {
+    deck(w, chunk, p);
+    platformWear(w, chunk, p);
+  },
   roof: (w, p, chunk) => purlins(w, p, chunk.length),
   guide: (w, p) => {
     const y = p.bottom + 0.006;
@@ -707,7 +766,8 @@ const PLAIN: typeof OUTLINED = {
       w.quad([[p.x0, y, -l0], [p.x1, y, -l0], [p.x1, y, -l1], [p.x0, y, -l1]], [[0, cell.v0], [0, cell.v1], [u1, cell.v1], [u1, cell.v0]], UP);
     }
   },
-  board: (w, p) => {
+  board: (w, p, chunk) => {
+    boardWear(w, chunk, p);
     const bottom = p.bottom + STATION_BOARD_BOTTOM_M;
     rim(w, p.x0, p.x1, bottom, bottom + STATION_BOARD_HEIGHT_M, p.lateral0, BOARD_RIM_M, BOARD_RIM_FLAT_M, BOARD_BEVEL_M, paintCell('frame'));
   },
@@ -729,18 +789,33 @@ const PLAIN: typeof OUTLINED = {
       w.box(x - 0.01, x + 0.01, p.top, p.hungFrom, l - 0.01, l + 0.01, paintCell('lampHousing'), ['front']);
     }
   },
-  'lamp-post': (w, p) => lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43),
+  'lamp-post': (w, p, chunk) => {
+    lampTube(w, p.x0, p.x1, p.top - 0.17, p.top - 0.07, p.lateral0 + 0.02, p.lateral0 + 0.43);
+    lampPostWear(w, chunk, p);
+  },
   weeds: (w, p, chunk) => weeds(w, chunk, p),
-  railing: (w, p, chunk) => bedFlowers(w, p, chunk.start, chunk.length, chunk.seed),
+  railing: (w, p, chunk) => {
+    bedFlowers(w, p, chunk.start, chunk.length, chunk.seed);
+    backWear(w, chunk, p);
+  },
   hut: (w, p) => p.kind === 'hut' && hutFittings(w, p),
   house: houseFittings,
   wagon: wagonFittings,
+  block: blockFittings,
   yard: yardGround,
   'post-box': postBoxMarks,
+  pots: potPlants,
+  knoll: (w, p) => {
+    outOfLamps(w, 'land', () => knollGrass(w, p));
+    // Its stones lie in the ground, whose shadow is theirs.
+    outOfLamps(w, 'beyond', () => knollStair(w, p));
+  },
 };
 
 /** How much of a station's mesh each pass draws: its first quads up to these counts. */
 export interface StationParts {
+  /** Outlined, but too small for a map of shadows: the first of them, which that leaves out. */
+  readonly small: number;
   /** The outlined pieces'. */
   readonly outlined: number;
   /** Theirs and the other shadow casters'. */
@@ -753,10 +828,12 @@ export function writeStation(w: TrimWriter, chunk: ChunkDescription): StationPar
   // Everything here is written from its platform's own track, and the writer puts it across the loop.
   w.across = chunk.near.stations[0]?.across ?? 0;
   const props = w.across === 0 ? chunk.near.stations : chunk.near.stations.map((p) => ({ ...p, lateral0: p.lateral0 - w.across, lateral1: p.lateral1 - w.across }));
+  for (const p of props) if (p.kind === 'pots') potsFrame(w, p);
+  const small = w.count;
   for (const p of props) OUTLINED[p.kind]?.(w, p, chunk);
   const outlined = w.count;
   for (const p of props) CASTING[p.kind]?.(w, p, chunk);
   const casting = w.count;
   for (const p of props) PLAIN[p.kind]?.(w, p, chunk);
-  return { outlined, casting };
+  return { small, outlined, casting };
 }

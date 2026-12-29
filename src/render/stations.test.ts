@@ -259,8 +259,11 @@ describe('the stations layer', () => {
       (o[when] as () => void)();
       return trim.geometry.drawRange.count / 6;
     };
-    expect(drawn(trim, 'onBeforeShadow')).toBe(parts.casting);
+    // The maps leave out the pots, which come first of all.
+    expect(drawn(trim, 'onBeforeShadow')).toBe(parts.casting - parts.small);
+    expect(trim.geometry.drawRange.start).toBe(parts.small * 6);
     expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
+    expect(trim.geometry.drawRange.start).toBe(0);
     expect(drawn(hull, 'onBeforeRender')).toBe(parts.outlined);
     expect(drawn(trim, 'onBeforeRender')).toBe(writer.count);
 

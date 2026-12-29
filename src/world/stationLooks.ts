@@ -1,6 +1,8 @@
-import { STATION_DOORS_BLOCK } from '../config';
+import { GREAT_TREE, STATION_DOORS_BLOCK } from '../config';
 import { createRandom, hash, hash01, type Random } from '../sim/random';
+import { TREE_BUILDS, type TreeBuild } from './greatTree';
 import { doorSide } from './line';
+import { memoBySegment } from './memo';
 
 /*
  * What each station looks like (#195): its make, and the paints and fittings that go with it. Pure, by the
@@ -76,12 +78,28 @@ export interface StationLook {
   readonly cat: (typeof CAT_COATS)[number] | null;
   /** Whether there is a forecourt behind the fence (world/forecourt.ts). */
   readonly forecourt: boolean;
+  /** Whether a great old tree stands behind it (world/greatTree.ts). */
+  readonly tree: boolean;
+  /** How long it has stood as it is (#300): kept neat, lived with, or asleep, with grass in its joints and rust on its posts. */
+  readonly age: 0 | 1 | 2;
+  /** The paint of an old station's bench: a blue the sun has faded, or worn off to the wood. */
+  readonly benchPaint: 'blue' | 'none';
+  /** Pots of flowers set out by someone, and whether morning glories climb from them. */
+  readonly pots: boolean;
+  readonly climber: boolean;
+  /** A round clock, under a shelter that has a wall for it. */
+  readonly clock: boolean;
+  /** Whether the ground rises behind its great tree, with a stone stair up it, where the land has room (world/knoll.ts). */
+  readonly slope: boolean;
 }
 
-/** Stations dealt at a time, and the salts of the deal and of what goes with a make: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
+/** Stations dealt at a time, and the salts of the deal, of what goes with a make, of the great trees and of what age brings: such that seed 7's stations 0 and 1 are the ones the reference views were drawn with. */
 const DEAL = 2 * STATION_DOORS_BLOCK;
 const SALT_DEAL = 0x5e07;
 const SALT_LOOK = 0xfd740;
+const SALT_TREE = 0x74940;
+const SALT_AGE = 0xa6e00;
+const SALT_BUILD = 0xb1d00;
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
@@ -160,14 +178,74 @@ const FITS: Readonly<Record<StationMake, Fit>> = {
   block: { frame: ['blue', 'green'], deck: ['slabs', 'asphalt'], back: ['rails', 'pickets'], bench: ['seats'], machine: 0.6, notice: 0.7, planter: 0.6, forecourt: 0 },
   garden: { frame: ['brown', 'cream', 'green'], deck: ['asphalt', 'earth'], back: ['brick'], bench: ['plank', 'slats'], machine: 0.3, notice: 0.4, planter: 0, forecourt: 0 },
 };
+/** How old a make looks at the least, and the share of its stations that look a step older. A great tree adds one, too. */
+const AGES: Readonly<Record<StationMake, readonly [from: 0 | 1 | 2, older: number]>> = {
+  roof: [0, 0.3],
+  hut: [0, 0.35],
+  block: [0, 0.5],
+  bare: [1, 0.4],
+  house: [1, 0.35],
+  garden: [1, 0.35],
+  shelter: [1, 0.55],
+  wagon: [1, 0.6],
+  old: [2, 0],
+};
+/** The makes with pots by a place to sit, how many of them (none at a kept one), and the share of those from which something climbs; a bed of flowers leaves it no room. */
+const POTTED: Readonly<Partial<Record<StationMake, readonly [pots: number, climber: number]>>> = {
+  shelter: [0.85, 0.75],
+  house: [0.8, 0.7],
+  old: [0.8, 0.6],
+  wagon: [0.75, 0.6],
+  bare: [0.7, 0.7],
+  block: [0.6, 0.6],
+  garden: [0.7, 0],
+};
+const CLOCKED: Readonly<Partial<Record<StationMake, number>>> = { shelter: 0.6, block: 0.6 };
+/** The makes whose notice board stands where their great tree's trunk is. */
+const NOTICES_BEFORE_TREE: ReadonlySet<StationMake> = new Set<StationMake>(['hut', 'bare', 'old']);
+/** Share of the great trees with a rise behind them, before the land has its say. */
+const SLOPE_SHARE = 0.75;
+
 /** Share of the stations with a cat, where there is a bench before the window for it. */
 const CAT_SHARE = 0.16;
+
+/** Whether a great tree falls to station `k`: of a run of those that rolled one, every other, so that it is never at two running. */
+function treeFalls(seed: number, k: number): boolean {
+  let run = 0;
+  while (hash01(seed, k - run, SALT_TREE) < GREAT_TREE.roll) run++;
+  return run % 2 === 1;
+}
+
+/** Whether a great tree stands at station `k`: not under a whole roof, over which no more than its top would show. */
+const hasTree = (seed: number, k: number): boolean => treeFalls(seed, k) && stationMake(seed, k) !== 'roof';
+/** The next station with a great tree from `k` on, the way `step` goes. */
+function nextTree(seed: number, k: number, step: 1 | -1): number {
+  let at = k + step;
+  while (!hasTree(seed, at)) at += step;
+  return at;
+}
+const buildRoll = (seed: number, k: number): number => hash01(seed, k, SALT_BUILD);
+/**
+ * The build of station `k`'s great tree, never that of the one before it or after: of two neighbours the one that rolled higher has its
+ * pick, and the other takes one of those left. So a question goes no further than up a slope of rolls.
+ */
+export const treeBuild = memoBySegment(16, (seed: number, k: number): TreeBuild => {
+  const roll = buildRoll(seed, k);
+  const taken = ([-1, 1] as const).map((step) => nextTree(seed, k, step)).filter((n) => buildRoll(seed, n) > roll).map((n) => treeBuild(seed, n));
+  return pick(TREE_BUILDS.filter((b) => !taken.includes(b)), hash01(seed, k, SALT_BUILD + 1));
+});
 
 /** The look of station `k` (its segment's number). Pure. */
 export function stationLook(seed: number, k: number): StationLook {
   const make = stationMake(seed, k);
   const roll = (n: number): number => hash01(seed, k, SALT_LOOK + n);
   const fit = FITS[make];
+  const tree = make !== 'roof' && treeFalls(seed, k);
+  const old = (n: number): number => hash01(seed, k, SALT_AGE + n);
+  const [from, older] = AGES[make];
+  const age = Math.min(from + (old(0) < older ? 1 : 0) + (tree ? 1 : 0), 2) as StationLook['age'];
+  const [potted, climbs] = (age > 0 && POTTED[make]) || [0, 0];
+  const pots = old(2) < potted;
   return {
     make,
     roofed: make === 'roof',
@@ -179,13 +257,21 @@ export function stationLook(seed: number, k: number): StationLook {
     back: pick(fit.back, roll(4)),
     bench: pick(fit.bench, roll(5)),
     seat: pick(SEAT_PAINTS, roll(6)),
-    machine: roll(7) < fit.machine ? pick(MACHINE_PAINTS, roll(8)) : null,
-    notice: roll(9) < fit.notice,
+    // Its trunk, its roots and the foot of a stair are left open: a machine would stand before them.
+    machine: !tree && roll(7) < fit.machine ? pick(MACHINE_PAINTS, roll(8)) : null,
+    notice: roll(9) < fit.notice && !(tree && NOTICES_BEFORE_TREE.has(make)),
     planter: roll(10) < fit.planter,
     flowers: pick(BED_FLOWERS, roll(15)),
     roofing: roll(16) < 0.6 ? 'tiles' : 'tin',
     stripe: pick(BOARD_STRIPES, roll(11)),
     cat: roll(12) < CAT_SHARE ? pick(CAT_COATS, roll(13)) : null,
     forecourt: roll(14) < fit.forecourt,
+    tree,
+    age,
+    benchPaint: old(1) < 0.65 ? 'blue' : 'none',
+    pots,
+    climber: pots && old(3) < climbs,
+    clock: old(4) < (CLOCKED[make] ?? 0),
+    slope: tree && old(5) < SLOPE_SHARE,
   };
 }

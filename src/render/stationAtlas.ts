@@ -12,7 +12,7 @@ import { OTHER_TRAIN, STATION, STATION_BOARD, STATION_BRICK, STATION_SWATCHES, W
 import { createRandom, type Random } from '../sim/random';
 import { bytesOf, CellPainter, createRaster, type Raster } from './bake';
 import { layFlat } from './fronts/glow';
-import { FRONT_CELLS, FRONT_ROWS, frontHeight, plantMargins, type FrontName } from './fronts/layout';
+import { FRONT_CELLS, FRONT_ROWS, frontHeight, MATTE_FROM, plantMargins, type FrontName } from './fronts/layout';
 import { fbm } from './noise';
 import { texelOf, texelsOf } from './raster';
 import { RELIEF_FLAT, weather } from './wear';
@@ -69,6 +69,10 @@ const BAND_SURFACE: Readonly<Record<StationBand, SurfaceKey>> = {
 export const STATION_MAP_SCALE = STATION_ATLAS_HEIGHT / STATION_ATLAS_SIZE;
 /** Where those maps are plain: the middle of the gloss band's free part, smooth paint without relief. */
 export const STATION_PLAIN_UV = [0.4, 1 - (STATION_BANDS.gloss[0] + STATION_BANDS.gloss[1]) / 2 / STATION_ATLAS_SIZE] as const;
+
+/** Where they are concrete's, for what is drawn matte, and the `v` under which that lies, as the maps have it: below their own part (0–1). */
+export const STATION_MATTE_UV = [0.4, 1 - (STATION_BANDS.face[0] + STATION_BANDS.face[1]) / 2 / STATION_ATLAS_SIZE] as const;
+export const STATION_MATTE_BELOW = -MATTE_FROM / STATION_ATLAS_SIZE;
 
 /** The surface an atlas row (top first) is. */
 export function stationRowSurface(row: number): SurfaceKey {
@@ -148,6 +152,14 @@ export function paintCell(name: PaintCell): AtlasCell {
 export function frontCell(name: FrontName): AtlasCell {
   const [x, y, w, h] = FRONT_CELLS[name];
   return cell(x, x + w, STATION_ATLAS_SIZE + y, STATION_ATLAS_SIZE + y + h, 0.5);
+}
+
+/** How far within a drawn cell what is laid with it piece by piece keeps (texels): its smaller levels mix in what lies beside it, and every piece would show an edge (#300). */
+export const PIECE_INSET_PX = 5;
+/** A drawn thing that a surface is laid with in pieces, each a whole picture of it. */
+export function pieceCell(name: FrontName): AtlasCell {
+  const [x, y, w, h] = FRONT_CELLS[name];
+  return cell(x, x + w, STATION_ATLAS_SIZE + y, STATION_ATLAS_SIZE + y + h, PIECE_INSET_PX);
 }
 
 /** What of a plant's cell its mesh takes: all within its margins (fronts/layout.ts), to the texel, as the hedge goes on into its own copy. */

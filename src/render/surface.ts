@@ -6,6 +6,8 @@ import {
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
   OUTLINE_WIDTH_PX,
+  CAMERA_ACROSS_AISLE,
+  CAMERA_HEIGHT,
 } from '../config';
 import {
   ATLAS_MAP_TILES,
@@ -23,8 +25,9 @@ import {
 } from '../materials';
 import { CARRIAGE, VILLAGE } from '../palette';
 import { bakeSurfaceMaps, getBakedTextures } from './bake';
-import { STATION_PLAIN_UV } from './stationAtlas';
+import { STATION_MATTE_BELOW, STATION_MATTE_UV, STATION_PLAIN_UV } from './stationAtlas';
 import { surfaceMaps } from './bakeMaps';
+import { LEAF_LIGHT_GLSL } from './light/leafLight';
 import { CABIN_FRAGMENT_GLSL, CABIN_VERTEX_GLSL, type CabinUniforms } from './light/cabin';
 import { ENV_MAP_GLSL, evalSkyLight, installedSkySh, SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, setShadowReceivers, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
@@ -117,6 +120,8 @@ export interface SurfaceOptions {
    * None by default.
    */
   readonly lamps?: { readonly kinds?: readonly Vector4[]; /** How much light the lamps over it lay on all of it (a platform under its tubes), most on what is turned up to them. */ readonly wash?: number };
+  /** How deep the shade of a great tree's leaves lies on it (#300; light/leafLight.ts): 1, as on all else, or less on what is there to be read. */
+  readonly leaves?: number;
 }
 
 /**
@@ -146,6 +151,14 @@ export function lampOnAt(u: number): number | null {
   const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
   return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
+/** How much a kind of a map's lamps shines that is no lamp but grown land: next to nothing, which keeps it out of the `wash`, and by which it is known (#300): no puddle lies on it, and a low light falls on it as on the open fields. */
+export const LAND = 1e-4;
+/**
+ * How high the sun stands (its direction's y) where its light goes by the shape of a rise of such land, and below which it hardly does, and how much is left of
+ * that shape then: the fields are lit as level ground leaning a little (relief.ts), and by a low sun or the moon a steep green end would stand out of them like a lamp.
+ * `graze`: from where up such a light reaches the turf at all; one as low as the moon's passes over it, as it does over the fields' blades, whose own shade leaves them `shade` as bright.
+ */
+const LAND_LOW = { from: 0.12, whole: 0.45, left: 0.04, graze: [0.11, 0.2], shade: 0.74 } as const;
 const NO_LAMPS: readonly Vector4[] = Array.from({ length: LAMP_KINDS }, () => new Vector4());
 
 /**
@@ -379,7 +392,9 @@ void main() {
       // From 1 on, the moments before the evening's: the day's last, all of them past by LAMPS_CAST_FROM.
       float on = step(moment < 1.0 ? ${LAMPS_CAST_FROM} + 0.95 * moment : 0.096 * moment - 0.093, uLampsOn);
       vUv += on * kind.xy;
-      vGlow = vec2(mix(max(-kind.z, 0.0), kind.w, on), kind.z);
+      // What moves to another picture with no light of its own, a flower that shuts, is lit as all about it is.
+      bool shuts = kind.y != 0.0 && kind.z == 0.0 && kind.w == 0.0;
+      if (!shuts) vGlow = vec2(mix(max(-kind.z, 0.0), kind.w, on), kind.z);
       if (kind.w < 0.0) {
         const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
         float day = dot(uPaneSky, luma);
@@ -387,7 +402,7 @@ void main() {
         vPane = mix(vPane, uFilmLamp, on * step(1e-3, kind.z));
       }
       // A pane not lit has the hour's sky lying in it.
-      if (lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
+      if (!shuts && lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
   #endif
   #ifdef SURFACE_NORMAL_MAP
@@ -522,6 +537,8 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, wor
 export const SURFACE_MAPS_GLSL = /* glsl */ `
 #ifdef SURFACE_NORMAL_MAP
 #define SURFACE_MAP_PLAIN ${STATION_PLAIN_UV.map(glslFloat).join(', ')}
+#define SURFACE_MAP_MATTE ${STATION_MATTE_UV.map(glslFloat).join(', ')}
+#define SURFACE_MAP_MATTE_BELOW ${glslFloat(STATION_MATTE_BELOW)}
 uniform sampler2DArray uSurfaceMaps;
 uniform float uMapLayer;
 uniform float uMapScale;
@@ -531,9 +548,9 @@ vec2 surfaceMapUv() {
   // outside any branch (derivatives are undefined in one), and picked by a select, not an if.
   vec3 f = abs(cross(dFdx(vMapPos), dFdy(vMapPos)));
   vec2 p = f.x > f.y && f.x > f.z ? vMapPos.zy : (f.y > f.z ? vMapPos.xz : vMapPos.xy);
-  // The maps are of an atlas's upper part alone where it is that many times higher: past it, one plain spot of them.
+  // The maps are of an atlas's upper part alone where it is that many times higher: past it, one plain spot of them, or further down a matte one.
   float v = 1.0 - (1.0 - vUv.y) * -uMapScale;
-  vec2 part = uMapScale < 0.0 ? (v < 0.0 ? vec2(SURFACE_MAP_PLAIN) : vec2(vUv.x, v)) : vUv;
+  vec2 part = uMapScale < 0.0 ? (v < 0.0 ? (v < SURFACE_MAP_MATTE_BELOW ? vec2(SURFACE_MAP_MATTE) : vec2(SURFACE_MAP_PLAIN)) : vec2(vUv.x, v)) : vUv;
   return uMapScale > 0.0 ? p * uMapScale : part;
 }
 vec3 surfaceNormal(vec3 n) {
@@ -606,6 +623,9 @@ ${SURFACE_MAPS_GLSL}
 ${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
 ${WET_GLSL}
+${LEAF_LIGHT_GLSL}
+uniform vec4 uLeafAt;
+uniform float uLeafShare;
 
 void main() {
   vec3 base = uBaseColor;
@@ -619,6 +639,18 @@ void main() {
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   n = surfaceNormal(n);
+  // Grown land in a map (LAND) lies in the light of the fields about it.
+  bool land = false;
+  float reached = 1.0;
+  #ifdef USE_SURFACE_MAP
+    land = vGlow.y < 0.0 && vGlow.y > ${(-2 * LAND).toFixed(4)};
+    float own = mix(${LAND_LOW.left.toFixed(2)}, 1.0, smoothstep(${LAND_LOW.from.toFixed(2)}, ${LAND_LOW.whole.toFixed(2)}, uSunDir.y));
+    if (land) {
+      n = normalize(vec3(n.x * own, mix(1.0, n.y, own), n.z * own));
+      reached = smoothstep(${LAND_LOW.graze.map((v) => v.toFixed(2)).join(', ')}, uSunDir.y);
+      base *= mix(${LAND_LOW.shade.toFixed(2)}, 1.0, reached);
+    }
+  #endif
   // Occlusion (of the sky's light), roughness and metalness: the baked ORM map's, or the row's.
   vec3 orm = surfaceOrm();
   vec3 v = normalize(cameraPosition - vWorld);
@@ -626,6 +658,7 @@ void main() {
   float nl = dot(n, l);
   float ndl = clamp(nl, 0.0, 1.0);
   float shadow = surfaceShadow();
+  shadow *= reached;
 
   // Diffuse: the ramp, with the shadow band lit by the shadow tint and the ambient, both the
   // sky's light (each times the sky light at the normal, #54), which a crevice's occlusion dims
@@ -638,6 +671,13 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  // Under a great tree the sun lies in patches, whose soft edges the ramp's steps would harden: they take from the light itself.
+  if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {
+    float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
+    leaves = 1.0 - uLeafShare * (1.0 - leaves);
+    level *= leaves;
+    shadow *= leaves;
+  }
   vec3 sky = surfaceSkyLight(n);
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
@@ -676,8 +716,9 @@ void main() {
   if (uWet > 0.0 && uEnvSky > 0.5) {
     float up = smoothstep(0.35, 0.9, n.y);
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
-    color = soaked(color, wet, 1.0 - up);
-    if (up > 0.0) {
+    // Grown land drinks it, as the open fields' grass does.
+    color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
+    if (up > 0.0 && !land) {
       color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
     }
@@ -772,6 +813,7 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uRampSoftness: { value: row.rampSoftness },
       uNormalStrength: { value: surfaceNormalStrength(surface) },
       uEnvSky: { value: options.lightColors ? 0 : 1 },
+      uLeafShare: { value: options.leaves ?? 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
       ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 }, uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) } } : {}),
       ...(options.cabin

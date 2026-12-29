@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DRAWN, STATION } from '../palette';
-import { FRONT_CELLS, FRONT_NAMES, frontHeight } from './fronts/layout';
+import { FRONT_CELLS, FRONT_NAMES, frontHeight, MATTE_FROM } from './fronts/layout';
 import { machineBody } from './fronts/machineMesh';
 import type { Raster } from './bake';
-import { bandCell, frontCell, frontPart, paintCell, paintStationAtlas, panelCell, DECK_PANELS, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, STATION_BANDS, STATION_PLAIN_UV, stationRowSurface, type AtlasCell, type StationBand } from './stationAtlas';
+import { bandCell, frontCell, frontPart, paintCell, paintStationAtlas, panelCell, DECK_PANELS, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, STATION_BANDS, STATION_MAP_SCALE, STATION_MATTE_BELOW, STATION_MATTE_UV, STATION_PLAIN_UV, stationRowSurface, type AtlasCell, type StationBand } from './stationAtlas';
 
 const atlas = paintStationAtlas(3);
 /** The mean colour (and relief) over a cell. */
@@ -64,6 +64,14 @@ describe('the station trim atlas', () => {
     const at = (row * STATION_ATLAS_SIZE + Math.floor(u * STATION_ATLAS_SIZE)) * 4;
     const relief = atlas.data[at + 3];
     for (const step of [-8, -4, 4, 8]) expect(atlas.data[at + step + 3]).toBe(relief);
+    // What is old, an old tree's bark first, and it alone, takes them from the concrete.
+    expect(stationRowSurface(Math.floor((1 - STATION_MATTE_UV[1]) * STATION_ATLAS_SIZE))).toBe('concrete');
+    for (const name of FRONT_NAMES) {
+      const c = frontCell(name);
+      const [low, high] = [c.v0, c.v1].map((y) => 1 - (1 - y) * STATION_MAP_SCALE) as [number, number];
+      if (FRONT_CELLS[name][1] >= MATTE_FROM) expect(high).toBeLessThan(STATION_MATTE_BELOW);
+      else expect(low).toBeGreaterThan(STATION_MATTE_BELOW);
+    }
   });
 
   it('keeps its cells apart, inside the atlas', () => {

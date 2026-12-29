@@ -50,6 +50,18 @@ const FLAT: Readonly<Record<FrontName, number>> = {
   catBlack: DRAWN.cats.catBlack.coat[1],
   catWhite: DRAWN.cats.catWhite.coat[1],
   catGrey: DRAWN.cats.catGrey.coat[1],
+  bark: DRAWN.bark[1],
+  oldWood: DRAWN.oldWood[1],
+  oldBlue: DRAWN.oldBlue[0],
+  turf: DRAWN.turf[1],
+  gloryLeaf: DRAWN.glory.leaf[1],
+  gloryLeafDeep: DRAWN.glory.leaf[2],
+  gloryBlue: DRAWN.glory.blue[0],
+  gloryViolet: DRAWN.glory.violet[0],
+  gloryPink: DRAWN.glory.pink[0],
+  gloryBlueShut: DRAWN.glory.leaf[2],
+  gloryVioletShut: DRAWN.glory.leaf[2],
+  gloryPinkShut: DRAWN.glory.leaf[2],
 };
 
 /** Lay the flat colours into a picture `width` texels wide, the drawn part's first row at `top`. */

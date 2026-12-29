@@ -16,6 +16,7 @@ import {
   TRAVEL_SCREEN_X,
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
+import { LeafLight } from './light/leafLight';
 import { assertSeed } from '../sim/random';
 import { generateChunk, generateChunkRidges, type ChunkDescription, type ChunkRidges } from '../world/generate';
 import { clampPoleDensity, MAX_WIRE_OVERHANG } from '../world/wires';
@@ -184,6 +185,9 @@ export class World {
   private readonly layerFactories: LayerFactory<unknown>[] = [];
   /** How far the line has risen under the train (m; world/rise.ts). */
   raised = 0;
+  /** The sun through the great trees' leaves (light/leafLight.ts), as strong as the clouds' shadows are deep. */
+  private readonly leaves: LeafLight;
+  private readonly cloudAt: Look['uniforms']['uCloudAt'];
   /** What layers see each frame, rewritten in place. */
   private readonly frame = { distance: 0, time: 0 };
 
@@ -201,6 +205,8 @@ export class World {
     // it is painted (render/stations.ts, render/villages.ts).
     this.object.scale.x = TRAVEL_SCREEN_X;
     this.kit = createChunkKit(look, textures, this.seed);
+    this.leaves = new LeafLight(this.seed, look.uniforms.uLeafAt.value, look.uniforms.uLeafCabin.value);
+    this.cloudAt = look.uniforms.uCloudAt;
 
     const seed = this.seed;
     const context = { look, textures, kit: this.kit };
@@ -283,6 +289,7 @@ export class World {
     this.object.position.y = -CAMERA_HEIGHT - this.raised;
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
     this.birds.update(distance, this.frame.time);
     this.fireworks.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);

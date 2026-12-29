@@ -7,6 +7,7 @@ import {
   FACING,
   FORECOURT,
   GAUGE_UNDERFRAME_HALF_WIDTH,
+  GREAT_TREE,
   LOOP_TRACK_SPACING_M,
   MAKE_LAMP_POSTS,
   PLATFORM_BACK_LATERAL_M,
@@ -32,6 +33,7 @@ import { stationLook } from './stationLooks';
 import { stationName } from './stationNames';
 import {
   backGaps,
+  stationKnoll,
   boardOffsets,
   generateStations,
   HUT_ROOFS,
@@ -79,14 +81,33 @@ const across = (f: StationFeature): number => (f.doors === 'left' ? LOOP_TRACK_S
 
 /** What stands on the forecourt behind a station, and its ground. */
 const YARD: readonly StationPropKind[] = ['yard', 'bike-shed', 'post-box', 'car', 'palm'];
+/** A great tree (greatTree.test.ts has what is its own): its bed is past the platform's back, on the ground, and its boughs reach over both. */
+const GREAT: readonly StationPropKind[] = ['tree', 'boughs'];
+/** The rise behind one (knoll.test.ts), from a little past the platform's back to the lane. */
+const RISE: StationPropKind = 'knoll';
 
 /** How far back a prop may reach (from its platform's track): the platform's back, but for what grows or stands just past it. */
 function backOf(p: StationProp): number {
   if (p.kind === 'house') return STATION_HOUSE.backM;
   if (p.kind === 'wagon') return WAGON.backM;
+  if (GREAT.includes(p.kind)) return GREAT_TREE.lateralM + 3;
   if (p.kind === 'railing' && p.style.back === 'hedge') return PLATFORM_BACK_LATERAL_M + STATION_BACKS.hedge.depthM;
   if (p.kind === 'railing' && p.style.back === 'brick') return PLATFORM_BACK_LATERAL_M + STATION_BACKS.brick.depthM;
   return PLATFORM_BACK_LATERAL_M;
+}
+
+/** A prop as the boxes it fills: a great tree's boughs are crooked, and fill far less than the one round them. */
+function piecesOf(p: StationProp): StationProp[] {
+  if (p.kind !== 'boughs') return [p];
+  return p.limbs.filter((l) => l.kind === 'bough').flatMap(({ points }) =>
+    points.slice(1).flatMap((b, i) => {
+      const a = points[i]!;
+      return [0, 0.25, 0.5, 0.75].map((t) => {
+        const [u, v] = [t, t + 0.25].map((k) => ({ x: a.x + (b.x - a.x) * k, lateral: a.lateral + (b.lateral - a.lateral) * k, y: a.y + (b.y - a.y) * k, r: a.r + (b.r - a.r) * k })) as [typeof a, typeof a];
+        return { ...p, x0: p.stopX + Math.min(u.x, v.x) - u.r, x1: p.stopX + Math.max(u.x, v.x) + u.r, lateral0: p.across + Math.min(u.lateral, v.lateral) - u.r, lateral1: p.across + Math.max(u.lateral, v.lateral) + u.r, bottom: Math.min(u.y, v.y) - u.r, top: Math.max(u.y, v.y) + u.r };
+      });
+    }),
+  );
 }
 
 /** Every chunk a station overlaps. */
@@ -135,10 +156,10 @@ describe('station props', () => {
             // Across the line: between its edge and its back; and the forecourt behind the bank, short of the lane.
             const yard = YARD.includes(p.kind);
             expect(p.lateral0, where).toBeGreaterThanOrEqual((yard ? FORECOURT.innerM : across(f) + PLATFORM_EDGE_LATERAL_M) - EPS);
-            expect(p.lateral1, where).toBeLessThanOrEqual((yard ? FORECOURT.outerM : across(f) + backOf(p)) + EPS);
+            expect(p.lateral1, where).toBeLessThanOrEqual((yard || p.kind === RISE ? FORECOURT.outerM : across(f) + backOf(p)) + EPS);
             // Everything but the platform stands on it; the station house, the forecourt and what grows past the platform's back stand on the ground.
             if (p.kind === 'platform') expect(p.top).toBe(PLATFORM_HEIGHT_M);
-            else if (yard || p.kind === 'house') expect(p.bottom, where).toBe(0);
+            else if (yard || p.kind === 'house' || p.kind === 'tree' || p.kind === RISE) expect(p.bottom, where).toBe(0);
             else if (p.kind === 'railing' && (p.style.back === 'hedge' || p.style.back === 'brick')) expect(p.lateral0, where).toBeGreaterThanOrEqual(across(f) + PLATFORM_BACK_LATERAL_M - EPS);
             else expect(p.bottom, where).toBeGreaterThanOrEqual(PLATFORM_HEIGHT_M - EPS);
             // Platform, roof and railing are clipped to the chunk; single objects are owned by it.
@@ -172,9 +193,10 @@ describe('station props', () => {
         expect(all.every((p) => p.style.make === look.make && p.segment === f.segment)).toBe(true);
         seen.set(look.make, (seen.get(look.make) ?? 0) + 1);
         // The railing is open at the exit, and where a house or a wagon stands in its line.
-        const open = backGaps(look).reduce((sum, [from, to]) => sum + to - from, 0);
+        const knoll = stationKnoll(seed, f.segment, f.stop, look);
+        const open = backGaps(look, knoll).reduce((sum, [from, to]) => sum + to - from, 0);
         expect(open).toBeGreaterThanOrEqual(STATION_EXIT_WIDTH_M - EPS);
-        if (look.make === 'roof' || look.make === 'hut') expect(open).toBeCloseTo(STATION_EXIT_WIDTH_M, 6);
+        if (!knoll && (look.make === 'roof' || look.make === 'hut')) expect(open).toBeCloseTo(STATION_EXIT_WIDTH_M, 6);
         expect(length('railing')).toBeCloseTo(f.end - f.start - open, 6);
         // Its own fittings, each once; a seat at every station, on the platform or in what shelters it.
         for (const [kind, has] of [['vending', look.machine !== null], ['bin', look.machine !== null], ['notice', look.notice], ['guide', look.deck !== 'earth']] as const) expect(count(kind), `${kind}, ${look.make}`).toBe(has ? 1 : 0);
@@ -226,7 +248,7 @@ describe('station props', () => {
         const [b0, b1] = [PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M, PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M];
         for (const x of [board.x0, (board.x0 + board.x1) / 2, board.x1]) {
           for (const y of [b0, (b0 + b1) / 2, b1]) {
-            for (const p of props) {
+            for (const p of props.flatMap(piecesOf)) {
               if (p === board || p.kind === 'platform') continue;
               expect(crosses(eye, [x, board.lateral0 - 0.01, y], p), `${p.kind} of ${p.style.make} before the board, seed ${seed}, station ${f.id}`).toBe(false);
             }
@@ -240,8 +262,8 @@ describe('station props', () => {
 
   it('stands nothing in anything else, nor in the way out: the guide path runs clear to the gap in the railing', () => {
     // Laid on or over the platform, so meant to overlap; the furniture may not.
-    // The cat lies on a bench or in a shelter, and the forecourt's ground is under what stands there.
-    const over: readonly StationPropKind[] = ['platform', 'roof', 'lamp', 'lamp-post', 'cat', 'yard'];
+    // The cat lies on a bench or in a shelter, the forecourt's ground is under what stands there, and a great tree's boughs reach over it; the tree stands at the foot of its rise.
+    const over: readonly StationPropKind[] = ['platform', 'roof', 'lamp', 'lamp-post', 'cat', 'yard', 'boughs', RISE];
     let weeds = 0;
     for (const seed of SEEDS.slice(0, 20)) {
       for (const f of stations(seed, 3)) {
@@ -251,10 +273,15 @@ describe('station props', () => {
           const house = props.find((p) => p.kind === 'house');
           for (const p of props) if (house && p.kind !== 'house' && p.lateral1 > house.lateral0 && p.lateral1 <= STATION_HOUSE.frontM && p.x1 > house.x0 && p.x0 < house.x1 && p.kind !== 'lamp-post') expect(p.top, `${p.kind} under the eaves`).toBeLessThanOrEqual(PLATFORM_HEIGHT_M + STATION_HOUSE.eavesM + 0.2);
           weeds += props.filter((p) => p.kind === 'weeds').length;
+          // Nothing of a forecourt is under a rise.
+          const rise = props.find((p) => p.kind === RISE);
+          if (rise) for (const p of props) if (YARD.includes(p.kind)) expect(p.x1 <= rise.x0 + EPS || p.x0 >= rise.x1 - EPS, `${p.kind} under the rise`).toBe(true);
           standing.forEach((a, i) => {
             for (const b of standing.slice(i + 1)) {
               const apart = a.x1 <= b.x0 + EPS || b.x1 <= a.x0 + EPS || a.lateral1 <= b.lateral0 + EPS || b.lateral1 <= a.lateral0 + EPS;
               // A downpipe comes down over the railing from the gutter at the roof's back edge.
+              // The pots at a shelter's front post are under its eaves.
+              if (!apart && a.style.make === 'shelter' && [a.kind, b.kind].sort().join() === 'hut,pots') continue;
               if (!apart) expect([a.kind, b.kind].sort(), `station ${f.id}, seed ${seed}`).toEqual(['downpipe', 'railing']);
             }
           });

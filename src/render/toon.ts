@@ -112,6 +112,9 @@ export interface LookUniforms {
   uOvercast: IUniform<number>;
   /** The clouds' shadows (light/cloudShadows.ts): where they are along the line (m), and how deep. */
   uCloudAt: IUniform<Vector2>;
+  /** The sun through a great tree's leaves (light/leafLight.ts), on the land and in the carriage: where it is, how deep its shade, how still it lies, and the wind's phase. */
+  uLeafAt: IUniform<Vector4>;
+  uLeafCabin: IUniform<Vector4>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -264,6 +267,8 @@ export function createLook(palette: Palette): Look {
     uStars: { value: 0 },
     uOvercast: { value: 0 },
     uCloudAt: { value: new Vector2() },
+    uLeafAt: { value: new Vector4() },
+    uLeafCabin: { value: new Vector4() },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },

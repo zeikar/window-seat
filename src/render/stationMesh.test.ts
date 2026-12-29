@@ -18,9 +18,13 @@ import { nextStop, type StationFeature } from '../world/line';
 import { stationLook } from '../world/stationLooks';
 import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
-import { bandCell, paintCell, panelCell, DECK_PANELS, swatchCell, type AtlasCell } from './stationAtlas';
+import { GLORIES } from './fronts/glory';
+import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
+import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES } from './stationMakes';
-import { MAX_RAFTERS, MAX_STATION_QUADS, TrimWriter, writeStation } from './stationMesh';
+import { HOUSE_LAMPS } from './houseMesh';
+import { LAND } from './surface';
+import { MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
 
 // The station's one mesh: every quad faces where its normal says, stays with its props and out of
 // the gauge, lies in its atlas cell, and runs on across chunk edges with no gap and no end face.
@@ -45,6 +49,7 @@ interface Quad {
 interface Built {
   readonly chunk: ChunkDescription;
   readonly quads: Quad[];
+  readonly small: number;
   readonly outlined: number;
   readonly casting: number;
 }
@@ -121,9 +126,9 @@ describe('the station mesh', () => {
   it('keeps every vertex above the ground, by its platform and out of the structure gauge', () => {
     for (const { f, chunk, quads } of LINE.flatMap(({ f, chunks }) => chunks.map((c) => ({ f, ...c })))) {
       const platform = chunk.near.stations.find((p) => p.kind === 'platform')!;
-      // To the platform's back, or that of what stands past it, a house or a forecourt.
+      // To the platform's back, or that of what stands past it, a house, a forecourt or a great tree.
       const back = Math.max(...chunk.near.stations.map((p) => p.lateral1));
-      if (['roof', 'hut'].includes(platform.style.make) && !platform.style.forecourt) expect(back).toBe(platform.lateral1);
+      if (['roof', 'hut'].includes(platform.style.make) && !platform.style.forecourt && !platform.style.tree) expect(back).toBe(platform.lateral1);
       // A thing standing at a chunk's edge is whole in the chunk its middle is in.
       const from = Math.min(...chunk.near.stations.map((p) => p.x0));
       const to = Math.max(...chunk.near.stations.map((p) => p.x1));
@@ -135,14 +140,44 @@ describe('the station mesh', () => {
         expect(loopIntrusion(box, chunk.start, f)?.name).toBeUndefined();
         // By its platform: across the loop where the doors open on the left.
         expect(lateral0).toBeGreaterThanOrEqual(platform.lateral0 - 1e-3);
-        for (const [x, y, z] of quad.corners) {
-          expect(x).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
-          expect(x).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
-          expect(y).toBeGreaterThanOrEqual(-1e-3);
-          expect(-z).toBeLessThanOrEqual(back + (back > platform.lateral1 + 1 ? 2 : 0.02));
-        }
+        expect(x0).toBeGreaterThanOrEqual(from - STATION_SEAM_OVERLAP_M - 1e-3);
+        expect(x1).toBeLessThanOrEqual(to + STATION_SEAM_OVERLAP_M + 1e-3);
+        expect(box.bottom).toBeGreaterThanOrEqual(-1e-3);
+        expect(lateral1).toBeLessThanOrEqual(back + (back > platform.lateral1 + 1 ? 2 : 0.02));
       }
     }
+  });
+
+  it('lays turf and bark piece by piece from well inside their pictures, so that no edge of a piece shows in its smaller levels', () => {
+    for (const name of ['turf', 'bark'] as const) {
+      const cell = frontCell(name);
+      const [du, dv] = [PIECE_INSET_PX - 0.6, PIECE_INSET_PX - 0.6].map((px, i) => px / [STATION_ATLAS_SIZE, STATION_ATLAS_HEIGHT][i]!) as [number, number];
+      let laid = 0;
+      for (const { quads } of built.flat()) {
+        for (const { uv } of quads) {
+          // A lamp's kind and moment go in whole numbers under the place (surface.ts, lampU).
+          const at = uv.map(([u, v]) => [u - Math.floor(u), v] as const);
+          if (!at.every(([u, v]) => u > cell.u0 && u < cell.u1 && v > cell.v0 && v < cell.v1)) continue;
+          laid++;
+          for (const [u, v] of at) {
+            expect(Math.min(u - cell.u0, cell.u1 - u)).toBeGreaterThan(du);
+            expect(Math.min(v - cell.v0, cell.v1 - v)).toBeGreaterThan(dv);
+          }
+        }
+      }
+      expect(laid, name).toBeGreaterThan(200);
+    }
+  });
+
+  it('writes the pots, too small for a map of shadows, before all else', () => {
+    let pots = 0;
+    for (const { chunk, quads, small } of built.flat()) {
+      const row = chunk.near.stations.filter((p) => p.kind === 'pots');
+      expect(small > 0).toBe(row.length > 0);
+      pots += row.length;
+      for (const q of quads.slice(0, small)) expect(row.some((p) => xs(q)[0] > p.x0 - 0.3 && xs(q)[1] < p.x1 + 0.3 && laterals(q)[0] > p.lateral0 - 0.2 && laterals(q)[1] < p.lateral1 + 0.3)).toBe(true);
+    }
+    expect(pots).toBeGreaterThan(3);
   });
 
   it('lays tactile paving the whole length of the platform, behind the white line, level with its top', () => {
@@ -252,5 +287,36 @@ describe('the station mesh', () => {
       }
     }
     expect(cuts).toBeGreaterThan(3);
+  });
+
+  it('wears no kept station, and every other in its joints, on its posts and at its edge', () => {
+    // What age brings, by its paints; none of them is anything else's.
+    const worn = (['moss', 'mossDark', 'crack', 'damp', 'mended', 'rust', 'rustDark', 'undercoat', 'bareWood', 'bladeTip', 'blade', 'bladeDark'] as const).map(swatchCell);
+    const drawn = FRONT_NAMES.filter((name) => FRONT_CELLS[name][1] >= MATTE_FROM && name !== 'bark').map(frontCell);
+    for (const { look, chunks } of LINE) {
+      const n = chunks.flatMap(({ quads }) => quads).filter((q) => [...worn, ...drawn].some((cell) => inCell(q, cell))).length;
+      if (look.age === 0) expect(n, look.make).toBe(0);
+      else expect(n, look.make).toBeGreaterThan(150);
+    }
+  });
+
+  it('shuts its morning glories towards the evening, one after another, and has them open by day', () => {
+    const { flower } = STATION_LAMP_KIND;
+    const { x, y, z, w: shine } = STATION_LAMPS[flower]!;
+    // Over to the picture below, with no light of its own.
+    expect([x, z, shine]).toEqual([0, 0, 0]);
+    for (const name of GLORIES) {
+      const [open, shut] = [frontCell(name), frontCell(`${name}Shut`)];
+      expect(open.v0 + y).toBeCloseTo(shut.v0, 6);
+      expect(open.u0).toBe(shut.u0);
+    }
+  });
+
+  it('has a mark for the land behind it that no lamp shares: beyond the lamps’ light, and with no puddles', () => {
+    const { land } = STATION_LAMP_KIND;
+    const { x, y, z, w: shine } = STATION_LAMPS[land]!;
+    expect([x, y, z, shine]).toEqual([0, 0, -LAND, LAND]);
+    // No other kind of lamp, nor any house's, is taken for it.
+    for (const k of [...STATION_LAMPS.filter((_, i) => i !== land), ...HOUSE_LAMPS]) expect(k.z < 0 && k.z > -2 * LAND).toBe(false);
   });
 });
