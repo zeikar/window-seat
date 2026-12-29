@@ -8,6 +8,7 @@ import {
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   CAMERA_HEIGHT,
+  RIDGE_CLEAR,
   RIDGE_FOG_STEPS,
   RIDGE_FOOT_HAZE_M,
   RIDGE_FOOT_HEIGHT,
@@ -34,6 +35,7 @@ import {
   ridgeDepth,
   ridgeFogDepth,
   ridgeFootHeight,
+  ridgeHead,
 } from './aerial';
 import { AERIAL_SKY_TERMS, AerialSkyFit, Atmosphere, atmosphereUniforms } from './luts';
 import {
@@ -281,6 +283,23 @@ describe('aerial perspective and height fog', () => {
       expect(luminance(seen)).toBeLessThan(luminance(s));
       last = luminance(seen);
     }
+  });
+
+  it('clears before a mountain’s head, so that it is deeper than its foot, and before nothing on the wooded ridges (#272)', () => {
+    for (const layer of [0, 1]) for (const height of [0, 20, 60]) expect(ridgeHead(layer, height)).toBe(0);
+    for (const layer of [2, 3]) {
+      const [from, to, share] = RIDGE_CLEAR[layer]!;
+      const own = (height: number): number => ridgeDepth(look, layer, height) - heightFogDensity(look, CAMERA_HEIGHT) * RIDGE_FOOT_HAZE_M * Math.exp((-3 * height) / ridgeFootHeight(layer));
+      expect(own(from)).toBeCloseTo(ridgeFogDepth(layer), 12);
+      expect(own(to)).toBeCloseTo(ridgeFogDepth(layer) * (1 - share), 12);
+      expect(ridgeHead(layer, to + 50)).toBe(1);
+    }
+    // The farther mountain's head is still behind more air than the foothills'.
+    expect(ridgeFogDepth(3) * (1 - RIDGE_CLEAR[3]![2])).toBeGreaterThan(ridgeFogDepth(2) * (1 - RIDGE_CLEAR[2]![2]));
+    // The ridge's shader does the same.
+    const glsl = normaliseGlsl(createRidgeMaterial(look, getBakedTextures().waves).fragmentShader);
+    expect(glsl).toContain(normaliseGlsl('float head = smoothstep(vFog.z, vFog.w, vHeight);'));
+    expect(glsl).toContain(normaliseGlsl('vec2(vFog.x * (1.0 - vClear * head), vFog.y)'));
   });
 
   it('meets the tree line without a jump: the haze at its foot is the plain’s before it', () => {

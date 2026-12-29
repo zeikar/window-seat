@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import { AERIAL_START_M, CAMERA_HEIGHT, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
+import { AERIAL_START_M, CAMERA_HEIGHT, RIDGE_CLEAR, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
 import type { Look } from '../toon';
 import { AERIAL_SKY_TERMS, SUN_FLAT_GLSL } from './luts';
 import type { Rgb } from './skyRadiance';
@@ -177,9 +177,16 @@ export function ridgeFootHeight(layer: number): number {
  * The optical depth of a point of a ridge layer at a height above the ground (m): the layer's
  * own ({@link ridgeFogDepth}), and the ground haze's at its foot: its density at the eye's
  * height over RIDGE_FOOT_HAZE_M, thinning up the layer's slopes ({@link ridgeFootHeight}).
- * Mirrors the ridge material's.
+ * The layer's own thins before a mountain's head ({@link ridgeHead}). Mirrors the ridge material's.
  */
 export function ridgeDepth(look: Look, layer: number, height: number): number {
   const foot = look.uniforms.uFogDensity.value * RIDGE_FOOT_HAZE_M * Math.exp((-3 * Math.max(height, 0)) / ridgeFootHeight(layer));
-  return ridgeFogDepth(layer) + foot;
+  return ridgeFogDepth(layer) * (1 - (RIDGE_CLEAR[layer]?.[2] ?? 0) * ridgeHead(layer, height)) + foot;
+}
+
+/** How far (0–1) a point of a ridge layer at a height above the ground (m) stands clear of its haze, as a mountain's head (RIDGE_CLEAR). Mirrors the ridge material's. */
+export function ridgeHead(layer: number, height: number): number {
+  const [from, to] = RIDGE_CLEAR[layer] ?? [0, 1];
+  const t = Math.min(Math.max((height - from) / (to - from), 0), 1);
+  return t * t * (3 - 2 * t);
 }

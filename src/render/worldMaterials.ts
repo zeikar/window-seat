@@ -1,4 +1,4 @@
-import { Color, ShaderMaterial, Vector2, Vector4, type IUniform, type Texture } from 'three';
+import { Color, ShaderMaterial, Vector2, Vector3, Vector4, type IUniform, type Texture } from 'three';
 import {
   AERIAL_SKY_LIFT,
   BEANS,
@@ -21,7 +21,9 @@ import {
   LEVEE_HEIGHT_M,
   LEVEE_WIDTH_M,
   RICE,
+  RIDGE_CLEAR,
   RIDGE_FOOT_HAZE_M,
+  RIDGE_HEAD_DEEP,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
   RIDGE_WOODS,
@@ -629,12 +631,15 @@ uniform vec2 uRidgeCrest[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
 uniform float uFogDepth[RIDGE_LAYERS];
 uniform float uFootHeight[RIDGE_LAYERS];
+uniform vec3 uClear[RIDGE_LAYERS];
 ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vSunward;
 flat varying vec3 vLit;
+flat varying vec3 vHead[3];
 flat varying vec4 vRelief;
-flat varying vec2 vFog;
+flat varying vec4 vFog;
+flat varying float vClear;
 flat varying vec4 vWoods;
 flat varying vec3 vKey;
 varying vec2 vRows;
@@ -654,6 +659,11 @@ void main() {
   vShaded = uRidge[layer];
   vSunward = uRidgeSunward[layer];
   vLit = uRidgeLit[layer];
+  // A mountain's head, clear of the haze, has the deeper colours of the ridge before it.
+  int nearer = max(layer - 1, 0);
+  vHead[0] = mix(vShaded, uRidge[nearer], HEAD_DEEP);
+  vHead[1] = mix(vSunward, uRidgeSunward[nearer], HEAD_DEEP);
+  vHead[2] = mix(vLit, uRidgeLit[nearer], HEAD_DEEP);
   // A wooded one is laid with treetops between its cards' (render/vegetation/ridgeCrowns.ts): how many
   // stand along the strip, the texels a metre, and how far their light and shade draw together
   // (below 0: no woods); the place on it in treetops along and rows down, which wander; the cards' key.
@@ -663,7 +673,8 @@ void main() {
   vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
   vKey.x *= modelMatrix[0].x;
   vRelief = uRidgeRelief[layer];
-  vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
+  vFog = vec4(uFogDepth[layer], uFootHeight[layer], uClear[layer].xy);
+  vClear = uClear[layer].z;
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
   vAlong = position.x + uRidgePhase[layer];
   vHeight = position.y;
@@ -756,8 +767,10 @@ ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vSunward;
 flat varying vec3 vLit;
+flat varying vec3 vHead[3];
 flat varying vec4 vRelief;
-flat varying vec2 vFog;
+flat varying vec4 vFog;
+flat varying float vClear;
 flat varying vec4 vWoods;
 flat varying vec3 vKey;
 varying vec2 vRows;
@@ -783,7 +796,9 @@ void main() {
   vec3 dir = normalize(vWorld - cameraPosition);
   float sunward = max(dot(dir.xz, uSunFlat), 0.0);
   sunward *= sunward * sunward;
-  vec3 color = mix(vShaded, vSunward, sunward);
+  // How far it stands clear of the haze below it (config.ts, RIDGE_CLEAR).
+  float head = smoothstep(vFog.z, vFog.w, vHeight);
+  vec3 color = mix(mix(vShaded, vHead[0], head), mix(vSunward, vHead[1], head), sunward);
   float lean = 0.0;
   #ifdef SURFACE_ENV_MAP
     float tall = vRelief.z * vTall;
@@ -792,7 +807,7 @@ void main() {
       vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER)) * 2.0 - 1.0;
       vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + mix(tile.zw, tile.xy, vRelief.w) * vRelief.z;
       float lit = vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
-      color = mix(color, vLit, lit);
+      color = mix(color, mix(vLit, vHead[2], head), lit);
       lean = 0.3 * lit - 0.15 * vTall;
     }
     lean -= 0.45 * (1.0 - cloudLight(vWorld.xz));
@@ -802,13 +817,14 @@ void main() {
     color = treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w);
   }
 
-  color = ridgeHaze(color, dir, vHeight, vFog);
+  color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear * head), vFog.y));
 
-  // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels.
+  // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels. A mountain has
+  // it towards the sun alone: against the sky's blue it would be an outline.
   float w = max(fwidth(vBelow), 1e-4);
   if (vBelow < w * 2.5) {
     float rim = 1.0 - smoothstep(w * 0.5, w * 2.5, vBelow);
-    color = mix(color, uSunGlow, rim * uRimIntensity * (0.15 + 0.6 * sunward * sunward));
+    color = mix(color, uSunGlow, rim * uRimIntensity * (0.15 * (1.0 - 0.8 * head) + 0.6 * sunward * sunward));
   }
 
   gl_FragColor = vec4(color, 1.0);
@@ -846,6 +862,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uRidgePhase: layered((i) => hash01(seed, i, SALT_RIDGE_RELIEF) * CHUNK_LENGTH * FAR_CHUNK_SPAN),
       uFogDepth: layered(ridgeFogDepth),
       uFootHeight: layered(ridgeFootHeight),
+      uClear: layered((i) => new Vector3(...RIDGE_CLEAR[i]!)),
     },
     defines: {
       RIDGE_LAYERS: RIDGE_LAYERS.length,
@@ -855,6 +872,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
+      HEAD_DEEP: RIDGE_HEAD_DEEP.toFixed(3),
       FORM_CREST: RIDGE_FORM.crest.toFixed(3),
       FORM_DARK: RIDGE_FORM.dark.toFixed(3),
       FORM_LIT: RIDGE_FORM.lit.toFixed(3),

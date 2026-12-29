@@ -784,9 +784,9 @@ export const FAR_BAND_MIN = 300;
 export const FAR_BAND_MAX = 3000;
 
 /**
- * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on the two nearest ridge layers
- * (render/worldMaterials.ts), from Medium up; the farther ones are calm silhouettes, and so is
- * every layer on Low. For each: the tile's length along the ridge (m), which divides a far
+ * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on the ridge layers
+ * (render/worldMaterials.ts), nearest first, from Medium up; on Low every layer is a calm silhouette, and
+ * so are the two farther ones but for their mountains. For each: the tile's length along the ridge (m), which divides a far
  * chunk's, so the hills run on across far chunks; whether it is the hillsides' tile (`spurs`: 5
  * across it, wooded) or the clumps' (12 across it), which are the tree line's crowns; and the
  * crest heights (m) between which it comes in. Only a tall hill has flanks to light: on a low one,
@@ -796,6 +796,8 @@ export const FAR_BAND_MAX = 3000;
 export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly crest: readonly [number, number] }[] = [
   { tileM: 50, spurs: false, crest: [0, 1] },
   { tileM: 1600 / 3, spurs: true, crest: [30, 36] },
+  { tileM: 800, spurs: true, crest: [78, 105] },
+  { tileM: 1600, spurs: true, crest: [205, 270] },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;
@@ -1022,7 +1024,8 @@ export const PADDY_SHARE = 0.65;
 /**
  * Far ridge layers, nearest first: lateral depth, sample step, noise wavelength, height range (m).
  * In the mountain biome, round tunnels, a layer rises above its range: its heights lie between
- * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight).
+ * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight). Along
+ * some stretches the two farther ones rise into MOUNTAINS, whose crests their short steps are for.
  * A layer's `swell` varies its rise above minHeight over long stretches: between `low` of it and
  * all of it, over noise of its own wavelength.
  */
@@ -1038,9 +1041,65 @@ export const RIDGE_LAYERS: readonly {
   // fields, in others only the tree line at its foot, so it never reads as one long wall.
   { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 26, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 10, maxHeight: 48 },
-  { depth: 1100, step: 40, wavelength: 700, minHeight: 31, maxHeight: 105 },
-  { depth: 2400, step: 50, wavelength: 1500, minHeight: 74, maxHeight: 230 },
+  { depth: 1100, step: 20, wavelength: 700, minHeight: 31, maxHeight: 105 },
+  { depth: 2400, step: 25, wavelength: 1500, minHeight: 74, maxHeight: 230 },
 ];
+
+/**
+ * The mountains (#272; world/mountains.ts). One in `share` of the line's `cellM` cells has a range, `halfM` to either side of
+ * its middle, rising out of the plain's own ridges over `easeM`: kilometres, as the farthest ridge slides by so slowly.
+ * Its middle is the one of `places` in the cell with the most open land before it, `viewM` to either side.
+ *
+ * In each of its ridge `layers` it has these peaks, the leading one first: how far off the middle, to the side the range
+ * leans to or (below 0) the other; how high; and how far out its flank has fallen to about a third (m). A peak's tip is
+ * round over `tipM`, two hills meet in a saddle filled by some `saddleM`, and the crest loses up to `rough` of its height
+ * between spurs of `spurM`. The leading peak stands about a third of the way from the horizon to the top of the view
+ * (under half of the way up the window as the rider sees it), and its tip just under the night's moon (palette.ts, NIGHT), which it so never hides; no foothill looks as high as it.
+ */
+export const MOUNTAINS = {
+  cellM: 13_000,
+  share: 0.85,
+  places: 14,
+  viewM: 1100,
+  halfM: [2900, 3700],
+  easeM: 1500,
+  tipM: 40,
+  saddleM: 9,
+  layers: [
+    {
+      layer: 3,
+      rough: 0.32,
+      spurM: 430,
+      peaks: [
+        { offM: [-150, 150], heightM: [258, 274], flankM: [560, 900] },
+        { offM: [330, 520], heightM: [212, 242], flankM: [600, 900] },
+        { offM: [-1000, -650], heightM: [185, 225], flankM: [600, 1000] },
+        { offM: [900, 1300], heightM: [160, 205], flankM: [600, 1000] },
+        { offM: [-2100, -1700], heightM: [140, 190], flankM: [600, 1000] },
+        { offM: [1900, 2300], heightM: [130, 180], flankM: [600, 1000] },
+      ],
+    },
+    {
+      layer: 2,
+      rough: 0.36,
+      spurM: 260,
+      peaks: [
+        { offM: [450, 750], heightM: [98, 116], flankM: [340, 540] },
+        { offM: [-900, -600], heightM: [62, 84], flankM: [350, 550] },
+        { offM: [1500, 1900], heightM: [75, 105], flankM: [450, 700] },
+        { offM: [-1900, -1500], heightM: [75, 105], flankM: [450, 700] },
+      ],
+    },
+  ],
+} as const satisfies {
+  readonly layers: readonly {
+    readonly layer: number;
+    readonly rough: number;
+    readonly spurM: number;
+    readonly peaks: readonly { readonly offM: readonly [number, number]; readonly heightM: readonly [number, number]; readonly flankM: readonly [number, number] }[];
+  }[];
+  readonly [key: string]: unknown;
+};
 
 // Line layout (world/biomes.ts, world/line.ts)
 //
@@ -1913,6 +1972,14 @@ export const RIDGE_SKY_LIFT = 1;
  */
 export const RIDGE_FOOT_HAZE_M = 200;
 export const RIDGE_FOOT_HEIGHT = 0.5;
+/**
+ * A mountain (#272; world/mountains.ts) stands with its head clear of the haze the plain's ridges lie in: between the first two heights
+ * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth, so it is a deeper blue over a paler foot. The two
+ * nearer layers have no mountains, and only the highest of the plain's own ridges reach into it.
+ */
+export const RIDGE_CLEAR: readonly (readonly [from: number, to: number, share: number])[] = [[1000, 1001, 0], [1000, 1001, 0], [75, 120, 0.4], [160, 255, 0.7]];
+/** How far (0–1) a mountain's head has the hour's colours of the ridge layer before its own, or by day it would be paler than the sky it stands against. */
+export const RIDGE_HEAD_DEEP = 0.9;
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
 //
