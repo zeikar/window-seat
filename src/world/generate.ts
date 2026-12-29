@@ -35,7 +35,7 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
-import { withMountains } from './mountains';
+import { mountainShare, withMountains } from './mountains';
 import { plainRidge } from './ridges';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
@@ -178,6 +178,8 @@ export interface RidgeLayer {
    * difference, across the chunk's ends as well as inside it, so neighbouring chunks agree.
    */
   slopes: number[];
+  /** How far the ridge is a mountain (0–1; world/mountains.ts, mountainShare) at each height. */
+  raised: number[];
 }
 
 /** The biome weights at chunk-local `x`. */
@@ -521,7 +523,8 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
     const heights: number[] = [];
     for (let i = 0; i <= count; i++) heights.push(at(i));
     const slopes = heights.map((_, i) => ((heights[i + 1] ?? at(count + 1)) - (heights[i - 1] ?? at(-1))) / (2 * spec.step));
-    return { layer, depth: spec.depth, step: spec.step, heights, slopes };
+    const raised = heights.map((_, i) => mountainShare(seed, layer, start + i * spec.step));
+    return { layer, depth: spec.depth, step: spec.step, heights, slopes, raised };
   });
 }
 

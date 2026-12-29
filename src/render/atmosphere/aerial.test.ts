@@ -15,7 +15,7 @@ import {
   RIDGE_LAYERS,
   RIDGE_SKY_LIFT,
 } from '../../config';
-import { ALBEDO, GOLDEN_HOUR, SUMMER_DAY, VILLAGE, type Palette } from '../../palette';
+import { ALBEDO, DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY, VILLAGE, type Palette } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { createOutlineMaterial, createSurfaceMaterial, shadeSurface } from '../surface';
 import { applyPalette, createLook, sunDirection, type Look } from '../toon';
@@ -46,6 +46,7 @@ import {
   lookupSky,
   luminance,
   skyViewInputs,
+  skyViewRadiance,
   type Lut,
   type Rgb,
 } from './skyRadiance';
@@ -285,21 +286,55 @@ describe('aerial perspective and height fog', () => {
     }
   });
 
-  it('clears before a mountain’s head, so that it is deeper than its foot, and before nothing on the wooded ridges (#272)', () => {
-    for (const layer of [0, 1]) for (const height of [0, 20, 60]) expect(ridgeHead(layer, height)).toBe(0);
+  it('clears before a mountain’s head, so that it is deeper than its foot, and before nothing on the plain’s ridges or the wooded ones (#272)', () => {
+    for (const layer of [0, 1]) for (const height of [0, 20, 60]) expect(ridgeDepth(look, layer, height, 1)).toBe(ridgeDepth(look, layer, height, 0));
     for (const layer of [2, 3]) {
       const [from, to, share] = RIDGE_CLEAR[layer]!;
-      const own = (height: number): number => ridgeDepth(look, layer, height) - heightFogDensity(look, CAMERA_HEIGHT) * RIDGE_FOOT_HAZE_M * Math.exp((-3 * height) / ridgeFootHeight(layer));
-      expect(own(from)).toBeCloseTo(ridgeFogDepth(layer), 12);
-      expect(own(to)).toBeCloseTo(ridgeFogDepth(layer) * (1 - share), 12);
-      expect(ridgeHead(layer, to + 50)).toBe(1);
+      const own = (height: number, raised: number): number =>
+        ridgeDepth(look, layer, height, raised) - heightFogDensity(look, CAMERA_HEIGHT) * RIDGE_FOOT_HAZE_M * Math.exp((-3 * height) / ridgeFootHeight(layer));
+      expect(own(from, 1)).toBeCloseTo(ridgeFogDepth(layer), 12);
+      expect(own(to, 1)).toBeCloseTo(ridgeFogDepth(layer) * (1 - share), 12);
+      expect(own(to, 0)).toBeCloseTo(ridgeFogDepth(layer), 12);
+      expect(ridgeHead(layer, to + 50, 1)).toBe(1);
+      expect(ridgeHead(layer, to + 50, 0.5)).toBe(0.5);
     }
     // The farther mountain's head is still behind more air than the foothills'.
     expect(ridgeFogDepth(3) * (1 - RIDGE_CLEAR[3]![2])).toBeGreaterThan(ridgeFogDepth(2) * (1 - RIDGE_CLEAR[2]![2]));
     // The ridge's shader does the same.
     const glsl = normaliseGlsl(createRidgeMaterial(look, getBakedTextures().waves).fragmentShader);
-    expect(glsl).toContain(normaliseGlsl('float head = smoothstep(vFog.z, vFog.w, vHeight);'));
-    expect(glsl).toContain(normaliseGlsl('vec2(vFog.x * (1.0 - vClear * head), vFog.y)'));
+    expect(glsl).toContain(normaliseGlsl('float head = vRaised * smoothstep(vClear.x, vClear.y, vHeight);'));
+    expect(glsl).toContain(normaliseGlsl('vec2(vFog.x * (1.0 - vClear.z * head), vFog.y)'));
+    expect(glsl).toContain(normaliseGlsl('mix(mix(vShaded, vSunward, sunward), mix(uMountain[0], uMountain[1], sunward), head)'));
+  });
+
+  it('has a mountain darker than the sky behind it, all that shows of it, at every hour and in either weather (#272)', () => {
+    const HOURS: Record<string, Palette> = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_GOLDEN, RAINY_DAY, RAINY_DUSK, RAINY_NIGHT };
+    const away: Rgb = [0, 0, 0];
+    for (const [name, hour] of Object.entries(HOURS)) {
+      const own = createLook(hour);
+      const inputs = skyViewInputs(hour, Math.sin((hour.sunElevationDeg * Math.PI) / 180));
+      const light = Array.from({ length: AERIAL_SKY_TERMS }, () => new Vector3());
+      new AerialSkyFit().fit(inputs, light);
+      const paints = [hour.mountain, hour.mountainSunward, hour.mountainLit].map((c) => new Color(c).toArray() as Rgb);
+      // Across the window, towards the sun too, for a peak and a foothill, from the woods before them up to the tip.
+      for (let azimuth = -40; azimuth <= 40; azimuth += 10) {
+        const cos = Math.cos(((azimuth - hour.sunAzimuthDeg) * Math.PI) / 180);
+        for (const [layer, heights] of [[3, [120, 150, 200, 270]], [2, [60, 80, 110]]] as const) {
+          for (const height of heights) {
+            const up = Math.sin(Math.atan((height - CAMERA_HEIGHT) / RIDGE_LAYERS[layer]!.depth));
+            const behind = luminance(skyViewRadiance(inputs, up, cos, [0, 0, 0]));
+            const through = Math.exp(-ridgeDepth(own, layer, height, 1));
+            const haze = aerialSky(light, cos, RIDGE_SKY_LIFT, [0, 0, 0]);
+            const sunward = Math.max(cos, 0) ** 3;
+            const shaded = paints[0]!.map((c, i) => c + (paints[1]![i]! - c) * sunward) as Rgb;
+            for (const [side, paint] of [['shaded', shaded], ['lit', paints[2]!]] as const) {
+              const seen = luminance(atmosphereBlend(own, paint, haze, [through, through, through], away));
+              expect(seen / behind, `${name}, ${side}, layer ${layer} at ${height} m, azimuth ${azimuth}`).toBeLessThan(0.8);
+            }
+          }
+        }
+      }
+    }
   });
 
   it('meets the tree line without a jump: the haze at its foot is the plain’s before it', () => {

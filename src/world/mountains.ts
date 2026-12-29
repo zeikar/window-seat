@@ -6,10 +6,10 @@ import { plainRidge } from './ridges';
 
 /*
  * The mountains (#272): along some stretches of the line, kilometres long, the two farthest ridges
- * rise into a range. The farthest has one leading peak with lower ones about it and saddles
- * between; the one before it stands as foothills, tall to one side of the peak and low before it, so
- * the two lie over each other and the peak looks out between them. Between the ranges the ridges
- * are as they were. Pure in the seed and the place; no Three.js.
+ * rise into a range: a cone with a shoulder, a long broken crest or twin peaks, in the farthest, with
+ * one leading peak and saddles between; the one before it stands as foothills across its flanks, so
+ * the two lie over each other and the peak looks out over them. Between the ranges the ridges are
+ * as they were. Pure in the seed and the place; no Three.js.
  */
 
 /** A peak of a range: where along the line (world m), how high (m), and how far its flank falls to either side (m; up the line and on). */
@@ -26,7 +26,7 @@ export interface MountainRange {
   readonly peaks: Readonly<Record<number, readonly Peak[]>>;
 }
 
-const { cellM, share, places, viewM, halfM, easeM, layers, tipM, saddleM } = MOUNTAINS;
+const { cellM, share, places, viewM, openFrom, halfM, easeM, layers, kinds, tipM, saddleM, floor } = MOUNTAINS;
 /** What a ridge has of a range, by its layer. */
 const RISING = RIDGE_LAYERS.map((_, i) => layers.find(({ layer }) => layer === i));
 const SALT_RANGE = 0x27201;
@@ -75,22 +75,23 @@ export const rangeIn = memoBySegment(6, (seed, cell): MountainRange | null => {
   let best = 0;
   for (let i = 0; i < places; i++) {
     const at = cell * cellM + half + ((cellM - 2 * half) * (i + hash01(seed, cell * 64 + i, SALT_PLACE))) / places;
-    const open = openness(seed, at) * (0.2 + clearing(seed, at));
-    if (open > best && !byTheSea(seed, at, half / 2)) [best, c] = [open, at];
+    const open = openness(seed, at);
+    const good = open * (0.2 + clearing(seed, at));
+    if (open >= openFrom && good > best && !byTheSea(seed, at, half / 2)) [best, c] = [good, at];
   }
   if (best === 0) return null;
-  // Which side the foothills are tall on, and the range's lesser peaks nearer.
-  const side = hash01(seed, cell, SALT_RANGE + 3) < 0.5 ? -1 : 1;
+  const kind = kinds[Math.floor(hash01(seed, cell, SALT_RANGE + 2) * kinds.length)]!;
+  const lead = between(kind.leadM, hash01(seed, cell, SALT_RANGE + 4));
   const peaks = Object.fromEntries(
-    layers.map(({ layer, peaks: specs }) => [
-      layer,
-      freezeAll(
-        specs.map(({ offM, heightM, flankM }, i): Peak => {
-          const r = (n: number): number => hash01(seed, cell * 64 + i * 8 + n, SALT_PEAK + layer * 0x100);
-          return { at: c + side * between(offM, r(0)), heightM: between(heightM, r(1)), flankM: [between(flankM, r(2)), between(flankM, r(3))] };
-        }),
-      ),
-    ]),
+    layers.map(({ layer }) => {
+      // Each ridge leans to a side of its own, so the foothills stand now on the shoulder's side, now on the other.
+      const side = hash01(seed, cell, SALT_RANGE + 0x10 + layer) < 0.5 ? -1 : 1;
+      const own = kind.peaks[layer].map(({ offM, high, flankM }, i): Peak => {
+        const r = (n: number): number => hash01(seed, cell * 64 + i * 8 + n, SALT_PEAK + layer * 0x100);
+        return { at: c + side * between(offM, r(0)), heightM: lead * between(high, r(1)), flankM: [between(flankM, r(2)), between(flankM, r(3))] };
+      });
+      return [layer, freezeAll(own)];
+    }),
   );
   return Object.freeze({ from: c - half, to: c + half, peaks: Object.freeze(peaks) });
 });
@@ -112,6 +113,19 @@ function spurs(seed: number, layer: number, t: number): number {
   return sum;
 }
 
+/** How far (0–1) a place has passed over from the plain into a range. */
+function risen(range: MountainRange, distance: number): number {
+  const t = Math.min(Math.max(Math.min(distance - range.from, range.to - distance) / easeM, 0), 1);
+  return t * t * t * (t * (6 * t - 15) + 10);
+}
+
+/** How far (0–1) ridge `layer` is a mountain at a world distance: 0 on the plain and on the wooded ridges, 1 in a range but for its two ends. */
+export function mountainShare(seed: number, layer: number, distance: number): number {
+  if (!RISING[layer]) return 0;
+  const range = rangeIn(seed, Math.floor(distance / cellM));
+  return range ? risen(range, distance) : 0;
+}
+
 /**
  * The height (m) of ridge `layer` at a world distance: `plain`, what it has without mountains, passing over into
  * the range's along the stretch that has one. Continuous in distance; allocates nothing on a warm cache.
@@ -121,14 +135,14 @@ export function withMountains(seed: number, layer: number, distance: number, pla
   if (!spec) return plain;
   const range = rangeIn(seed, Math.floor(distance / cellM));
   if (!range || distance <= range.from || distance >= range.to) return plain;
-  const t = Math.min(Math.min(distance - range.from, range.to - distance) / easeM, 1);
-  const rise = t * t * t * (t * (6 * t - 15) + 10);
-  // The hills grown together: the tallest, a little higher where two meet, so a saddle is round.
-  let sum = 0;
-  for (const p of range.peaks[layer]!) sum += Math.exp(hill(p, distance) / saddleM);
+  // The hills grown together: the tallest, a little higher where two meet, so a saddle is round. The plain's own ridge is
+  // one of them, lower than it was, so between the peaks it goes on and no gap falls to nothing.
+  const hills = range.peaks[layer]!;
+  let sum = Math.exp(Math.min(plain * floor[0], hills[0]!.heightM * floor[1]) / saddleM);
+  for (const p of hills) sum += Math.exp(hill(p, distance) / saddleM);
   const ground = saddleM * Math.log(sum);
   // Its crest runs over spurs, but the leading peak keeps its height.
-  const off = (distance - range.peaks[layer]![0]!.at) / spec.spurM;
+  const off = (distance - hills[0]!.at) / spec.spurM;
   const rough = (spec.rough * off * off) / (0.2 + off * off);
-  return plain + (ground * (1 - rough * (1 - spurs(seed, layer, distance / spec.spurM))) - plain) * rise;
+  return plain + (ground * (1 - rough * (1 - spurs(seed, layer, distance / spec.spurM))) - plain) * risen(range, distance);
 }

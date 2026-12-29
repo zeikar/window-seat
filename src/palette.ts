@@ -195,6 +195,13 @@ export interface Palette {
   readonly ridge: RidgeColours;
   readonly ridgeSunward: RidgeColours;
   readonly ridgeLit: RidgeColours;
+  /**
+   * The mountains' heads (#272) as painted, likewise: away from the sun, towards it and in its light. They stand up into the
+   * sky over the horizon's band, clear of most haze (config.ts, RIDGE_CLEAR), so each hour has them darker than its own sky there.
+   */
+  readonly mountain: number;
+  readonly mountainSunward: number;
+  readonly mountainLit: number;
 
   // Water (#135). What it mirrors is painted too: the true reflection of a sky blue on one side and
   // gold on the other is a lavender on most of the water between.
@@ -347,6 +354,9 @@ export const GOLDEN_HOUR: Palette = {
   ridge: [0x3f6266, 0x587a9a, 0x6894ac, 0x8cb2bc],
   ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
   ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
+  mountain: 0x587cb4,
+  mountainSunward: 0xa67c9a,
+  mountainLit: 0x9688a4,
 
   waterAway: 0x4590cc,
   waterAcross: 0x86c4e8,
@@ -450,6 +460,9 @@ export const SUMMER_DAY: Palette = {
   ridge: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
   ridgeSunward: [0x246858, 0x276c90, 0x3a80c0, 0x66aae0],
   ridgeLit: [0x408c48, 0x407e98, 0x4c90c8, 0x74b4e4],
+  mountain: 0x3478b8,
+  mountainSunward: 0x3478b8,
+  mountainLit: 0x4688c2,
 
   bounce: 0x26301a,
   waterAway: 0x348cea,
@@ -536,6 +549,9 @@ export const DUSK: Palette = {
   ridge: [0x2c3a5e, 0x3a4878, 0x3e4c7c, 0x424c80],
   ridgeSunward: [0x4c4060, 0x6a5078, 0x6a4c6a, 0x744e62],
   ridgeLit: [0x3a4660, 0x4a5078, 0x4c5482, 0x4e568a],
+  mountain: 0x262d5c,
+  mountainSunward: 0x3e2a4c,
+  mountainLit: 0x2e3664,
 
   waterAway: 0x3c4e92,
   waterAcross: 0x5e62a2,
@@ -610,6 +626,9 @@ export const NIGHT: Palette = {
   ridge: [0x14264a, 0x1a3058, 0x223c6a, 0x2e4c80],
   ridgeSunward: [0x1a2e52, 0x223c66, 0x2e4c7c, 0x406294],
   ridgeLit: [0x1c3454, 0x243e64, 0x2c4a76, 0x385888],
+  mountain: 0x1a2f5c,
+  mountainSunward: 0x243d6a,
+  mountainLit: 0x203764,
 
   waterAway: 0x1c3670,
   waterAcross: 0x2a4a88,
@@ -682,6 +701,9 @@ export const RAINY_DAY: Palette = {
   ridge: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
   ridgeSunward: [0x2c6a5c, 0x4c8480, 0x7ca8a8, 0xaacaca],
   ridgeLit: [0x347460, 0x548c84, 0x84aeac, 0xaecccc],
+  mountain: 0x74a2a4,
+  mountainSunward: 0x74a2a4,
+  mountainLit: 0x7caaaa,
 
   bounce: 0x2c3a28,
   waterAway: 0xb8d4d6,
@@ -737,6 +759,9 @@ export const RAINY_GOLDEN: Palette = {
   ridge: [0x486c64, 0x708c8c, 0x98a8a8, 0xbcbeb8],
   ridgeSunward: [0x7c7c58, 0xa49c7c, 0xc8b898, 0xe4ceac],
   ridgeLit: [0x5c7c60, 0x809484, 0xa4aca4, 0xc4c0b4],
+  mountain: 0x889ca4,
+  mountainSunward: 0xbcac90,
+  mountainLit: 0x949f9e,
 
   bounce: 0x4c4c30,
   waterAway: 0x9ca9b4,
@@ -787,6 +812,9 @@ export const RAINY_DUSK: Palette = {
   ridge: [0x20384f, 0x2b4664, 0x38547a, 0x48648c],
   ridgeSunward: [0x263e56, 0x324c6a, 0x425e80, 0x526e92],
   ridgeLit: [0x243e54, 0x304c6a, 0x3c5a7e, 0x4a688e],
+  mountain: 0x20385a,
+  mountainSunward: 0x243c5e,
+  mountainLit: 0x243d60,
 
   waterAway: 0x3c5a88,
   waterAcross: 0x46658f,
@@ -841,6 +869,9 @@ export const RAINY_NIGHT: Palette = {
   ridge: [0x142644, 0x1a3052, 0x213a60, 0x2a4670],
   ridgeSunward: [0x162a48, 0x1d3456, 0x243f66, 0x2d4a74],
   ridgeLit: [0x18304c, 0x1f3858, 0x264268, 0x2e4c74],
+  mountain: 0x11223c,
+  mountainSunward: 0x12233d,
+  mountainLit: 0x12233e,
 };
 
 /** The hour the ride is at. Only src/main.ts reads it, and hands it on as the look's palette. */

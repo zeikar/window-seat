@@ -23,7 +23,6 @@ import {
   RICE,
   RIDGE_CLEAR,
   RIDGE_FOOT_HAZE_M,
-  RIDGE_HEAD_DEEP,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
   RIDGE_WOODS,
@@ -622,6 +621,7 @@ const RIDGE_VERTEX = /* glsl */ `
 attribute float aLayer;
 attribute float aBelow;
 attribute float aSlope;
+attribute float aRaised;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
@@ -636,10 +636,9 @@ ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vSunward;
 flat varying vec3 vLit;
-flat varying vec3 vHead[3];
 flat varying vec4 vRelief;
-flat varying vec4 vFog;
-flat varying float vClear;
+flat varying vec2 vFog;
+flat varying vec3 vClear;
 flat varying vec4 vWoods;
 flat varying vec3 vKey;
 varying vec2 vRows;
@@ -648,6 +647,7 @@ varying float vHeight;
 varying float vBelow;
 varying float vSlope;
 varying float vTall;
+varying float vRaised;
 varying vec3 vWorld;
 
 void main() {
@@ -659,11 +659,6 @@ void main() {
   vShaded = uRidge[layer];
   vSunward = uRidgeSunward[layer];
   vLit = uRidgeLit[layer];
-  // A mountain's head, clear of the haze, has the deeper colours of the ridge before it.
-  int nearer = max(layer - 1, 0);
-  vHead[0] = mix(vShaded, uRidge[nearer], HEAD_DEEP);
-  vHead[1] = mix(vSunward, uRidgeSunward[nearer], HEAD_DEEP);
-  vHead[2] = mix(vLit, uRidgeLit[nearer], HEAD_DEEP);
   // A wooded one is laid with treetops between its cards' (render/vegetation/ridgeCrowns.ts): how many
   // stand along the strip, the texels a metre, and how far their light and shade draw together
   // (below 0: no woods); the place on it in treetops along and rows down, which wander; the cards' key.
@@ -673,15 +668,16 @@ void main() {
   vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
   vKey.x *= modelMatrix[0].x;
   vRelief = uRidgeRelief[layer];
-  vFog = vec4(uFogDepth[layer], uFootHeight[layer], uClear[layer].xy);
-  vClear = uClear[layer].z;
+  vFog = vec2(uFogDepth[layer], uFootHeight[layer]);
+  vClear = uClear[layer];
   // Its place on the hillside: along the ridge in its far chunk, each layer's hills its own, and up it.
   vAlong = position.x + uRidgePhase[layer];
   vHeight = position.y;
   vBelow = aBelow;
   vSlope = aSlope;
-  // How much of its relief the hill is tall enough for: its crest's height, the same all down it.
-  vTall = smoothstep(uRidgeCrest[layer].x, uRidgeCrest[layer].y, position.y + aBelow);
+  vRaised = aRaised;
+  // How much of its relief the hill is tall enough for: its crest's height, the same all down it. The farther layers have it as mountains alone.
+  vTall = smoothstep(uRidgeCrest[layer].x, uRidgeCrest[layer].y, position.y + aBelow) * (layer < WOODED ? 1.0 : aRaised);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * mv;
 }
@@ -767,10 +763,9 @@ ${LOOK_UNIFORMS_GLSL}
 flat varying vec3 vShaded;
 flat varying vec3 vSunward;
 flat varying vec3 vLit;
-flat varying vec3 vHead[3];
 flat varying vec4 vRelief;
-flat varying vec4 vFog;
-flat varying float vClear;
+flat varying vec2 vFog;
+flat varying vec3 vClear;
 flat varying vec4 vWoods;
 flat varying vec3 vKey;
 varying vec2 vRows;
@@ -779,6 +774,7 @@ varying float vHeight;
 varying float vBelow;
 varying float vSlope;
 varying float vTall;
+varying float vRaised;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
@@ -788,6 +784,7 @@ ${CLOUD_SHADOW_GLSL}
 #endif
 
 ${TREETOPS_GLSL}
+uniform vec3 uMountain[3];
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
@@ -796,9 +793,9 @@ void main() {
   vec3 dir = normalize(vWorld - cameraPosition);
   float sunward = max(dot(dir.xz, uSunFlat), 0.0);
   sunward *= sunward * sunward;
-  // How far it stands clear of the haze below it (config.ts, RIDGE_CLEAR).
-  float head = smoothstep(vFog.z, vFog.w, vHeight);
-  vec3 color = mix(mix(vShaded, vHead[0], head), mix(vSunward, vHead[1], head), sunward);
+  // How far it is a mountain's head, clear of the haze at its foot and in colours of its own (config.ts, RIDGE_CLEAR).
+  float head = vRaised * smoothstep(vClear.x, vClear.y, vHeight);
+  vec3 color = mix(mix(vShaded, vSunward, sunward), mix(uMountain[0], uMountain[1], sunward), head);
   float lean = 0.0;
   #ifdef SURFACE_ENV_MAP
     float tall = vRelief.z * vTall;
@@ -807,7 +804,7 @@ void main() {
       vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER)) * 2.0 - 1.0;
       vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + mix(tile.zw, tile.xy, vRelief.w) * vRelief.z;
       float lit = vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
-      color = mix(color, mix(vLit, vHead[2], head), lit);
+      color = mix(color, mix(vLit, uMountain[2], head), lit);
       lean = 0.3 * lit - 0.15 * vTall;
     }
     lean -= 0.45 * (1.0 - cloudLight(vWorld.xz));
@@ -817,14 +814,15 @@ void main() {
     color = treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w);
   }
 
-  color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear * head), vFog.y));
+  color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));
 
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels. A mountain has
-  // it towards the sun alone: against the sky's blue it would be an outline.
+  // it right before the sun alone: anywhere else it would be a pale outline round a darker body.
   float w = max(fwidth(vBelow), 1e-4);
   if (vBelow < w * 2.5) {
     float rim = 1.0 - smoothstep(w * 0.5, w * 2.5, vBelow);
-    color = mix(color, uSunGlow, rim * uRimIntensity * (0.15 * (1.0 - 0.8 * head) + 0.6 * sunward * sunward));
+    float glow = sunward * sunward;
+    color = mix(color, uSunGlow, rim * uRimIntensity * mix(0.15 + 0.6 * glow, 0.6 * glow * glow * glow, head));
   }
 
   gl_FragColor = vec4(color, 1.0);
@@ -835,8 +833,8 @@ void main() {
 
 /**
  * The far ridges: vertical silhouette strips with `aLayer` the ridge layer, `aBelow` the depth
- * below the crest (m) and `aSlope` the crest's slope there (rise per metre along the line), with
- * no outline. Each layer is seen through its own optical depth (render/atmosphere/aerial.ts,
+ * below the crest (m), `aSlope` the crest's slope there (rise per metre along the line) and
+ * `aRaised` how far the ridge is a mountain there (0–1), with no outline. Each layer is seen through its own optical depth (render/atmosphere/aerial.ts,
  * ridgeDepth) and modelled by the low sun: its crest's slope and the baked relief
  * (`slopes`: render/bakeMaps.ts, slopeTexture) lean its hillsides to the light or into the shadow
  * band. `seed` moves each layer's hillsides along the line, so no two lines have the same ones.
@@ -872,7 +870,6 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       RIDGE_SPLAY: RIDGE_SPUR_SPLAY.toFixed(3),
       RELIEF_LAYER: RELIEF_LAYER.toFixed(1),
       ALONG: (-TRAVEL_SCREEN_X).toFixed(1),
-      HEAD_DEEP: RIDGE_HEAD_DEEP.toFixed(3),
       FORM_CREST: RIDGE_FORM.crest.toFixed(3),
       FORM_DARK: RIDGE_FORM.dark.toFixed(3),
       FORM_LIT: RIDGE_FORM.lit.toFixed(3),

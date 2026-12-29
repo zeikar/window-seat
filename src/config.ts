@@ -786,7 +786,7 @@ export const FAR_BAND_MAX = 3000;
 /**
  * How the baked relief (render/bakeMaps.ts, bakeRelief) lies on the ridge layers
  * (render/worldMaterials.ts), nearest first, from Medium up; on Low every layer is a calm silhouette, and
- * so are the two farther ones but for their mountains. For each: the tile's length along the ridge (m), which divides a far
+ * so are the two farther ones but where they are mountains. For each: the tile's length along the ridge (m), which divides a far
  * chunk's, so the hills run on across far chunks; whether it is the hillsides' tile (`spurs`: 5
  * across it, wooded) or the clumps' (12 across it), which are the tree line's crowns; and the
  * crest heights (m) between which it comes in. Only a tall hill has flanks to light: on a low one,
@@ -796,8 +796,8 @@ export const FAR_BAND_MAX = 3000;
 export const RIDGE_RELIEF: readonly { readonly tileM: number; readonly spurs: boolean; readonly crest: readonly [number, number] }[] = [
   { tileM: 50, spurs: false, crest: [0, 1] },
   { tileM: 1600 / 3, spurs: true, crest: [30, 36] },
-  { tileM: 800, spurs: true, crest: [78, 105] },
-  { tileM: 1600, spurs: true, crest: [205, 270] },
+  { tileM: 800, spurs: true, crest: [55, 88] },
+  { tileM: 1600, spurs: true, crest: [140, 205] },
 ];
 /** A hillside tile's length along the ridge over its height up the slope: how tall its spurs stand. */
 export const RIDGE_HILL_ASPECT = 1.7;
@@ -993,7 +993,7 @@ export const FOOT_WEEDS = { share: 0.7, heightM: [0.3, 0.62], wide: [0.8, 1.15],
  * hedge from `fromM` off it, `runM` long. Along the paddies orange daylilies flower, by this
  * share of them, in loose groups, wherever the grass isn't kept mown. All of it is midsummer's, as the ride is.
  */
-export const VERGE_HYDRANGEAS = { share: 0.6, fromM: 5, runM: [12, 40], row: { plant: 'hydrangea', pitchM: 1.45, share: 0.88, from: 13.4, to: 14.4, heightM: [0.95, 1.4], wide: [0.6, 0.72], drift: null } } as const;
+export const VERGE_HYDRANGEAS = { share: 0.6, fromM: 5, runM: [12, 40], row: { plant: 'hydrangea', pitchM: 1.45, share: 0.95, from: 13.4, to: 14.4, heightM: [0.95, 1.4], wide: [0.6, 0.72], drift: null } } as const;
 export const VERGE_DAYLILIES = {
   share: 0.45,
   rows: [
@@ -1048,55 +1048,99 @@ export const RIDGE_LAYERS: readonly {
 /**
  * The mountains (#272; world/mountains.ts). One in `share` of the line's `cellM` cells has a range, `halfM` to either side of
  * its middle, rising out of the plain's own ridges over `easeM`: kilometres, as the farthest ridge slides by so slowly.
- * Its middle is the one of `places` in the cell with the most open land before it, `viewM` to either side.
+ * Its middle is the one of `places` in the cell with the most open land before it, `viewM` to either side; where none is as
+ * open as `openFrom` (0–1), the cell has no range, for nobody would see it.
  *
- * In each of its ridge `layers` it has these peaks, the leading one first: how far off the middle, to the side the range
- * leans to or (below 0) the other; how high; and how far out its flank has fallen to about a third (m). A peak's tip is
- * round over `tipM`, two hills meet in a saddle filled by some `saddleM`, and the crest loses up to `rough` of its height
- * between spurs of `spurM`. The leading peak stands about a third of the way from the horizon to the top of the view
- * (under half of the way up the window as the rider sees it), and its tip just under the night's moon (palette.ts, NIGHT), which it so never hides; no foothill looks as high as it.
+ * A range is one of `kinds`: a cone with a shoulder, a long broken crest, or twin peaks. `leadM` is how high its leading peak
+ * stands (m). In each of its ridge `layers` it has these peaks, the leading one first in the farthest: how far off the
+ * middle, to the side that layer leans to or (below 0) the other; how high, as a share of the leading peak; and how far
+ * out its flank has fallen to about a third (m). The foothills stand across the peak's flanks, high enough to clear the
+ * woods before them and, as the eye sees them, always lower than the peak (0.45 of its height would look as high). A
+ * peak's tip is round over `tipM`, two hills meet in a saddle filled by some `saddleM`, no lower
+ * than `floor` of the plain's own ridge (at most the second share of the layer's leading peak), and the crest loses up to `rough`
+ * of its height between spurs of `spurM`. The highest leading peak stands about a third of the way from the horizon to the
+ * top of the view (under half of the way up the window as the rider sees it), and its tip just under the middle of the
+ * night's moon (palette.ts, NIGHT), so that at most the lower half of the moon goes behind it.
  */
 export const MOUNTAINS = {
   cellM: 13_000,
-  share: 0.85,
+  share: 0.95,
   places: 14,
   viewM: 1100,
+  openFrom: 0.45,
   halfM: [2900, 3700],
   easeM: 1500,
   tipM: 40,
   saddleM: 9,
+  floor: [0.8, 0.7],
   layers: [
+    { layer: 3, rough: 0.32, spurM: 430 },
+    { layer: 2, rough: 0.3, spurM: 260 },
+  ],
+  kinds: [
     {
-      layer: 3,
-      rough: 0.32,
-      spurM: 430,
-      peaks: [
-        { offM: [-150, 150], heightM: [258, 274], flankM: [560, 900] },
-        { offM: [330, 520], heightM: [212, 242], flankM: [600, 900] },
-        { offM: [-1000, -650], heightM: [185, 225], flankM: [600, 1000] },
-        { offM: [900, 1300], heightM: [160, 205], flankM: [600, 1000] },
-        { offM: [-2100, -1700], heightM: [140, 190], flankM: [600, 1000] },
-        { offM: [1900, 2300], heightM: [130, 180], flankM: [600, 1000] },
-      ],
+      leadM: [260, 274],
+      peaks: {
+        3: [
+          { offM: [-150, 150], high: [1, 1], flankM: [480, 1000] },
+          { offM: [330, 640], high: [0.74, 0.9], flankM: [500, 900] },
+          { offM: [-1200, -650], high: [0.66, 0.84], flankM: [600, 1000] },
+          { offM: [1000, 1500], high: [0.6, 0.8], flankM: [600, 1000] },
+          { offM: [-2100, -1700], high: [0.5, 0.7], flankM: [600, 1000] },
+          { offM: [1900, 2300], high: [0.5, 0.7], flankM: [600, 1000] },
+        ],
+        2: [
+          { offM: [150, 500], high: [0.35, 0.41], flankM: [380, 700] },
+          { offM: [-900, -450], high: [0.28, 0.38], flankM: [350, 600] },
+          { offM: [1100, 1600], high: [0.3, 0.4], flankM: [450, 700] },
+          { offM: [-1900, -1400], high: [0.28, 0.38], flankM: [450, 700] },
+        ],
+      },
     },
     {
-      layer: 2,
-      rough: 0.36,
-      spurM: 260,
-      peaks: [
-        { offM: [450, 750], heightM: [98, 116], flankM: [340, 540] },
-        { offM: [-900, -600], heightM: [62, 84], flankM: [350, 550] },
-        { offM: [1500, 1900], heightM: [75, 105], flankM: [450, 700] },
-        { offM: [-1900, -1500], heightM: [75, 105], flankM: [450, 700] },
-      ],
+      leadM: [240, 262],
+      peaks: {
+        3: [
+          { offM: [-350, 350], high: [1, 1], flankM: [500, 900] },
+          { offM: [650, 950], high: [0.82, 0.92], flankM: [600, 1000] },
+          { offM: [-950, -650], high: [0.8, 0.92], flankM: [600, 1000] },
+          { offM: [1300, 1700], high: [0.76, 0.9], flankM: [600, 1000] },
+          { offM: [-1800, -1350], high: [0.74, 0.88], flankM: [600, 1000] },
+          { offM: [2000, 2400], high: [0.6, 0.76], flankM: [600, 1000] },
+        ],
+        2: [
+          { offM: [-250, 250], high: [0.36, 0.41], flankM: [450, 800] },
+          { offM: [700, 1050], high: [0.3, 0.39], flankM: [400, 650] },
+          { offM: [-1100, -700], high: [0.3, 0.39], flankM: [400, 650] },
+          { offM: [1500, 2000], high: [0.3, 0.4], flankM: [450, 700] },
+        ],
+      },
+    },
+    {
+      leadM: [252, 272],
+      peaks: {
+        3: [
+          { offM: [-450, -250], high: [1, 1], flankM: [420, 700] },
+          { offM: [250, 500], high: [0.86, 0.93], flankM: [420, 750] },
+          { offM: [-1500, -1100], high: [0.6, 0.78], flankM: [600, 1000] },
+          { offM: [1100, 1500], high: [0.6, 0.78], flankM: [600, 1000] },
+          { offM: [-2200, -1900], high: [0.5, 0.7], flankM: [600, 1000] },
+          { offM: [1900, 2300], high: [0.5, 0.7], flankM: [600, 1000] },
+        ],
+        2: [
+          { offM: [-150, 250], high: [0.34, 0.4], flankM: [350, 600] },
+          { offM: [650, 1000], high: [0.3, 0.4], flankM: [380, 650] },
+          { offM: [-1000, -650], high: [0.28, 0.38], flankM: [380, 650] },
+          { offM: [-2000, -1500], high: [0.28, 0.38], flankM: [450, 700] },
+        ],
+      },
     },
   ],
 } as const satisfies {
-  readonly layers: readonly {
-    readonly layer: number;
-    readonly rough: number;
-    readonly spurM: number;
-    readonly peaks: readonly { readonly offM: readonly [number, number]; readonly heightM: readonly [number, number]; readonly flankM: readonly [number, number] }[];
+  readonly layers: readonly { readonly layer: 2 | 3; readonly rough: number; readonly spurM: number }[];
+  readonly kinds: readonly {
+    readonly leadM: readonly [number, number];
+    readonly peaks: Readonly<Record<2 | 3, readonly { readonly offM: readonly [number, number]; readonly high: readonly [number, number]; readonly flankM: readonly [number, number] }[]>>;
   }[];
   readonly [key: string]: unknown;
 };
@@ -1973,13 +2017,13 @@ export const RIDGE_SKY_LIFT = 1;
 export const RIDGE_FOOT_HAZE_M = 200;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 /**
- * A mountain (#272; world/mountains.ts) stands with its head clear of the haze the plain's ridges lie in: between the first two heights
- * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth, so it is a deeper blue over a paler foot. The two
- * nearer layers have no mountains, and only the highest of the plain's own ridges reach into it.
+ * A mountain (#272; world/mountains.ts) stands clear of the haze the plain's ridges lie in: between the first two heights
+ * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth. There it has the hour's own
+ * colours for a mountain (palette.ts, mountain), darker than the sky it reaches up into, or it would look like glass. The
+ * heights are low, so its pale foot lies behind the woods or just over them, and what shows is one solid body; the farther
+ * peak keeps the more haze, so the foothills part from it. The two nearer layers have no mountains.
  */
-export const RIDGE_CLEAR: readonly (readonly [from: number, to: number, share: number])[] = [[1000, 1001, 0], [1000, 1001, 0], [75, 120, 0.4], [160, 255, 0.7]];
-/** How far (0–1) a mountain's head has the hour's colours of the ridge layer before its own, or by day it would be paler than the sky it stands against. */
-export const RIDGE_HEAD_DEEP = 0.9;
+export const RIDGE_CLEAR: readonly (readonly [from: number, to: number, share: number])[] = [[0, 1, 0], [0, 1, 0], [20, 55, 0.9], [40, 110, 0.82]];
 
 // Tunnels (world/tunnel.ts, render/tunnelLayers.ts, render/tunnelGlass.ts)
 //
@@ -2870,7 +2914,7 @@ export const WOOD_EDGES = {
   sugi: [
     { plant: 'under', pitchM: 6, stray: 0.45, share: 0.6, from: 1.2, to: 3 },
     { plant: 'broadleaf', pitchM: 19, stray: 0.4, share: 0.5, from: 3.6, to: 5, heightM: [7, 10.5] },
-    { plant: 'cedar', pitchM: 4.6, stray: 0.4, share: 0.88, from: 4, to: 7, heightM: [8.5, 15] },
+    { plant: 'cedar', pitchM: 4.6, stray: 0.4, share: 0.95, from: 4, to: 7, heightM: [8.5, 15] },
     { plant: 'cedar', pitchM: 5, stray: 0.4, share: 0.92, from: 8.5, to: 12, heightM: [13, 19] },
   ],
   bamboo: [{ plant: 'cane', pitchM: 3.7, stray: 0.3, share: 0.92, from: 2, to: 4 }],

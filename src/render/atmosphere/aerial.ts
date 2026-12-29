@@ -177,16 +177,21 @@ export function ridgeFootHeight(layer: number): number {
  * The optical depth of a point of a ridge layer at a height above the ground (m): the layer's
  * own ({@link ridgeFogDepth}), and the ground haze's at its foot: its density at the eye's
  * height over RIDGE_FOOT_HAZE_M, thinning up the layer's slopes ({@link ridgeFootHeight}).
- * The layer's own thins before a mountain's head ({@link ridgeHead}). Mirrors the ridge material's.
+ * The layer's own thins before a mountain's head ({@link ridgeHead}); `raised` is how far the ridge
+ * is a mountain there. Mirrors the ridge material's.
  */
-export function ridgeDepth(look: Look, layer: number, height: number): number {
+export function ridgeDepth(look: Look, layer: number, height: number, raised = 0): number {
   const foot = look.uniforms.uFogDensity.value * RIDGE_FOOT_HAZE_M * Math.exp((-3 * Math.max(height, 0)) / ridgeFootHeight(layer));
-  return ridgeFogDepth(layer) * (1 - (RIDGE_CLEAR[layer]?.[2] ?? 0) * ridgeHead(layer, height)) + foot;
+  return ridgeFogDepth(layer) * (1 - (RIDGE_CLEAR[layer]?.[2] ?? 0) * ridgeHead(layer, height, raised)) + foot;
 }
 
-/** How far (0–1) a point of a ridge layer at a height above the ground (m) stands clear of its haze, as a mountain's head (RIDGE_CLEAR). Mirrors the ridge material's. */
-export function ridgeHead(layer: number, height: number): number {
+/**
+ * How far (0–1) a point of a ridge layer at a height above the ground (m) is a mountain's head, clear of the haze and in
+ * the hour's colours for one (RIDGE_CLEAR), where the ridge is a mountain by `raised` (0–1; world/mountains.ts,
+ * mountainShare). Mirrors the ridge material's.
+ */
+export function ridgeHead(layer: number, height: number, raised: number): number {
   const [from, to] = RIDGE_CLEAR[layer] ?? [0, 1];
   const t = Math.min(Math.max((height - from) / (to - from), 0), 1);
-  return t * t * (3 - 2 * t);
+  return raised * t * t * (3 - 2 * t);
 }
