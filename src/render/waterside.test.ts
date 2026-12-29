@@ -12,7 +12,7 @@ import {
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { segmentStretches, stretchCore, type BiomeStretch } from '../world/biomes';
-import { shoreLateral } from '../world/coast';
+import { openSea } from '../world/coast';
 import { generateChunk } from '../world/generate';
 import { nextFeature, type LineFeature } from '../world/line';
 import { generateRivers, RIVER_ROWS, riverValley, VALLEY_KNOTS, VALLEY_ROWS } from '../world/river';
@@ -220,7 +220,7 @@ describe('river valleys, bridges and the coast in the world', () => {
       const pos = positions(sea);
       let any = false;
       for (let s = 0; s * COAST_SAMPLE_STEP <= FAR_CHUNK_LENGTH; s++) {
-        const shore = shoreLateral(seed, f * FAR_CHUNK_LENGTH + s * COAST_SAMPLE_STEP);
+        const shore = openSea(seed, f * FAR_CHUNK_LENGTH + s * COAST_SAMPLE_STEP);
         if (shore !== null) any = true;
         // Sample s: beach's two edges, then the sea's, from the band's inner edge out to the horizon.
         const lateral = (j: number) => -(pos[(s * 4 + j) * 3 + 2] ?? NaN);
@@ -235,6 +235,22 @@ describe('river valleys, bridges and the coast in the world', () => {
       }
       expect(sea.geometry.drawRange.count > 0).toBe(any);
       if (any) farSea++;
+      // Its straight stretches are long pieces, few of them, and they cover all of it between the samples and no more.
+      const at = (sea.geometry.index as BufferAttribute).array;
+      let drawn = 0;
+      for (let k = 0; k < sea.geometry.drawRange.count; k += 3) {
+        const [a, b, c] = [at[k]!, at[k + 1]!, at[k + 2]!].map((v) => [pos[v * 3]!, pos[v * 3 + 2]!]) as [number[], number[], number[]];
+        const area = Math.abs((b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!)) / 2;
+        // The white water round a headland's foot lies over it.
+        if (Math.max(at[k]!, at[k + 1]!, at[k + 2]!) < (FAR_CHUNK_LENGTH / COAST_SAMPLE_STEP + 1) * 4) drawn += area;
+      }
+      let whole = 0;
+      for (let s = 0; s * COAST_SAMPLE_STEP < FAR_CHUNK_LENGTH; s++) {
+        const across = (i: number): number => pos[i * 4 * 3 + 2]! - pos[(i * 4 + 3) * 3 + 2]!;
+        whole += ((across(s) + across(s + 1)) / 2) * COAST_SAMPLE_STEP;
+      }
+      expect(Math.abs(drawn - whole)).toBeLessThanOrEqual(1e-4 * whole + 1);
+      expect(sea.geometry.drawRange.count / 3).toBeLessThan(0.5 * 4 * (FAR_CHUNK_LENGTH / COAST_SAMPLE_STEP));
     }
     expect(farSea).toBeGreaterThan(0);
     // In the coast's core the middle band's sea runs out to its outer edge, where the far sea begins.

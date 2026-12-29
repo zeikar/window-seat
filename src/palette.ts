@@ -220,6 +220,10 @@ export interface Palette {
   readonly waterMirror: number;
   /** How much of the towers' own painting lies in it, over all that (0–1; render/water/cloudMirror.ts). */
   readonly waterCloud: number;
+  /** What the open sea takes of that paint, far off and deep (a tint over it), its water between the shallows and the deep, and how much of the light's path lies on it in sparks (1 for the summer noon's; render/water/seaPaint.ts). */
+  readonly seaTint: number;
+  readonly seaMid: number;
+  readonly seaGlitter: number;
 
   // Inside the carriage (#66; render/light/cabin.ts).
   /** The ceiling lights: on what is turned to them, in the shadow band, and in every band; and how strong they are beside the window. */
@@ -371,6 +375,9 @@ export const GOLDEN_HOUR: Palette = {
   waterPaint: 0.75,
   waterMirror: 0.82,
   waterCloud: 0,
+  seaTint: 0xe8ecf4,
+  seaMid: 0x3a80d4,
+  seaGlitter: 2.5,
 
   cabinLit: 0xfff4e0,
   cabinShade: 0x7488c0,
@@ -480,6 +487,9 @@ export const SUMMER_DAY: Palette = {
   waterPaint: 0.85,
   waterMirror: 0.8,
   waterCloud: 0.6,
+  seaTint: 0x62b2dc,
+  seaMid: 0x0898c2,
+  seaGlitter: 1,
 
   cabinLit: 0xffffff,
   cabinShade: 0x86a4d0,
@@ -567,6 +577,9 @@ export const DUSK: Palette = {
   waterAcross: 0x5e62a2,
   waterSunward: 0xdc8468,
   waterDeep: 0x26367a,
+  seaTint: 0xe8ecf4,
+  seaMid: 0x4a64b8,
+  seaGlitter: 1.2,
 
   cabinLit: 0xffecd0,
   cabinShade: 0x6a74a8,
@@ -646,6 +659,9 @@ export const NIGHT: Palette = {
   waterAcross: 0x2a4a88,
   waterSunward: 0x5a7cb0,
   waterDeep: 0x122454,
+  seaTint: 0xe8ecf4,
+  seaMid: 0x3a68b4,
+  seaGlitter: 0.9,
 
   cabinShade: 0x545e90,
   cabinLamp: 0.55,
@@ -672,7 +688,7 @@ export const NIGHT: Palette = {
 // what is wet is deep and full of colour. The sun, or the moon, stands where it stood, unseen.
 
 /** No light but the sky's. */
-const NO_SUN = { sunGlow: 0x010101, rimIntensity: 0, specularIntensity: 0, skyGlow: 0, discOut: 0, stars: 0, shaftStrength: 0, cabinSunLevel: 0, waterCloud: 0, cloudCover: 1, cloudShadow: 0 } as const;
+const NO_SUN = { sunGlow: 0x010101, rimIntensity: 0, specularIntensity: 0, skyGlow: 0, discOut: 0, stars: 0, shaftStrength: 0, cabinSunLevel: 0, waterCloud: 0, seaGlitter: 0, cloudCover: 1, cloudShadow: 0 } as const;
 
 /** Rain in the afternoon: a bright silver sky, vivid wet greens under it, and the hills sunk in white mist. */
 export const RAINY_DAY: Palette = {
@@ -724,6 +740,8 @@ export const RAINY_DAY: Palette = {
   waterAcross: 0xc6dedd,
   waterSunward: 0xd0e6e4,
   waterDeep: 0x86aeb0,
+  seaTint: 0xc0d4d8,
+  seaMid: 0x8ab8bc,
 
   cabinShade: 0x7e98ac,
   cabinLamp: 1.15,
@@ -784,6 +802,8 @@ export const RAINY_GOLDEN: Palette = {
   waterAcross: 0xbdbcba,
   waterSunward: 0xeed4a8,
   waterDeep: 0x74889a,
+  seaTint: 0xccd0d8,
+  seaMid: 0x8098ac,
 
   cabinCeiling: 0xf2f3f6,
   cabinSky: 0xf0e0cc,
@@ -941,6 +961,8 @@ export const WATERSIDE = {
   /** The sea: a deeper, bluer water than the river, so it stands apart from the sky at the horizon, turquoise over the sand, and dark enough that its waves show under a pale sky. */
   seaWater: 0x0f62b4,
   seaShallow: 0x34bcbc,
+  /** The stones and the weed on its bed, seen through the shallows. */
+  seaBed: 0x2a6a72,
   /** The surf breaking along the waterline. */
   surf: 0xfdf8ec,
   /** Tint over the grass on the valley floor and sides: a lush meadow. */
@@ -959,6 +981,8 @@ export const WATERSIDE = {
  * own light (the hour's `cabin` colours) shades them, from its own direction (config.ts).
  */
 export const CARRIAGE = {
+  /** The sun's light as the sea casts it up into the car, over the sun's own colour (render/light/seaLight.ts). */
+  seaCast: 0xffe4b4,
   /** Off-white painted panels: the wall around the window. */
   wall: 0xedecee,
   /** Light grey metal: the window frame and mullion, panel seams and poster frames. */

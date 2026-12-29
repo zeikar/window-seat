@@ -1,6 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Mesh, type ShaderMaterial } from 'three';
 import {
-  BEACH_WIDTH_M,
   CHUNK_LENGTH,
   COAST_SAMPLE_STEP,
   MIDDLE_BAND_MAX,
@@ -10,8 +9,9 @@ import {
   SEA_WALL_TOP_M,
 } from '../config';
 import { ALBEDO } from '../palette';
-import { seaWallPieces, shoreLateral, type SeaWall, type ShoreSample } from '../world/coast';
-import { shoreOpen } from '../world/coastFeatures';
+import { beachFrom, openSea, seaWallPieces, shoreLateral, type SeaWall, type ShoreSample, turnBetween, waterlineOf } from '../world/coast';
+import { bayIn, HEADLAND_COLUMNS, headlandFoot, headlandOf } from '../world/bay';
+import { COAST_PART_SIZE, seaFrontAt, shoreOpen } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { MAX_CROSSINGS } from './crossings';
@@ -55,23 +55,69 @@ function float32(g: BufferGeometry, name: string): Float32Array {
   return (g.getAttribute(name) as BufferAttribute).array as Float32Array;
 }
 
+/**
+ * The water about the foot of a rock (#301), over the sea's own: rows of points from under it outwards, at these distances (m) from its foot, and how
+ * far from a waterline the shader takes them to be, so the shore's surf breaks along it. The last row is as far as the sea there is, and so meets it unseen.
+ */
+const FOOT_ROWS: readonly (readonly [out: number, edge: number])[] = [[-1.5, 1.9], [3.5, 5.5], [9, 12], [20, 1e4]];
+/** How much of the open shore's surf and wandering it has, and how far over the sea it lies (m). */
+const FOOT_OPEN = 0.25;
+const FOOT_LIFT_M = 0.05;
+/** The most points along the feet in a slot of the middle band, and of the far one. */
+export const MAX_FOOT_POINTS = 260;
+export const MAX_FAR_FOOT_POINTS = HEADLAND_COLUMNS;
+/** The points about one rock. */
+const ROCK_POINTS = 13;
+
+/** A point of a foot: where it is (chunk-local, lateral), and the way out from it. */
+export interface FootPoint {
+  readonly x: number;
+  readonly lateral: number;
+  readonly outX: number;
+  readonly outLateral: number;
+}
+
+/** The feet of a chunk's rocks in the sea, each a round of points. */
+export function rockFeet(chunk: Pick<ChunkDescription, 'middle'>): FootPoint[][] {
+  return chunk.middle.coastParts
+    .filter((p) => p.kind === 'crag' || p.kind === 'rock')
+    .map((p) => {
+      const [hx, hz] = COAST_PART_SIZE[p.kind];
+      const [cos, sin] = [Math.cos(p.rotation), Math.sin(p.rotation)];
+      return Array.from({ length: ROCK_POINTS }, (_, i) => {
+        const a = (i / (ROCK_POINTS - 1)) * 2 * Math.PI;
+        const [x, z] = [hx * p.scale * 0.8 * Math.cos(a), hz * p.scale * 0.8 * Math.sin(a)];
+        const [wx, wz] = [x * cos + z * sin, -x * sin + z * cos];
+        const long = Math.hypot(wx, wz);
+        return { x: p.x + wx, lateral: p.lateral - wz, outX: wx / long, outLateral: -wz / long };
+      });
+    });
+}
+
 /** The beach and the sea, between lateral distances `lo` and `hi`. */
 class CoastSurface {
   readonly mesh: Mesh;
+  /** Points along the feet of rocks written since the last start, and how many of them each foot has. */
+  private feet: number[] = [];
 
   constructor(
     material: ShaderMaterial,
     private readonly samples: number,
     private readonly lo: number,
     private readonly hi: number,
+    private readonly footPoints: number,
   ) {
-    const g = dynamicGeometry(samples * SURFACE_VERTICES, { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 }, new Array<number>((samples - 1) * SURFACE_PAIRS.length * 6).fill(0));
+    const g = dynamicGeometry(
+      samples * SURFACE_VERTICES + footPoints * FOOT_ROWS.length,
+      { position: 3, normal: 3, uv: 2, aKind: 1, aEdge: 1, aDry: 1 },
+      new Array<number>(((samples - 1) * SURFACE_PAIRS.length + footPoints * (FOOT_ROWS.length - 1)) * 6).fill(0),
+    );
     (g.getIndex() as BufferAttribute).setUsage(DynamicDrawUsage);
     this.mesh = new Mesh(g, material);
   }
 
-  /** Write sample `i` at chunk-local `x` with the waterline at `shore` (null: no sea), its shore so `open` (0–1). */
-  write(i: number, x: number, shore: number | null, open: number): void {
+  /** Write sample `i` at chunk-local `x` with the sand from `sand` to the waterline at `shore` (null: no sea), its shore so `open` (0–1). */
+  write(i: number, x: number, sand: number, shore: number | null, open: number): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
@@ -81,7 +127,7 @@ class CoastSurface {
     const dry = float32(g, 'aDry');
     const clamp = (l: number): number => Math.min(Math.max(l, this.lo), this.hi);
     const laterals: readonly number[] =
-      shore === null ? [this.hi, this.hi, this.hi, this.hi] : [clamp(shore - BEACH_WIDTH_M), clamp(shore), clamp(shore), this.hi];
+      shore === null ? [this.hi, this.hi, this.hi, this.hi] : [clamp(sand), clamp(shore), clamp(shore), this.hi];
     for (let j = 0; j < SURFACE_VERTICES; j++) {
       const v = i * SURFACE_VERTICES + j;
       const l = laterals[j] ?? this.hi;
@@ -99,20 +145,84 @@ class CoastSurface {
     }
   }
 
-  /** Join the first `count` samples, by the pieces of beach and sea that have any width in this band. */
-  finish(count: number): void {
+  /** Leave out the feet written before. */
+  clearFeet(): void {
+    this.feet = [];
+  }
+
+  /** Lay the surf about a rock's foot; `edgeAt` is how far out from the coast's waterline a place is. One past the slot's room is left out whole. */
+  foot(points: readonly FootPoint[], edgeAt: (x: number, lateral: number) => number): void {
+    const before = this.feet.reduce((sum, n) => sum + n, 0);
+    if (before + points.length > this.footPoints) return;
+    this.feet.push(points.length);
+    const g = this.mesh.geometry;
+    const [pos, nor, uv, kind, edge, dry] = ['position', 'normal', 'uv', 'aKind', 'aEdge', 'aDry'].map((name) => float32(g, name)) as [Float32Array, Float32Array, Float32Array, Float32Array, Float32Array, Float32Array];
+    points.forEach((p, i) => {
+      FOOT_ROWS.forEach(([out, from], j) => {
+        const v = this.samples * SURFACE_VERTICES + (before + i) * FOOT_ROWS.length + j;
+        // As far out as there is sea: a rock near the shore has less of it.
+        let reach = out;
+        for (let n = 0; n < 5 && j > 0 && edgeAt(p.x + p.outX * reach, p.lateral + p.outLateral * reach) < 1; n++) reach *= 0.55;
+        const [x, l] = [p.x + p.outX * reach, p.lateral + p.outLateral * reach];
+        pos.set([x, SEA_LIFT_M + FOOT_LIFT_M * (1 - j / FOOT_ROWS.length), -l], v * 3);
+        nor.set([0, 1, 0], v * 3);
+        uv.set([x, l], v * 2);
+        kind[v] = SURFACE_WATER;
+        edge[v] = Math.max(Math.min(from, edgeAt(x, l)), FOOT_ROWS[0]![1]);
+        dry[v] = j === FOOT_ROWS.length - 1 ? 0 : FOOT_OPEN;
+      });
+    });
+  }
+
+  /** Whether samples `i` to `j` lie in one straight piece, those between them on the lines between the two, and as open. */
+  private straight(i: number, j: number): boolean {
+    const pos = float32(this.mesh.geometry, 'position');
+    const dry = float32(this.mesh.geometry, 'aDry');
+    const edge = float32(this.mesh.geometry, 'aEdge');
+    for (let k = i + 1; k < j; k++) {
+      const t = (k - i) / (j - i);
+      for (let v = 0; v < SURFACE_VERTICES; v++) {
+        const [a, b, c] = [i, j, k].map((s) => s * SURFACE_VERTICES + v) as [number, number, number];
+        for (const [data, at, near] of [[pos, 3, 0.02], [edge, 1, 0.05], [dry, 1, 0.01]] as const) {
+          const o = at === 3 ? 2 : 0;
+          if (Math.abs(data[a * at + o]! * (1 - t) + data[b * at + o]! * t - data[c * at + o]!) > near) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** Join the first `count` samples, by the pieces of beach and sea that have any width in this band; up to `most` steps are one where they are straight. */
+  finish(count: number, most = 1): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const index = g.getIndex() as BufferAttribute;
     const wide = (a: number, b: number): boolean => pos[a * 3 + 2] !== pos[b * 3 + 2];
     let n = 0;
-    for (let i = 0; i + 1 < Math.min(count, this.samples); i++) {
+    const last = Math.min(count, this.samples) - 1;
+    for (let i = 0, next = 0; i < last; i = next) {
+      next = i + 1;
+      for (let step = 2; step <= most && i + step <= last && this.straight(i, i + step); step++) next = i + step;
       for (const [a, b] of SURFACE_PAIRS) {
         const p = i * SURFACE_VERTICES;
-        const q = p + SURFACE_VERTICES;
+        const q = next * SURFACE_VERTICES;
         if (!wide(p + a, p + b) && !wide(q + a, q + b)) continue;
         for (const v of [p + a, q + a, q + b, p + a, q + b, p + b]) index.setX(n++, v);
       }
+    }
+    let from = this.samples * SURFACE_VERTICES;
+    for (const points of this.feet) {
+      // Facing up, whichever way round the foot was given.
+      const [a, b, c] = [0, FOOT_ROWS.length, FOOT_ROWS.length - 1].map((o) => [pos[(from + o) * 3]!, pos[(from + o) * 3 + 2]!]) as [number[], number[], number[]];
+      const up = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!) < 0;
+      for (let i = 0; i + 1 < points; i++) {
+        for (let j = 0; j + 1 < FOOT_ROWS.length; j++) {
+          const p = from + i * FOOT_ROWS.length + j;
+          const q = p + FOOT_ROWS.length;
+          for (const v of up ? [p, q, q + 1, p, q + 1, p + 1] : [p, q + 1, q, p, p + 1, q + 1]) index.setX(n++, v);
+        }
+      }
+      from += points * FOOT_ROWS.length;
     }
     index.needsUpdate = true;
     for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
@@ -120,6 +230,26 @@ class CoastSurface {
     if (n > 0) g.computeBoundingSphere();
     setDrawn(this.mesh, n > 0);
   }
+}
+
+/** How far the shore's waves still come in where it has turned so far away from the line (ShoreSample.turn): they run along it, so past its corner there are none. */
+function facesSea(turn: number): number {
+  const t = Math.min(Math.max((Math.sqrt(1 - turn * turn) - 0.45) / 0.45, 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+/** Write sample `i` of a slot whose own `start` its `x` counts from. */
+function writeShore(surface: CoastSurface, i: number, s: ShoreSample, seed: number, start: number): void {
+  if (s.shore === null) surface.write(i, s.x, 0, null, 1);
+  else surface.write(i, s.x, beachFrom({ shore: s.shore, front: s.front }), waterlineOf({ shore: s.shore, bay: s.bay }), shoreOpen(seed, start + s.x) * facesSea(s.turn));
+}
+
+/** How far out from the coast's waterline a place is, chunk-local; nothing on the land behind its ends. */
+function edgeFrom(seed: number, start: number): (x: number, lateral: number) => number {
+  return (x, lateral) => {
+    const shore = shoreLateral(seed, start + x);
+    return shore === null ? 0 : lateral - waterlineOf({ shore, bay: seaFrontAt(seed, start + x).bay });
+  };
 }
 
 /**
@@ -160,12 +290,16 @@ class SeaWallMesh {
     this.outline.name = 'sea-wall-outline';
   }
 
-  /** Write one end's cross-section of piece `i` (end 0 or 1) at chunk-local `x`, and its cap (or a degenerate one). */
+  /**
+   * Write one end's cross-section of piece `i` (end 0 or 1) at chunk-local `x`, and its cap (or a degenerate one). Its faces look the way the wall
+   * has turned there, or the sun would be taken to stand full on a face it grazes, and the shadow map would hatch it.
+   */
   private writeEnd(i: number, end: 0 | 1, x: number, wall: SeaWall, cap: boolean): void {
     const g = this.mesh.geometry;
     const pos = float32(g, 'position');
     const nor = float32(g, 'normal');
-    const { lateral0: l0, lateral1: l1, height: h } = wall;
+    const { lateral0: l0, lateral1: l1, height: h, turn } = wall;
+    const facing = Math.sqrt(1 - turn * turn);
     const top = l0 + SEA_WALL_TOP_M;
     const slope = Math.hypot(l1 - top, h) || 1;
     const set = (v: number, l: number, y: number, nx: number, ny: number, nz: number): void => {
@@ -178,12 +312,12 @@ class SeaWallMesh {
     };
     // Landward face (towards the window), flat top, seaward slope.
     const v = i * PIECE_VERTICES + end * WALL_VERTICES;
-    set(v, l0, 0, 0, 0, 1);
-    set(v + 1, l0, h, 0, 0, 1);
+    set(v, l0, 0, turn, 0, facing);
+    set(v + 1, l0, h, turn, 0, facing);
     set(v + 2, l0, h, 0, 1, 0);
     set(v + 3, top, h, 0, 1, 0);
-    set(v + 4, top, h, 0, (l1 - top) / slope, -h / slope);
-    set(v + 5, l1, 0, 0, (l1 - top) / slope, -h / slope);
+    set(v + 4, top, h, (-turn * h) / slope, (l1 - top) / slope, (-facing * h) / slope);
+    set(v + 5, l1, 0, (-turn * h) / slope, (l1 - top) / slope, (-facing * h) / slope);
     // The cap: the cross-section, or all four corners on one point where the wall runs on.
     const c = i * PIECE_VERTICES + 2 * WALL_VERTICES + end * 4;
     const nx = end === 0 ? -1 : 1;
@@ -221,7 +355,7 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
 
   constructor(water: ShaderMaterial, concrete: ShaderMaterial, outline: ShaderMaterial) {
     this.object.name = 'coast';
-    this.surface = new CoastSurface(water, CHUNK_SAMPLES, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX);
+    this.surface = new CoastSurface(water, CHUNK_SAMPLES, MIDDLE_BAND_MIN, MIDDLE_BAND_MAX, MAX_FOOT_POINTS);
     this.surface.mesh.name = 'shore';
     this.wall = new SeaWallMesh(concrete, outline);
     this.object.add(this.surface.mesh, this.wall.mesh, this.wall.outline);
@@ -232,8 +366,10 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
     const count = Math.min(shore.length, CHUNK_SAMPLES);
     for (let i = 0; i < count; i++) {
       const s = shore[i] as ShoreSample;
-      this.surface.write(i, s.x, s.shore, shoreOpen(chunk.seed, chunk.start + s.x));
+      writeShore(this.surface, i, s, chunk.seed, chunk.start);
     }
+    this.surface.clearFeet();
+    if (count > 0) for (const foot of rockFeet(chunk)) this.surface.foot(foot, edgeFrom(chunk.seed, chunk.start));
     this.surface.finish(count);
     this.wall.build(chunk);
   }
@@ -245,13 +381,16 @@ class CoastMiddleLayer implements FeatureLayer<ChunkDescription> {
   }
 }
 
+/** The most samples of the far sea joined in one step. */
+const FAR_STEPS = 16;
+
 class CoastFarLayer implements FeatureLayer<FarChunk> {
   readonly object = new Group();
   readonly surface: CoastSurface;
 
   constructor(water: ShaderMaterial) {
     this.object.name = 'far-coast';
-    this.surface = new CoastSurface(water, FAR_SAMPLES, MIDDLE_BAND_MAX, SEA_OUTER_M);
+    this.surface = new CoastSurface(water, FAR_SAMPLES, MIDDLE_BAND_MAX, SEA_OUTER_M, MAX_FAR_FOOT_POINTS);
     this.surface.mesh.name = 'sea';
     this.object.add(this.surface.mesh);
   }
@@ -259,13 +398,22 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
   build(far: FarChunk): void {
     // The far chunk's shoreline, on the chunks' sampling grid; none at all when it has no sea.
     let sea = false;
+    // Past the coast's ends it lies open beyond their capes.
+    let before = openSea(far.seed, far.start - COAST_SAMPLE_STEP);
+    let shore = openSea(far.seed, far.start);
     for (let i = 0; i < FAR_SAMPLES; i++) {
       const x = i * COAST_SAMPLE_STEP;
-      const shore = shoreLateral(far.seed, far.start + x);
+      const after = openSea(far.seed, far.start + x + COAST_SAMPLE_STEP);
       if (shore !== null) sea = true;
-      this.surface.write(i, x, shore, shore === null ? 1 : shoreOpen(far.seed, far.start + x));
+      writeShore(this.surface, i, { x, shore, turn: turnBetween(before, shore, after), ...(shore === null ? { front: 0, bay: 0 } : seaFrontAt(far.seed, far.start + x)) }, far.seed, far.start);
+      before = shore;
+      shore = after;
     }
-    this.surface.finish(sea ? FAR_SAMPLES : 0);
+    this.surface.clearFeet();
+    const bay = bayIn(far.seed, far.start, far.start + far.length);
+    if (bay) this.surface.foot(headlandFoot(headlandOf(far.seed, bay)).map((p) => ({ ...p, x: p.x - far.start })), edgeFrom(far.seed, far.start));
+    // Far off its shore is long straight lines, and most of it the band's own edge.
+    this.surface.finish(sea ? FAR_SAMPLES : 0, FAR_STEPS);
   }
 
   dispose(): void {
@@ -274,10 +422,11 @@ class CoastFarLayer implements FeatureLayer<FarChunk> {
 }
 
 /** One water material per band's kind, its water moved once a frame. */
-function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0]): ShaderMaterial {
+function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0], over: boolean): ShaderMaterial {
   return createWatersideMaterial(context.look, context.textures, {
     water: 'sea',
     surf: true,
+    over,
   });
 }
 
@@ -285,13 +434,13 @@ function seaMaterial(context: Parameters<LayerKind<unknown>['setup']>[0]): Shade
 export const coastLayer: LayerKind<ChunkDescription> = {
   name: 'coast',
   setup(context): LayerFactory<ChunkDescription> {
-    const water = seaMaterial(context);
+    const water = seaMaterial(context, false);
     const concrete = createSurfaceMaterial(context.look, 'concrete', { color: ALBEDO.concrete[2], ink: 'solid' });
     const outline = createOutlineMaterial(context.look, ALBEDO.concrete[2], { large: true });
     return {
       create: () => new CoastMiddleLayer(water, concrete, outline),
       update(frame) {
-        advanceWater(water, 'sea', frame.time);
+        advanceWater(water, 'sea', frame.time, frame.distance);
       },
       dispose() {
         water.dispose();
@@ -306,11 +455,11 @@ export const coastLayer: LayerKind<ChunkDescription> = {
 export const seaLayer: LayerKind<FarChunk> = {
   name: 'sea',
   setup(context): LayerFactory<FarChunk> {
-    const water = seaMaterial(context);
+    const water = seaMaterial(context, true);
     return {
       create: () => new CoastFarLayer(water),
       update(frame) {
-        advanceWater(water, 'sea', frame.time);
+        advanceWater(water, 'sea', frame.time, frame.distance);
       },
       dispose() {
         water.dispose();

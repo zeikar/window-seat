@@ -435,7 +435,8 @@ describe('the village and forest layers', () => {
     // The opening's paddies: no village in view.
     world.prime(500);
     for (const slot of world.middle.slots) {
-      for (const layer of slot.layers) expect(layer.update).toBeUndefined();
+      // But a lighthouse's lamp, which turns (render/lamps.ts).
+      for (const layer of slot.layers) if (layer.object.name !== 'lamps') expect(layer.update, layer.object.name).toBeUndefined();
     }
     // There are no machines here, but their mesh is still drawn (with no instances),
     // so the atlas and its shader are ready before the first village.

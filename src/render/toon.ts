@@ -85,6 +85,10 @@ export interface LookUniforms {
   /** The water's paint (render/water/waterShading.ts): away from the sun, across, towards it, and what it deepens to; its share of what is mirrored, and the least that mirrors. */
   uWaterPaint: IUniform<Color[]>;
   uWaterMirror: IUniform<Vector3>;
+  /** The sea's own (render/water/seaPaint.ts): the tint over that paint, its water between shallow and deep, and how much of the light's path lies on it in sparks. */
+  uSeaTint: IUniform<Color>;
+  uSeaMid: IUniform<Color>;
+  uSeaGlitter: IUniform<number>;
   /** The ramp's two band edges in `N·L` (mid, lit), for the surface material's analytic ramp. */
   uRampEdges: IUniform<Vector2>;
   /** How far a band blends into the next to either side of its edge (`N·L`); 0 is crisp. */
@@ -115,6 +119,8 @@ export interface LookUniforms {
   /** The sun through a great tree's leaves (light/leafLight.ts), on the land and in the carriage: where it is, how deep its shade, how still it lies, and the wind's phase. */
   uLeafAt: IUniform<Vector4>;
   uLeafCabin: IUniform<Vector4>;
+  /** The sun off the water in the carriage (light/seaLight.ts): how strong it is, and how far on in its round. */
+  uSeaCabin: IUniform<Vector2>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -253,6 +259,9 @@ export function createLook(palette: Palette): Look {
     uTreeTones: { value: [new Color(), new Color()] },
     uWaterPaint: { value: [new Color(), new Color(), new Color(), new Color()] },
     uWaterMirror: { value: new Vector3() },
+    uSeaTint: color(),
+    uSeaMid: color(),
+    uSeaGlitter: { value: 0 },
     uRampEdges: { value: new Vector2() },
     uRampSoft: { value: 0 },
     uRampLevels: { value: new Vector3() },
@@ -269,6 +278,7 @@ export function createLook(palette: Palette): Look {
     uCloudAt: { value: new Vector2() },
     uLeafAt: { value: new Vector4() },
     uLeafCabin: { value: new Vector4() },
+    uSeaCabin: { value: new Vector2() },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },
@@ -369,6 +379,9 @@ export function applyPalette(look: Look, palette: Palette): void {
   water[2]!.set(palette.waterSunward);
   water[3]!.set(palette.waterDeep);
   u.uWaterMirror.value.set(palette.waterPaint, palette.waterMirror, palette.waterCloud);
+  u.uSeaTint.value.set(palette.seaTint);
+  u.uSeaMid.value.set(palette.seaMid);
+  u.uSeaGlitter.value = palette.seaGlitter;
   const [shadow, mid, lit] = palette.ramp;
   u.uRampEdges.value.set(mid.from, lit.from);
   u.uRampSoft.value = palette.rampSoft;

@@ -14,6 +14,7 @@ import {
 import { LAND } from '../palette';
 import { generateChunk, type ChunkDescription } from '../world/generate';
 import { LANE_INNER, type LandBox } from '../world/landuse';
+import { coastFeaturesIn } from '../world/coastFeatures';
 import { featuresIn, type CrossingFeature } from '../world/line';
 import { getBakedTextures } from './bake';
 import { createChunkKit, MiddleSlot } from './ChunkBuilder';
@@ -147,13 +148,39 @@ describe('lanes, farm tracks and ditches', () => {
     expect(ditches).toBeGreaterThan(50);
   });
 
+  it('draws a lane by the sea piece after piece with no gap, facing up, a white line along its far side (#301)', () => {
+    const [bay] = coastFeaturesIn(7, 20_000, 24_000).filter((f) => f.kind === 'bay');
+    const quads: Quad[] = [];
+    for (let i = Math.floor((bay!.core[0] - 100) / CHUNK_LENGTH); i * CHUNK_LENGTH < bay!.core[1] + 100; i++) {
+      const chunk = generateChunk(7, i);
+      const only = { ...chunk, middle: { ...chunk.middle, roads: [], ditches: [] } };
+      for (const q of landQuads(only)) quads.push({ ...q, corners: q.corners.map((v, k) => (k % 3 === 0 ? v + chunk.start : v)) });
+    }
+    const paved = quads.filter((q) => q.kind === GROUND_KIND.lane);
+    expect(paved.length).toBeGreaterThan(20);
+    expect(quads.filter((q) => q.kind === GROUND_KIND.concrete)).toHaveLength(paved.length);
+    // Past its turn at the open end it is gravel.
+    const lane = [...paved, ...quads.filter((q) => q.kind === GROUND_KIND.track)];
+    expect(lane.length).toBeGreaterThan(paved.length + 10);
+    const near = (p: number[], q: Quad): boolean => [0, 1, 2, 3].some((k) => Math.hypot(q.corners[k * 3]! - p[0]!, q.corners[k * 3 + 2]! - p[1]!) < 0.01);
+    let ends = 0;
+    for (const q of lane) {
+      const at = [0, 1, 2, 3].map((k) => [q.corners[k * 3]!, q.corners[k * 3 + 2]!]);
+      const turn = (at[1]![1]! - at[0]![1]!) * (at[2]![0]! - at[0]![0]!) - (at[1]![0]! - at[0]![0]!) * (at[2]![1]! - at[0]![1]!);
+      expect(turn).toBeGreaterThan(0);
+      for (const p of at) if (!lane.some((o) => o !== q && near(p, o))) ends++;
+    }
+    // Two corners at either end of it alone meet no other piece.
+    expect(ends).toBe(4);
+  });
+
   it('draws every road, track and ditch of a chunk where it lies in [0, length), meeting the next chunk’s at the edge with no gap', () => {
     let roads = 0;
     let ditches = 0;
     let across = 0;
     for (const [a, b] of runs(40, 12)) {
-      const qa = landQuads(a);
-      const qb = landQuads(b);
+      // A lane by the sea is laid in whole pieces, which no chunk cuts (below).
+      const [qa, qb] = [a, b].map((c) => landQuads({ ...c, middle: { ...c.middle, seaLanes: [] } })) as [Quad[], Quad[]];
       // Every quad lies in the chunk, and faces out: its winding turns about its normal.
       for (const q of qa) {
         expect(q.x0).toBeGreaterThanOrEqual(0);

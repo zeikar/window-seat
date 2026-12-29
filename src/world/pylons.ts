@@ -1,6 +1,6 @@
 import { PYLON, TUNNEL_HILL_OUTER } from '../config';
 import { hash01 } from '../sim/random';
-import { landReachOver } from './coast';
+import { landReachOver, openSea } from './coast';
 import { featuresIn } from './line';
 import { memoBySegment } from './memo';
 import { biomePresent } from './villages';
@@ -67,6 +67,8 @@ const run = memoBySegment(6, (seed, m): readonly Pylon[] => {
       gone = 0;
       points.push(p);
     }
+    // Nor any of them in the sea beyond a coast's capes.
+    if (points.some(([x, l]) => l > (openSea(seed, x) ?? Infinity) - 40)) continue;
     const n = points.length;
     return Object.freeze(
       points.map(([x, l], i) => {

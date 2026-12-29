@@ -10,6 +10,7 @@ import {
   NEAR_GROUND_OUTER,
 } from '../config';
 import type { ChunkDescription } from '../world/generate';
+import { LANE_TOP_M, type LaneEdge, type LanePiece } from '../world/seaFront';
 import { MAX_LAND_DITCHES_PER_CHUNK, MAX_LAND_ROADS_PER_CHUNK, type LandDitch, type LandRoad } from '../world/landuse';
 
 /*
@@ -183,6 +184,49 @@ export class GroundWriter {
       shades[v] = shade;
     }
   }
+
+  /** A level top at height `y` over any four corners `[x, lateral]` in order round it, with their places in the surface's own frame. */
+  top(corners: readonly (readonly [number, number])[], y: number, kind: GroundKind, shade: number, local: readonly (readonly [number, number])[], size: readonly [number, number]): void {
+    if (this.count >= this.capacity) return;
+    const a = this.a;
+    const q = this.count++;
+    // Counter-clockwise seen from above, whichever way they were given.
+    let area = 0;
+    corners.forEach(([x, l], i) => {
+      const [nx, nl] = corners[(i + 1) % 4]!;
+      area += x * nl - nx * l;
+    });
+    for (let c = 0; c < 4; c++) {
+      const i = area > 0 ? c : (4 - c) % 4;
+      const v = q * 4 + c;
+      const [x, l] = corners[i]!;
+      a.position.set([x, y, -l], v * 3);
+      a.normal.set([0, 1, 0], v * 3);
+      a.uv.set([x / FIELD_TILE_M, l / FIELD_TILE_M], v * 2);
+      a.local.set(local[i]!, v * 2);
+      a.size.set(size, v * 2);
+      a.kind[v] = kind;
+      a.shade[v] = shade;
+    }
+  }
+}
+
+/** A top between two cross-sections of a lane that may turn: `m0` and `m1` how far along it they lie. */
+function writeRibbon(w: GroundWriter, from: LaneEdge, to: LaneEdge, y: number, kind: GroundKind, shade: number, width: number): void {
+  w.top([[from.x1, from.lateral1], [to.x1, to.lateral1], [to.x0, to.lateral0], [from.x0, from.lateral0]], y, kind, shade, [[0, from.at], [0, to.at], [width, to.at], [width, from.at]], [width, 1e4]);
+}
+
+/** A lane by the sea (world/seaFront.ts), and the white line along its far edge where it is paved. */
+function writeSeaLane(w: GroundWriter, { from, to }: LanePiece): void {
+  const width = Math.hypot(from.x1 - from.x0, from.lateral1 - from.lateral0);
+  writeRibbon(w, from, to, LANE_TOP_M, from.track || to.track ? GROUND_KIND.track : GROUND_KIND.lane, ROAD_ALONG_SHADE, width);
+  if (from.track || to.track) return;
+  const strip = (e: LaneEdge): LaneEdge => {
+    const at = (t: number): [number, number] => [e.x0 + (e.x1 - e.x0) * t, e.lateral0 + (e.lateral1 - e.lateral0) * t];
+    const [[x0, lateral0], [x1, lateral1]] = [at(0.05), at(0.09)];
+    return { x0, lateral0, x1, lateral1, at: e.at, track: false };
+  };
+  writeRibbon(w, strip(from), strip(to), LANE_TOP_M + 0.012, GROUND_KIND.concrete, 1.6, 0.2);
 }
 
 /** A road's surface height above the ground (m). */
@@ -309,4 +353,5 @@ function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
 export function writeLandUse(w: GroundWriter, chunk: ChunkDescription): void {
   for (const r of chunk.middle.roads) writeRoad(w, r, chunk.length);
   for (const d of chunk.middle.ditches) writeDitch(w, d, chunk.length);
+  for (const piece of chunk.middle.seaLanes) writeSeaLane(w, piece);
 }

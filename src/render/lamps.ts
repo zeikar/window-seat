@@ -1,15 +1,15 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
-import { COAST_PART_SIZE, harbourLights } from '../world/coastFeatures';
+import { COAST_PART_SIZE, type CoastPartKind, harbourLights } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { StationProp } from '../world/stations';
 import { trackRise } from '../world/rise';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
-import { capGlow, createGlowSquare, createGlowMaterial, GLOW, glowLight, glowShape, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
+import { capGlow, createGlowSquare, createGlowMaterial, GLOW, GLOW_STRENGTH, glowLight, glowShape, HALO_BLENDING, POOL_BLENDING, writeGlow, type Glow, type GlowShape } from './lampGlow';
 import { box, merge, paint, turned } from './parts';
 import { LAMPS_CAST_FROM, type Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
@@ -29,6 +29,22 @@ const MAX_STREET = 32;
 const LAMP_SEEN_M = 90;
 /** A harbour light: when it comes on, how wide its glow is (m), and how strong that and its path on the sea are. */
 const HARBOUR_LIGHT = { moment: 0.16, haloM: 3.4, halo: 1.2, streak: 0.8 } as const;
+/** A lighthouse's: wider and stronger than a mole's light, it swells once a turn of its lens (s) and sinks to this share of it between. */
+const LIGHTHOUSE = { moment: 0.08, haloM: 7, halo: 2.2, streak: 0.9, turnS: 7, low: 0.16 } as const;
+/**
+ * The lit windows of a harbour's houses, each a pane of theirs (render/coastShapes.ts): its middle in from the house's, and up, half its width and height (m),
+ * and when each comes on. House-b's washing hangs before its other one.
+ */
+const HARBOUR_WINDOWS: Readonly<Partial<Record<CoastPartKind, readonly (readonly [x: number, y: number, w: number, h: number, moment: number])[]>>> = {
+  'house-a': [[-2, 1.23, 1.2, 0.88, 0.14], [1.9, 4.2, 0.9, 0.5, 0.5]],
+  'house-b': [[1.6, 1.1, 0.8, 0.95, 0.3]],
+  'house-c': [[1.5, 3.75, 0.8, 0.5, 0.22]],
+  'harbour-shed': [[-2.8, 1.3, 1.85, 1.25, 0.1]],
+};
+/** How strong such a window is, and its path on the water. */
+const HARBOUR_WINDOW = { pane: 0.62, path: 0.5 } as const;
+/** How far a path on the sea reaches either way from where the lamp is mirrored, as a share of the lamp's distance: out to the lamp's own foot. */
+const SEA_PATH = 0.72;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
@@ -57,16 +73,36 @@ function streetLampGeometry(): BufferGeometry {
   return merge(parts);
 }
 
+/** How much of a lighthouse's light looks this way at `time` (s): 1 as its beam goes over, at 0 s, and nothing for most of its turn. */
+export const lighthouseLevel = (time: number): number => (0.5 + 0.5 * Math.cos((2 * Math.PI * time) / LIGHTHOUSE.turnS)) ** 6;
+
 /** Fills a slot's glows from its chunk. */
 class GlowWriter {
   count = 0;
   /** How many of them the ground shows dry. */
   dry = 0;
+  /** Which of them swell and sink with a lighthouse's turn, and how strong each is at its height. */
+  readonly turning: { i: number; strength: number }[] = [];
   constructor(readonly mesh: InstancedMesh, readonly room: number) {}
   add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0): void {
     if (this.count >= this.room) return;
     writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground });
     if (shape !== GLOW.wet) this.dry = this.count;
+  }
+  /** Start again, empty. */
+  clear(): void {
+    this.count = this.dry = this.turning.length = 0;
+  }
+  /** Let the light just written turn. */
+  turns(strength: number): void {
+    if (this.count < this.room) this.turning.push({ i: this.count - 1, strength });
+  }
+  /** Turn the lighthouses' lights to where they are at `time` (s of ride time). */
+  turn(time: number): void {
+    if (this.turning.length === 0) return;
+    const level = LIGHTHOUSE.low + (1 - LIGHTHOUSE.low) * lighthouseLevel(time);
+    for (const { i, strength } of this.turning) (this.mesh.instanceMatrix.array as Float32Array)[i * 16 + GLOW_STRENGTH] = strength * level;
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
   /** Draw what only wet ground shows, which is written last, or leave it out. */
   follow(wet: boolean): void {
@@ -176,12 +212,28 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     }
   }
 
-  // A harbour's or a breakwater's light, and the path it lays on the sea.
+  // A harbour's or a breakwater's light, and the path it lays on the sea: in a bay as near as the sea wall.
+  const water = (bay: boolean): Glow['clip'] => [-1e6, 1e6, -1e6, -SHORE_NEAR_M - 0.5 + (bay ? BAY.inM : 0)];
   for (const l of harbourLights(chunk)) {
     const light = l.red ? 'signal' : 'street';
     const z = -l.lateral;
-    halos.add(GLOW.halo, light, HARBOUR_LIGHT.moment, l.x, l.height, z + 0.3, HARBOUR_LIGHT.haloM, HARBOUR_LIGHT.haloM, HARBOUR_LIGHT.halo);
-    halos.add(GLOW.streak, light, HARBOUR_LIGHT.moment, l.x, l.height, z, 0.8, 0.3 * l.lateral, HARBOUR_LIGHT.streak, [-1e6, 1e6, -1e6, -SHORE_NEAR_M - 0.5], SEA_LIFT_M);
+    const { moment, haloM, halo, streak: path } = l.turns ? LIGHTHOUSE : HARBOUR_LIGHT;
+    halos.add(GLOW.halo, light, moment, l.x, l.height, z + 0.3 + (l.turns ? 0.5 : 0), haloM, haloM, halo);
+    if (l.turns) halos.turns(halo);
+    halos.add(GLOW.dashes, light, moment, l.x, l.height, z, l.turns ? 2.4 : 1.5, SEA_PATH * l.lateral, path, water(l.turns), SEA_LIFT_M);
+    if (l.turns) halos.turns(path);
+  }
+
+  // The windows of a harbour's houses, from so far off no more than their light, and under the first of each its path on the water.
+  for (const p of chunk.middle.coastParts) {
+    HARBOUR_WINDOWS[p.kind]?.forEach(([x, y, w, h, on], k) => {
+      const [sin, cos] = [Math.sin(p.rotation), Math.cos(p.rotation)];
+      const front = COAST_PART_SIZE[p.kind][1] * p.scale;
+      const [wx, wy, z] = [p.x + x * p.scale * cos + front * sin, p.y + y * p.scale, -p.lateral - x * p.scale * sin + front * cos];
+      // Its pane is the middle half of the square.
+      halos.add(GLOW.pane, 'street', on, wx, wy, z + 0.3, 2 * w * p.scale, 2 * h * p.scale, HARBOUR_WINDOW.pane);
+      if (k === 0 && p.lateral > SHORE_NEAR_M + BAY.inM) halos.add(GLOW.dashes, 'street', on, wx, wy, z, 1.1, 0.5 * SEA_PATH * p.lateral, HARBOUR_WINDOW.path, water(true), SEA_LIFT_M);
+    });
   }
 
   // The lamp under a net shed's eaves, over its open front.
@@ -337,7 +389,8 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         return {
           object,
           build(chunk) {
-            pools.count = halos.count = pools.dry = halos.dry = 0;
+            pools.clear();
+            halos.clear();
             writeLights(chunk, pools, halos);
             pools.close(wet);
             halos.close(wet);
@@ -352,6 +405,9 @@ export const lampLayer: LayerKind<ChunkDescription> = {
             lamps.visible = n > 0;
             lamps.instanceMatrix.needsUpdate = true;
             if (n > 0) lamps.computeBoundingSphere();
+          },
+          update({ time }) {
+            if (halo.visible) halos.turn(time);
           },
           dispose() {
             seen.get(look)?.delete(halos);

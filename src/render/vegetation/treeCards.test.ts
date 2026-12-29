@@ -1,6 +1,8 @@
 import { ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
+import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
+import { BAY_LOOKS, coastFeaturesIn } from '../../world/coastFeatures';
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import { nextStop } from '../../world/line';
@@ -12,7 +14,7 @@ import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter, treeSettin
 import { PRESETS } from '../quality';
 import { createLook } from '../surface';
 import { createRidgeMaterial } from '../worldMaterials';
-import { RidgeCrowns } from './ridgeCrowns';
+import { HEADLAND_SLACK_M, RidgeCrowns } from './ridgeCrowns';
 import { cardGrid, pickTree, putCard, setTreeCardQuality, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
 import { ATLAS_LEVELS, layOut } from './treePictures';
@@ -203,30 +205,56 @@ describe('the ridges\' crowns (#136)', () => {
       crowns.build(far(seed, i * FAR_CHUNK_SPAN));
       most = Math.max(most, crowns.object.count);
     }
-    expect(most).toBeGreaterThan(200);
+    for (const { chunks } of headlands) {
+      crowns.build(chunks[0]!);
+      most = Math.max(most, crowns.object.count);
+    }
+    expect(most).toBeGreaterThan(1500);
     expect(most).toBeLessThan(MAX_RIDGE_CARDS);
   });
 
-  it('never stand as deep as another they overlap, nor at the seam of two chunks (#240)', () => {
+  /** The two far chunks a bay's headland stands in and beside: one of each of a bay's looks. */
+  const headlands = [7, 23].flatMap((seed) => coastFeaturesIn(seed, 0, 60_000).filter((f) => f.kind === 'bay').map((f) => {
+    const first = Math.floor((f.side > 0 ? f.core[0] : f.core[1]) / (FAR_CHUNK_SPAN * CHUNK_LENGTH)) * FAR_CHUNK_SPAN;
+    return { look: f.look, chunks: [far(seed, first), far(seed, first + FAR_CHUNK_SPAN)] };
+  }));
+
+  it('never stand as deep as another they overlap, nor at the seam of two chunks, nor on a bay’s headland (#240, #301)', () => {
+    expect(new Set(headlands.map((h) => h.look)).size).toBe(BAY_LOOKS);
     for (const preset of ['low', 'high'] as const) {
       const row = new RidgeCrowns(cardGrid(1), new ShaderMaterial(), painter, PRESETS[preset].trees.ridgeRows);
-      const cards = [0, FAR_CHUNK_SPAN].flatMap((first) => {
-        const chunk = far(7, first);
-        row.build(chunk);
-        const at = row.object.instanceMatrix.array;
-        return Array.from({ length: row.object.count }, (_, i) => ({ x: chunk.start + at[i * 16]!, half: at[i * 16 + 4]! / 2, y0: at[i * 16 + 1]!, y1: at[i * 16 + 1]! + at[i * 16 + 5]!, depth: -at[i * 16 + 2]! }));
-      }).sort((a, b) => a.depth - b.depth);
-      let pairs = 0;
-      cards.forEach((a, i) => {
-        for (const b of cards.slice(i + 1)) {
-          if (b.depth - a.depth > 4) break;
-          if (Math.abs(a.x - b.x) >= a.half + b.half || a.y0 >= b.y1 || b.y0 >= a.y1) continue;
-          pairs++;
-          if (b.depth - a.depth < CARD_STEPS * depthStep(b.depth)) expect.fail(`${preset}: two cards ${b.depth - a.depth} m apart at ${a.x}, ${a.depth} m out`);
-        }
-      });
-      expect(pairs).toBeGreaterThan(20);
+      for (const chunks of [[far(7, 0), far(7, FAR_CHUNK_SPAN)], ...headlands.map((h) => h.chunks)]) {
+        const cards = chunks.flatMap((chunk) => {
+          row.build(chunk);
+          const at = row.object.instanceMatrix.array;
+          return Array.from({ length: row.object.count }, (_, i) => ({ x: chunk.start + at[i * 16]!, half: at[i * 16 + 4]! / 2, y0: at[i * 16 + 1]!, y1: at[i * 16 + 1]! + at[i * 16 + 5]!, depth: -at[i * 16 + 2]! }));
+        }).sort((a, b) => a.depth - b.depth);
+        let pairs = 0;
+        cards.forEach((a, i) => {
+          for (let j = i + 1; j < cards.length && cards[j]!.depth - a.depth <= 4; j++) {
+            const b = cards[j]!;
+            if (Math.abs(a.x - b.x) >= a.half + b.half || a.y0 >= b.y1 || b.y0 >= a.y1) continue;
+            pairs++;
+            if (b.depth - a.depth < CARD_STEPS * depthStep(b.depth)) expect.fail(`${preset}: two cards ${b.depth - a.depth} m apart at ${a.x}, ${a.depth} m out`);
+          }
+        });
+        expect(pairs).toBeGreaterThan(20);
+      }
       row.dispose();
+    }
+  });
+
+  it('stand by their own places on a headland too, however many are set apart there (#301)', () => {
+    for (const { chunks } of headlands) {
+      crowns.build(chunks[0]!);
+      const bay = bayIn(chunks[0]!.seed, chunks[0]!.start, chunks[0]!.start + chunks[0]!.length)!;
+      const own = headlandCrowns(chunks[0]!.seed, headlandOf(chunks[0]!.seed, bay));
+      const at = crowns.object.instanceMatrix.array;
+      own.forEach((c, i) => {
+        const pushed = -at[i * 16 + 2]! - c.lateral;
+        expect(pushed).toBeGreaterThan(-0.01);
+        expect(pushed).toBeLessThan(0.8 * HEADLAND_SLACK_M);
+      });
     }
   });
 

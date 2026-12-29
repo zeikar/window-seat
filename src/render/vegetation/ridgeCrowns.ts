@@ -1,7 +1,9 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, InstancedMesh, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
 import { hash01, valueNoise1D } from '../../sim/random';
+import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
+import { CardDepths } from '../depthSteps';
 import type { TreePainter } from './treePainter';
 
 /*
@@ -11,7 +13,7 @@ import type { TreePainter } from './treePainter';
  * below them shows the same treetops, laid over it by the ridges' own material
  * (render/worldMaterials.ts), so a ridge is one belt of trees. Each card is placed, sized and chosen by its own place on the line, so no stretch
  * repeats and every far chunk meets its neighbours. The hills themselves are the ridges'
- * (ridgeHeight, world/generate.ts).
+ * (ridgeHeight, world/generate.ts). A bay's headland has its woods here too, as cards of the same pictures.
  */
 
 const SALT_CARD = 0x9e00;
@@ -19,6 +21,10 @@ const SALT_STAND = 0x9f00;
 /** The most rows a ridge has, and how wide a card is over its height (treePictures.ts, ASPECT). */
 const MOST_ROWS = 16;
 const WIDE = 2;
+/** On Low: how much farther apart a headland's cards stand, and how much taller they are. */
+const HEADLAND_LOW = { apart: 1.35, taller: 1.3 } as const;
+/** How much farther than its own place a card of a headland, or of a ridge that runs into one, may be put for those before it (m; a test holds it). */
+export const HEADLAND_SLACK_M = 8;
 /**
  * The cards of a row overlap, so none stands as deep as those beside it (render/depthSteps.ts): they take turns at this many
  * places between their row and the next, more than a card overlaps to either side, never two in order one after the other.
@@ -31,6 +37,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
   private far: FarChunk | null = null;
   private readonly bounds = new Box3();
   private readonly corner = new Vector3();
+  /** A headland's cards stand wherever its slopes do, not in rows: each is given a depth clear of those it overlaps, its own and the ridges'. */
+  private readonly depths = new CardDepths(MAX_RIDGE_CARDS, HEADLAND_SLACK_M);
 
   constructor(quad: BufferGeometry, material: ShaderMaterial, private readonly painter: TreePainter, private rows: number) {
     this.object = new InstancedMesh(quad, material, MAX_RIDGE_CARDS);
@@ -61,6 +69,38 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
     bounds.makeEmpty();
     let n = 0;
+    const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0): void => {
+      const p = pictures[first + Math.floor(look * kinds)]!;
+      const o = n++ * 16;
+      out[o] = x;
+      out[o + 1] = y + low * height;
+      out[o + 2] = z;
+      out[o + 3] = tone;
+      out[o + 4] = height * WIDE;
+      out[o + 5] = height * (1 - low);
+      out[o + 6] = mirror ? -1 : 1;
+      out[o + 7] = kind;
+      out[o + 8] = 0;
+      out[o + 9] = 0.5;
+      out[o + 10] = 0.5;
+      out[o + 11] = 0;
+      out[o + 12] = p.x / size.width;
+      out[o + 13] = (p.y + low * p.h) / size.height;
+      out[o + 14] = p.w / size.width;
+      out[o + 15] = ((1 - low) * p.h) / size.height;
+      bounds.expandByPoint(corner.set(x - height, y, z)).expandByPoint(corner.set(x + height, y + height, z));
+    };
+    // A bay's headland stands before the ridges, its woods in the near trees' own greens (world/bay.ts). Low has fewer cards of them, and larger.
+    const bay = bayIn(far.seed, origin, origin + far.length);
+    if (bay) {
+      const { apart: wide, taller } = this.rows > 1 ? { apart: 1, taller: 1 } : HEADLAND_LOW;
+      for (const c of headlandCrowns(far.seed, headlandOf(far.seed, bay), wide)) {
+        if (n >= MAX_RIDGE_CARDS) break;
+        const height = c.height * taller;
+        put(c.x - origin, c.y - 0.34 * height, -c.lateral, height, c.tone, c.look, c.mirror, c.dark ? 1 : 0);
+      }
+    }
+    const headland = n;
     // The nearest rows first: they hide the most.
     for (let layer = 0; layer < RIDGE_CROWNS.length; layer++) {
       const spec = RIDGE_CROWNS[layer]!;
@@ -93,29 +133,12 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             const y = Math.max(foot, -height * 0.3);
             const place = (((card * RIDGE_PLACES.turn) % RIDGE_PLACES.of) + RIDGE_PLACES.of) % RIDGE_PLACES.of;
             const z = -ridge.depth + 1 + (row + place / RIDGE_PLACES.of) * spec.rowM;
-            const p = pictures[first + Math.floor(h(3) * kinds)]!;
-            const o = n++ * 16;
-            out[o] = chunk.start - origin + x;
-            out[o + 1] = y + cut * height;
-            out[o + 2] = z;
-            out[o + 3] = h(4);
-            out[o + 4] = height * WIDE;
-            out[o + 5] = height * (1 - cut);
-            out[o + 6] = h(5) < 0.5 ? -1 : 1;
-            out[o + 7] = 2 + layer;
-            out[o + 8] = 0;
-            out[o + 9] = 0.5;
-            out[o + 10] = 0.5;
-            out[o + 11] = 0;
-            out[o + 12] = p.x / size.width;
-            out[o + 13] = (p.y + cut * p.h) / size.height;
-            out[o + 14] = p.w / size.width;
-            out[o + 15] = ((1 - cut) * p.h) / size.height;
-            bounds.expandByPoint(corner.set(out[o]! - height, y, z)).expandByPoint(corner.set(out[o]! + height, y + height, z));
+            put(chunk.start - origin + x, y, z, height, h(4), h(3), h(5) < 0.5, 2 + layer, cut);
           }
         }
       }
     }
+    if (headland > 0) this.setApart(out, n, headland);
     this.object.count = n;
     this.object.visible = n > 0;
     if (n === 0) return;
@@ -123,6 +146,20 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     this.object.instanceMatrix.clearUpdateRanges();
     this.object.instanceMatrix.addUpdateRange(0, n * 16);
     this.object.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Give the first `n` cards depths clear of one another, as far out as the first `headland` of them stand. */
+  private setApart(out: { [i: number]: number }, n: number, headland: number): void {
+    let last = 0;
+    for (let i = 0; i < headland; i++) last = Math.max(last, -out[i * 16 + 2]!);
+    const order = Array.from({ length: n }, (_, i) => i).filter((i) => -out[i * 16 + 2]! < last + HEADLAND_SLACK_M);
+    order.sort((a, b) => out[b * 16 + 2]! - out[a * 16 + 2]!);
+    this.depths.start(false);
+    for (const i of order) {
+      const o = i * 16;
+      const half = out[o + 4]! / 2;
+      out[o + 2] = -this.depths.place(-out[o + 2]!, out[o]! - half, out[o]! + half);
+    }
   }
 
   dispose(): void {

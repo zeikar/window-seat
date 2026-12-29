@@ -1449,6 +1449,12 @@ export const SHORE_NEAR_M = 55;
  * inside the sky dome wherever it shows through the window.
  */
 export const SEA_OUTER_M = 4500;
+/**
+ * Past either end of a coast the sea lies open still beyond its cape (world/coast.ts, openSea; #301), or a strip of flat land would run along all of
+ * the horizon: from `fromM` out, just behind the nearest ridge, as far as `levelM` past the end of the coast's core, and from there so much farther out for every
+ * `slant` m on, as far as the window sees past the cape; where it would begin beyond `toM` there is none. The far ridges stand in it as capes.
+ */
+export const OPEN_SEA = { fromM: 335, levelM: 260, slant: 0.9, toM: 2400 } as const;
 /** Width of the beach on the landward side of the waterline (m). */
 export const BEACH_WIDTH_M = 28;
 /** The sea wall behind the beach: its height, flat top and seaward slope (m). */
@@ -1476,29 +1482,75 @@ export const COAST_SAMPLE_STEP = 5;
  * to a chunk, so far either way (m) and turned by so much (rad); a wave's period (s), how far up the sand one runs, how
  * far out they first show, how deep one's foam is and over how many metres the water pales towards the sand. Past
  * `seenM` from the line there is none of it. A harbour and what lies behind a breakwater have a shore as the coast's
- * line is, without the surf, and come to the open one over `easeM`.
+ * line is, without the surf, and come to the open one over `easeM`. The open sand lies in long low dunes, their crests so far up
+ * from the waterline (m), winding in so many waves to a chunk (`dunes`; world/coast.ts, duneAt).
  */
 export const SHORE = {
   wander: [[2, 3.8, 1.1], [5, 2.6, 4], [11, 0.9, 2]],
   periodS: 7,
   runM: 7,
   breakM: 40,
+  dunes: [[11.5, 2, 1.7], [18.5, 3, 0.4]],
   foamM: 8,
   shallowsM: 42,
   seenM: 80,
   easeM: 30,
-} as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly [k: string]: unknown };
+} as const satisfies { readonly wander: readonly (readonly [rounds: number, m: number, turn: number])[]; readonly dunes: readonly (readonly [up: number, rounds: number, turn: number])[]; readonly [k: string]: unknown };
+
+/**
+ * The sea's strokes (render/water/seaPaint.ts, #301). Its rows are drawn as tall on screen as a painter has them: some pixels far
+ * off, and past `nearM` in to the eye ever taller; an eye `eyeM` over it sees them so. `layers`: the rows to a doubling of
+ * that, how many times as long as tall a stroke's place is, and how strong it is; the places come round every `wrapM` along the line. `upright`: how far one stands level to the eye instead of slanting off with the water's plane. One lives about `lifeS`.
+ * `light`, `dark`: how far one takes the water to its lights and to its depths. Under them the waves all waters have tilt `calm` as much, and the water goes
+ * from its shallows over its `mid` colour, so much of it, to the deep between `midM` out (m); a cloud's
+ * shade is `cloud` as deep on it as on the land, and the stones on its bed show `bed` through its shallows.
+ */
+export const SEA_STROKES = {
+  nearM: 160,
+  eyeM: 6,
+  layers: [[7, 9, 0.9], [12.5, 8, 1]],
+  upright: 0.5,
+  wrapM: 4800,
+  lifeS: 5,
+  calm: 0.5,
+  mid: 0.86,
+  midM: [36, 230],
+  cloud: 0.5,
+  bed: 0.7,
+  light: 0.62,
+  dark: 0.5,
+} as const satisfies { readonly layers: readonly (readonly [rows: number, aspect: number, share: number])[]; readonly [k: string]: unknown };
+/**
+ * The light's path on the sea in sparks (#301): it lies on the light's side, no more than `aside` (deg) off the window's middle, wherever the
+ * light stands; `wide`: how broad it is, far off and close by (the sine of the angle at which a third is left), `denser` how full.
+ * Its kinds of spark, fine and broad, lie in `rows` to a doubling as the strokes do; close by, where a broad one would lie on the water like a scrap
+ * of paper, a finer kind takes its place, from `near.from` to `near.to` of the way there. Under the path the water is `under` darker, so that it shows on a sea of the light's own gold too. One comes and goes in about `lifeS`, slow enough never
+ * to flicker. `level`: how bright, as a multiple of the light's glow; `shade`: what is left of it before a cloud.
+ */
+export const SEA_GLITTER = {
+  aside: 21,
+  wide: [0.11, 0.2],
+  denser: [1.25, 0.66],
+  cell: [{ rows: 13, aspect: 7 }, { rows: 8, aspect: 7 }],
+  near: { rows: 24, aspect: 8, from: 0.3, to: 0.62 },
+  under: 0.2,
+  lifeS: 3.2,
+  level: 1.6,
+  shade: 0.3,
+} as const;
 
 /**
  * What lies on a coast's open sand (world/beachThings.ts): the cells it is cut into, how far they keep from what else is
  * there (m), the share of the cells each thing takes, the rest bare; and the beach grass under the sea wall: one place
- * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m).
+ * to stand every `pitchM`, in runs about `runM` long where a slow noise is over `over`, how far out and how tall (m); and more
+ * along the crests of the dunes, where one is over `full` of its height, a `share` of the places taken, one in so many (`plumes`) by silver grass.
  */
 export const BEACH_THINGS = {
   cellM: 32,
   keepM: 8,
   odds: { skiffs: 0.13, driftwood: 0.16, piles: 0.12, floats: 0.06 },
   grass: { pitchM: 1.7, runM: 12, over: 0.47, lateralM: [27.8, 33.5], heightM: [0.6, 1.15] },
+  marram: { pitchM: 1.5, full: 0.45, share: 0.85, heightM: [0.6, 1.3], plumes: 0.16 },
 } as const;
 
 /**
@@ -1512,6 +1564,21 @@ export const COAST_FEATURE = {
   /** The pines: their height, their crown's radius as a share of it, how many looks there are of one (render/vegetation/treePictures.ts), how far apart two of a clump stand and two clumps, and how many a clump holds. */
   pines: { heightM: [6.2, 11], crown: [0.37, 0.45], looks: 4, apartM: [3.4, 10.5], gapM: [17, 32], clump: [1, 5] },
 } as const;
+/**
+ * The bay (world/bay.ts, #301): one coast in every `segments` of the line where the coasts have the room, a core at least `coreM`
+ * long, and nothing within `clearM` behind it that its headland would stand on. Its waterline lies `inM` nearer than a beach's, at the foot of the sea wall.
+ * Everything of the headland and the harbour is placed from the end of the core it stands at, on into the bay: the harbour takes
+ * `harbourM` of the line, and the far ridge layers' own capes run out from there so far over the sea (`capeM`; 0: as at any coast).
+ */
+export const BAY = { segments: 9, coreM: 340, clearM: 330, inM: 18.4, harbourM: [-16, 136], capeM: [0, 0, 640, 1500] } as const;
+/**
+ * The way between the line and the sea (world/seaFront.ts, #301), at every bay and harbour and at a `share` of the breakwaters: the
+ * sea wall stands `outM` farther out and is `heightM` high, and before it a lane runs along the coast, its near edge
+ * and its width `laneM`, with grass and shrubs between the two. At either end they turn with the shore out to the sea: the wall
+ * sinks as its distance from the line grows between `sinkM`, the lane runs on to `laneToM`, or in a bay to its wharf, and past `trackM` it is gravel where it goes to none. The land there is kept free for `landM` past the core.
+ */
+export const SEA_FRONT = { share: 0.6, outM: 8.4, heightM: 1.55, laneM: [26.9, 4.2], laneToM: 146, trackM: 62, sinkM: [36, 96], landM: 40 } as const;
+
 /**
  * The fishing boats' lights on the horizon by night (render/fishingLights.ts): one in `share` of the
  * line's `cellM` cells at a coast, how far out they lie, the lamps' height and glow (m; per km out), and
@@ -2058,6 +2125,24 @@ export const LEAF_LIGHT = {
   swayHz: 0.23,
   blur: { still: 0.5, patchesM: 0.35, crownM: 2.8, openings: 0.6 },
   settleS: 5,
+} as const;
+/**
+ * The sun off the water in the carriage (render/light/seaLight.ts, #301): streaks in waves of `cell` (m to a radian, along and up), leaning by `lean`, that waver about
+ * `hz` times a second; a streak is as broad as `line` says, from where it begins to where it is whole. It sets in from `fromY[0]` to `fromY[1]` over the floor (m) as faint as `wall`
+ * and is whole over the window (`fromY[2]`); over the advertisements' foot it falls to `paper.share`. It comes with the `coast`'s weight, whole
+ * where the clouds' shadows are at least `wholeAt` deep, and is `level` of the sun that comes in at the window.
+ */
+export const SEA_LIGHT = {
+  cell: [0.075, 0.032],
+  lean: -0.8,
+  hz: 0.1,
+  line: [0.62, 1],
+  fromY: [0.95, 1.9, 2.07],
+  wall: 0.14,
+  paper: { from: 2.2, to: 2.24, share: 0.4 },
+  coast: [0.45, 0.95],
+  wholeAt: 0.7,
+  level: 0.85,
 } as const;
 /**
  * The waves the wind sends over a field of rice (#223; render/vegetation/wind.ts): long crests across the
@@ -3223,8 +3308,8 @@ export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
  * `alongM`), and without this much of their foot, where the slope shows the same woods.
  */
 export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length. */
-export const MAX_RIDGE_CARDS = 1792;
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 146, over 300 seeds the bay of seed 114 near 51 200 m. */
+export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
  * ride starts, and how far beyond the window's edge a tree, or its shadow, has its own already (m).

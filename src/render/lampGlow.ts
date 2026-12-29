@@ -19,8 +19,8 @@ import { surfaceEnvSpecular, type Look } from './surface';
  * streak are light itself, and are added.
  */
 
-/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain; and a firework's star with its tail. */
-export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6, spark: 7 } as const;
+/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain; a firework's star with its tail; a lit window far off, itself; and the dashes a lamp's light breaks into on the sea. */
+export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6, spark: 7, pane: 8, dashes: 9 } as const;
 export type GlowShape = (typeof GLOW)[keyof typeof GLOW];
 type Light = LampLight | FireworkLight;
 const LIGHTS: Readonly<Record<Light, number>> = { ...LAMP_LIGHTS, ...FIREWORK_LIGHTS };
@@ -56,6 +56,9 @@ export function createGlowSquare(): PlaneGeometry {
   return square;
 }
 
+/** Which of a light's sixteen numbers its strength is. */
+export const GLOW_STRENGTH = 8;
+
 /** Write a light as instance `i`'s sixteen numbers. */
 export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   const o = i * 16;
@@ -68,7 +71,7 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + 5] = c ? c[1] : 1e6;
   out[o + 6] = c ? c[2] : -1e6;
   out[o + 7] = c ? c[3] : 1e6;
-  out[o + 8] = g.strength;
+  out[o + GLOW_STRENGTH] = g.strength;
   out[o + 9] = g.ground ?? 0;
   out[o + 10] = out[o + 11] = 0;
   out[o + 12] = g.x;
@@ -122,8 +125,8 @@ void main() {
   vec3 eye = (cameraPosition - modelMatrix[3].xyz) / vec3(modelMatrix[0].x, modelMatrix[1].y, modelMatrix[2].z);
   vec3 local;
   if (shape < 1.5) local = at + vec3(q.x * size.x, 0.0, -q.y * size.y);
-  else if (shape < 3.5) local = at + vec3(q * size, 0.0);
-  else if (shape > 6.5) {
+  else if (shape < 3.5 || (shape > 7.5 && shape < 8.5)) local = at + vec3(q * size, 0.0);
+  else if (shape > 6.5 && shape < 7.5) {
     // A star and the tail behind it, a ribbon turned to the eye: the clip's numbers are the way back to the tail's end.
     vec3 back = instanceMatrix[1].xyz;
     float reach = length(back);
@@ -207,6 +210,25 @@ void main() {
       // Far out, where a pixel holds several, what they come to together.
       ripple = mix(ripple, 0.55, smoothstep(0.35, 1.0, fwidth(vWall.y) * 1.7));
       level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
+    } else if (vShape > 8.5) {
+      // On the sea: level dashes, a row to every few metres and longer rows farther out, so that each keeps its height on screen; close together about the
+      // place it is mirrored at, fewer and fainter away from it, up to the lamp's own foot.
+      float row = log2(max(-vWall.y, 1.0)) * 13.0;
+      float n = floor(row);
+      vec3 h = fract(sin(n * vec3(12.9898, 78.233, 39.425)) * 43758.5453); // palette-guard: not a colour
+      float away = abs(q.y);
+      float wide = (0.22 + 0.5 * h.y) * (1.0 - 0.5 * away);
+      float body = 1.0 - smoothstep(wide - 0.12, wide + 0.06, abs(q.x - 0.9 * (h.x - 0.5)));
+      float soft = clamp(fwidth(row), 0.05, 0.9);
+      float thick = 0.16 + 0.14 * h.x;
+      body *= (1.0 - smoothstep(thick - 0.5 * soft, thick + 0.5 * soft, abs(row - n - 0.5))) * min(2.0 * thick / soft, 1.0);
+      level = 1.25 * body * step(h.z, 1.05 - 0.75 * smoothstep(0.1, 0.8, away)) * (1.0 - 0.8 * smoothstep(0.0, 0.75, away)) * (1.0 - smoothstep(0.85, 1.0, away));
+    } else if (vShape > 7.5) {
+      // A window far off: its pane, with a bar down its middle, and a little of its light about it.
+      vec2 px = max(fwidth(q), 1e-4);
+      vec2 in_ = clamp((0.5 - abs(q)) / px + 0.5, 0.0, 1.0);
+      float bar = 1.0 - 0.5 * clamp(1.0 - abs(q.x) / max(0.06, px.x), 0.0, 1.0);
+      level = in_.x * in_.y * (0.8 + 0.2 * q.y) * bar + 0.09 * e * e;
     } else if (vShape > 6.5) {
       // A star, and its tail thinning out behind it. Along it 0 is the star and its half width the measure, the tail before it.
       float across = max(1.0 - q.x * q.x, 0.0);
@@ -226,7 +248,7 @@ void main() {
       level = (1.0 - smoothstep(0.56 - blur, 0.56 + blur, along)) * smoothstep(0.0, 0.16, far) * (1.0 - smoothstep(0.45, 1.0, far)) * smoothstep(0.0, 0.3, 1.0 - q.x * q.x);
     }
     vec4 inside = vec4(vWall.x - vClip.x, vClip.y - vWall.x, vWall.y - vClip.z, vClip.w - vWall.y);
-    level *= (vShape > 3.5 && vShape < 4.5) || (vShape > 5.5 && vShape < 6.5) ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
+    level *= vShape > 8.5 || (vShape > 3.5 && vShape < 4.5) || (vShape > 5.5 && vShape < 6.5) ? step(0.0, min(min(inside.x, inside.y), min(inside.z, inside.w))) : 1.0;
     if (level <= 0.0) discard;
   }
   vec3 light = vLight * level;

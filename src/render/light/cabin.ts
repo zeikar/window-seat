@@ -1,8 +1,9 @@
 import { Color, Float32BufferAttribute, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
-import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_FLOOR_HEIGHT, CARRIAGE_WALL_LATERAL, LEAF_LIGHT, TRAIN_WINDOW_PITCH_M } from '../../config';
+import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_FLOOR_HEIGHT, CARRIAGE_WALL_LATERAL, LEAF_LIGHT, SEA_LIGHT, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
-import { LAMP_LIGHTS } from '../../palette';
+import { CARRIAGE, LAMP_LIGHTS } from '../../palette';
 import { LEAF_LIGHT_GLSL } from './leafLight';
+import { SEA_LIGHT_GLSL } from './seaLight';
 import { createLightColors, type LightColorUniforms, type Look } from '../toon';
 
 // The light inside the carriage (#66): what the surface family (render/surface.ts) draws the
@@ -136,6 +137,8 @@ export interface CabinUniforms {
   /** Another train before the window: its ends, its side's z, and how much of the light comes past it, and from it. */
   uCabinPassing: IUniform<Vector3>;
   uCabinPassed: IUniform<Vector2>;
+  /** What the water casts back of the sun's light (seaLight.ts). */
+  uSeaCast: IUniform<Color>;
 }
 
 /**
@@ -175,6 +178,7 @@ export class CabinLight {
       uCabinBack: { value: new Vector4(o.backTop, o.backZ, o.seatTop, o.seatZ) },
       uCabinPassing: { value: new Vector3(0, 0, -1) },
       uCabinPassed: { value: new Vector2(1, 1) },
+      uSeaCast: { value: new Color(CARRIAGE.seaCast) },
     };
     this.update(1);
   }
@@ -365,7 +369,9 @@ uniform vec4 uCabinBack;
 uniform vec3 uCabinPassing;
 uniform vec2 uCabinPassed;
 uniform vec4 uLeafCabin;
-${LEAF_LIGHT_GLSL}
+uniform vec2 uSeaCabin;
+uniform vec3 uSeaCast;
+${LEAF_LIGHT_GLSL}${SEA_LIGHT_GLSL}
 
 // The window's opening at a point of its plane, its edge soft by w: 1 inside.
 float cabinOpening(vec2 at, float w) {
@@ -490,6 +496,8 @@ void main() {
     }
     color += schlickFresnel(f0, 1.0, clamp(dot(v, h), 0.0, 1.0)) * lobe * sun;
   }
+  // Along the sea the sun off the water wavers over the wall's top, the rack and the rail: over all that has a colour, metal too.
+  if (uSeaCabin.x > 0.0 && uPile < 0.5) color += base * uCabinSunColor * uSeaCast * (${f(SEA_LIGHT.level)} * uCabinPassed.y * seaLight(vCabin.x, vCabin.y, vCabin.z, uSeaCabin));
   // Never bright enough to bloom (config.ts, BLOOM): a halo on a pole would outshine the view.
   gl_FragColor = vec4(min(color, vec3(${f(CABIN.cap)})), 1.0);
   #include <tonemapping_fragment>
