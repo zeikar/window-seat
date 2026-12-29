@@ -33,6 +33,7 @@ import {
   RIDGE_SPUR_SPLAY,
   TRAVEL_SCREEN_X,
   WOOD_FLOOR,
+  WAYSIDE_GROUND,
   WIND_WAVES,
 } from '../config';
 import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
@@ -425,6 +426,10 @@ void main() {
     float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
     float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
     color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+    // Under what grows wild on it (world/wayside.ts) it lies in their shade, and here and there bare; not along the land's edge, where it runs into the land's own grass.
+    float under = 1.0 - smoothstep(MIDDLE_FROM - 2.4, MIDDLE_FROM - 0.5, out0 + 0.8 * (swell - 1.0) + 5.0 * (grass.g - uGrassMid.g));
+    float bare = under * smoothstep(BARE_FROM, BARE_TO, textureLod(uGrass, vUv * vec2(0.23, 0.46) + 0.77, 0.0).g / uGrassMid.g * uGrassTint.g + 0.1 * clumps.y + 1.6 * (grass.g - uGrassMid.g));
+    color = mix(color * mix(1.0, UNDERGROWTH_SHADE, under), mix(uTrack[0], color, 0.3) * (0.42 + 0.4 * grass.g / uGrassMid.g * uGrassTint.g), 0.8 * bare);
     // The shoulder, worked out only as far out as it can come.
     if (vLocal.x > 0.002 && out0 < VERGE_FROM + 2.2 + 1.3 * BALLAST_M * vLocal.x) {
       float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(vUv.x * GROUND_TILE)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
@@ -604,6 +609,9 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       CREEP_M: GRASS_CREEP_M.forest.toFixed(1),
       TUFTS_AT: `vec2(${BALLAST_TUFTS.tiles.map((t) => t.toFixed(3)).join(', ')})`,
       TUFTS_LEAST: `vec2(${BALLAST_TUFTS.least.map((t) => t.toFixed(3)).join(', ')})`,
+      UNDERGROWTH_SHADE: WAYSIDE_GROUND.shade.toFixed(2),
+      BARE_FROM: WAYSIDE_GROUND.bare[0].toFixed(2),
+      BARE_TO: WAYSIDE_GROUND.bare[1].toFixed(2),
       TUFTS_FROM: BALLAST_TUFTS.overM[0].toFixed(1),
       TUFTS_TO: BALLAST_TUFTS.overM[1].toFixed(1),
       VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),

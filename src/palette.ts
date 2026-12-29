@@ -1819,6 +1819,15 @@ export const VERGE = {
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
   daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
   reeds: { leaves: 0xc4d8a0, bloom: [0xa89070, 0xb8a284] },
+  // What grows wild between them (world/wayside.ts): the lit yellow-green of new growth.
+  grasses: { leaves: 0xdaec96, bloom: [0xd8cf98, 0xe2d8a4] },
+  broadleaves: { leaves: 0xc4e0a0, bloom: [0xe8e4d6, 0xe8e4d6] },
+  shoots: { leaves: 0xdcea9c, bloom: [0xf0e6a0, 0xf0e6a0] },
+  goldenrod: { leaves: 0xd0e498, bloom: [0xe8d060, 0xf0dc70] },
+  daisies: { leaves: 0xc8dc98, bloom: [0xf6f3ea, 0xfbf8f0] },
+  dayflowers: { leaves: 0xb8dc9e, bloom: [0x3f62d4, 0x5878e0] },
+  horsetails: { leaves: 0xb4d8a4, bloom: [0xe8e4d6, 0xe8e4d6] },
+  foxtails: { leaves: 0xdce094, bloom: [0xc4cc78, 0xd2cc88] },
 } as const;
 /** What grows in the hamlets' gardens and by their doors (world/yards.ts), painted as the verge's plants are: their leaves, and their flowers or fruit, their tassels or the canes they climb. */
 export const YARD_CROP = {

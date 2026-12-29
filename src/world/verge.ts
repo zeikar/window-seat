@@ -33,6 +33,7 @@ import { landUseIn, overlapsAny, type LandBox, type LandParcel } from './landuse
 import { featuresIn, type LineFeature } from './line';
 import { memoBySegment } from './memo';
 import { tunnelHillReach } from './tunnel';
+import type { WaysidePlant } from './wayside';
 
 /*
  * The railway's verge (#196): the strip under the window, between the track and the first fields. Pure;
@@ -52,8 +53,8 @@ import { tunnelHillReach } from './tunnel';
 
 export type VergeKind = keyof typeof VERGE_GROUND;
 export type FenceKind = 'concrete' | 'sleepers' | 'mesh' | 'ranch';
-/** The verge's plants, and the reeds of the same make that stand along the rivers (world/riverside.ts). */
-export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'daylilies' | 'reeds';
+/** The verge's plants, the wild growth between them (world/wayside.ts), and the reeds of the same make that stand along the rivers (world/riverside.ts). */
+export type VergePlant = 'susuki' | 'weeds' | 'kudzu' | 'hydrangea' | 'daylilies' | 'reeds' | WaysidePlant;
 
 /** One stretch of the verge, in world distances (m). */
 export interface VergeStretch {
@@ -230,6 +231,16 @@ export function inTheWay(seed: number, from: number, to: number, margin: number)
   return boxes;
 }
 
+let boxesFor = '';
+let boxesKept: readonly LandBox[] = [];
+/** What the plants over [start, end) keep clear of. The verge's own and what grows wild between them ask one after the other. */
+export function plantBoxes(seed: number, start: number, end: number): readonly LandBox[] {
+  const key = `${seed} ${start} ${end}`;
+  if (key !== boxesFor) boxesKept = inTheWay(seed, start - 4, end + 4, 0.35);
+  boxesFor = key;
+  return boxesKept;
+}
+
 /** How far out a cutting takes the verge: its fence too. */
 const CUTTING_FROM = 10.6;
 
@@ -298,7 +309,7 @@ export function weedsAt(seed: number, start: number, feet: readonly Foot[]): Tre
 }
 
 /** Where a hedge of hydrangeas stands, by each crossing and station's ends, in world distances. */
-function hedges(seed: number, start: number, end: number): [number, number][] {
+export function hedges(seed: number, start: number, end: number): [number, number][] {
   const out: [number, number][] = [];
   const reach = VERGE_HYDRANGEAS.fromM + VERGE_HYDRANGEAS.runM[1];
   for (const f of featuresIn(seed, start - reach - 100, end + reach + 100)) {
@@ -319,7 +330,7 @@ const flowered = (seed: number, p: LandParcel): boolean => p.kind === 'paddy' &&
 /** Every plant of the verge whose foot is in [start, end), chunk-local. */
 export function generateVergePlants(seed: number, start: number, end: number): Tree[] {
   const out: Tree[] = [];
-  const boxes = inTheWay(seed, start - 4, end + 4, 0.35);
+  const boxes = plantBoxes(seed, start, end);
   const stretches = vergeStretches(seed, start, end);
   for (const s of stretches) for (const row of VERGE_PLANTS[s.kind]) plant(out, seed, row, s.start, s.end, start, end, boxes);
   const beds = hedges(seed, start, end);

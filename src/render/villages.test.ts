@@ -17,6 +17,7 @@ import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
 import { MAX_VILLAGE_VENDING, VILLAGE_VENDING_KINDS } from '../world/villages';
+import { MAX_WAYSIDE_HALF } from '../world/wayside';
 import {
   bakeCount,
   getBakedTextures,
@@ -253,7 +254,7 @@ describe('the village and forest layers', () => {
     expect([...turns].sort((a, b) => a - b)).toEqual([-Math.PI / 2, 0, Math.PI / 2, Math.PI]);
   });
 
-  it('size each pool from the most a chunk holds: one house mesh and one of vending machines a slot, and two for a chunk’s trees', () => {
+  it('size each pool from the most a chunk holds: one house mesh and one of vending machines a slot, two for a chunk’s trees and two for what grows wild on its verge', () => {
     const world = new World(look, textures, { seed: 7 });
     world.prime(villageCore(7));
     const villages = middleLayers(world, 'villages');
@@ -268,7 +269,8 @@ describe('the village and forest layers', () => {
     }
     for (const { object } of forests) {
       for (const k of TREE_POOLS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREE_CARDS[k]);
-      expect(object.children.filter((o) => o instanceof InstancedMesh)).toHaveLength(TREE_POOLS.length);
+      expect(object.children.filter((o) => o instanceof InstancedMesh)).toHaveLength(TREE_POOLS.length + 2);
+      for (const half of [0, 1]) expect(instanced(object, `wayside-${half}`).instanceMatrix.count).toBe(MAX_WAYSIDE_HALF);
     }
     world.dispose();
   });
@@ -321,6 +323,20 @@ describe('the village and forest layers', () => {
           else if (t.ground !== undefined) expect(Math.abs(at[1]! - t.ground)).toBeLessThan(0.4);
           else expect(at[1]).toBeLessThanOrEqual(0);
         });
+        // What grows wild on the verge (#302), Low's share of it, in a pool that casts no shadow, and no card of it as deep as one of the trees' it overlaps.
+        const growth = chunk.near.wayside.filter((t) => (t.rank ?? 0) < PRESETS.low.trees.wayside);
+        for (const half of [0, 1]) {
+          const wild = instanced(object, `wayside-${half}`);
+          expect(wild.count).toBe(growth.filter((t) => (t.x < chunk.length / 2 ? 0 : 1) === half).length);
+          expect(wild.castShadow).toBe(false);
+          for (let i = 0; i < wild.count; i++) {
+            const [x, , z, , wide] = wild.instanceMatrix.array.slice(i * 16, i * 16 + 5) as unknown as number[];
+            wanted.forEach((t, j) => {
+              if (Math.abs(t.x - x!) < t.crown + wide! / 2.12) expect(Math.abs(z! - mesh.instanceMatrix.array[j * 16 + 2]!)).toBeGreaterThan(CARD_STEPS * depthStep(t.lateral));
+            });
+            expect(Math.abs(-z! - 16)).toBeLessThan(4);
+          }
+        }
         trees += chunk.middle.trees.length;
         const floor = object.getObjectByName('forest-ground') as Mesh;
         const floors = chunk.middle.groundStrips.filter((s) => s.cover === 'forest' || s.cover === 'grove').length;

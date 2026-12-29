@@ -30,6 +30,7 @@ import { houseFootprints, vendingFootprints } from './villages';
 import { yardFootprints, yardPlantFootprints } from './yards';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
 import { fenceFootprints, linePostFootprints, troughFootprints, vergePlantFootprints } from './verge';
+import { waysideFootprints } from './wayside';
 
 /*
  * Footprints and the structure gauge (config.ts, "Structure gauge"). Pure; no Three.js.
@@ -140,6 +141,7 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   linePostFootprints,
   troughFootprints,
   vergePlantFootprints,
+  waysideFootprints,
   ground,
   ridges,
   houseFootprints,

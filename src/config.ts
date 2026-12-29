@@ -87,7 +87,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: false, vignette: false, chromaticAberration: false },
     water: { reflection: 0, reflects: 'none' },
     grass: { rangeM: 0, dense: false },
-    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2], banks: 0.28 },
+    trees: { twoCards: false, nearTexels: 0, farTexels: 256, ridgeRows: 1, hill: [0.3, 0.2], banks: 0.28, wayside: 0.42 },
     posters: { texels: 240 },
   },
   medium: {
@@ -105,7 +105,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, chromaticAberration: false },
     water: { reflection: 0.25, reflects: 'far' },
     grass: { rangeM: 50, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1, wayside: 1 },
     posters: { texels: 336 },
   },
   high: {
@@ -123,7 +123,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, chromaticAberration: false },
     water: { reflection: 0.5, reflects: 'middle' },
     grass: { rangeM: 100, dense: false },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1, wayside: 1 },
     posters: { texels: 432 },
   },
   ultra: {
@@ -141,7 +141,7 @@ export const QUALITY_PRESETS = {
     grade: { lut: true, vignette: true, chromaticAberration: true },
     water: { reflection: 0.5, reflects: 'vegetation' },
     grass: { rangeM: 150, dense: true },
-    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1 },
+    trees: { twoCards: true, nearTexels: 384, farTexels: 256, ridgeRows: 8, hill: [1, 1], banks: 1, wayside: 1 },
     posters: { texels: 576 },
   },
 } as const;
@@ -995,7 +995,7 @@ export const BALLAST_TUFTS = { tiles: [0.36, 0.6], least: [0.42, -0.02], overM: 
 /** The cable trough: its middle's distance from the line, its width and its lids' height above the ground (m). */
 export const VERGE_TROUGH = { lateral: 15.2, widthM: 0.42, heightM: 0.13 } as const;
 /** How wide each plant's picture is, as a share of its height (render/vegetation/treePictures.ts). */
-export const VERGE_PLANT_WIDE = { susuki: 1.25, weeds: 2.1, kudzu: 2.4, hydrangea: 1.4, daylilies: 2, reeds: 1.3 } as const;
+export const VERGE_PLANT_WIDE = { susuki: 1.25, weeds: 2.1, kudzu: 2.4, hydrangea: 1.4, daylilies: 2, reeds: 1.3, grasses: 2, broadleaves: 2, shoots: 1.3, goldenrod: 1, daisies: 1.5, dayflowers: 2.2, horsetails: 1.6, foxtails: 1.5 } as const;
 /**
  * What grows in each kind of stretch, a list of rows: the plant, one place to stand every `pitchM` along
  * the line, taken by `share` of them, somewhere between two distances from the line; how tall they
@@ -1050,6 +1050,50 @@ export const VERGE_DAYLILIES = {
     { plant: 'daylilies', pitchM: 2.3, share: 0.7, from: 14.2, to: 17, heightM: [0.7, 0.9], wide: [0.85, 1.1], drift: [14, 0.55] },
   ],
 } as const;
+/**
+ * The wild growth all along the verge (#302, world/wayside.ts), under and between the stretches' own plants: rows
+ * `rowM` deep from one distance to another, a place to stand every `pitchM` along the line. `thick`: thick and thin
+ * places about `longM` long, with gaps of their own in each row of about `gapM`; under `bare` of their noise nothing grows,
+ * over `closed` all of it. It keeps `troughM` from the middle of the cables' trough, and is no higher than `beforePostsM`
+ * before a post. Along the land's edge it is never thinner than `edge`. From next to the line to its outer edge it is `nearer` of its height.
+ * Goldenrod, over a man's head, stands only where the line has climbed (from none to all of it over `raisedM`) and one looks down on it.
+ */
+export const WAYSIDE = { from: 12.3, to: 19.7, rowM: 1.23, pitchM: 0.9, thick: { longM: 47, gapM: 6.5, bare: 0.2, closed: 0.4 }, troughM: 0.45, beforePostsM: 0.3, edge: 0.6, nearer: [0.75, 1.1], raisedM: [1, 2.6] } as const;
+/** How much of it a stretch of each kind has (`share` of the places), how tall it is against its own, and how far out it begins (m): low where it is mown, beyond the stones where they lie. */
+export const WAYSIDE_GROWN = {
+  mown: { share: 0.95, tall: 0.8, from: 0 },
+  gravel: { share: 0.8, tall: 0.85, from: 15.6 },
+  weeds: { share: 0.8, tall: 1, from: 0 },
+  susuki: { share: 0.7, tall: 0.9, from: 0 },
+  kudzu: { share: 0.4, tall: 0.9, from: 0 },
+} as const;
+/** What it is made of: how tall each is (m), half how wide as a share of that, and how long its drifts are (m; none: it grows everywhere). */
+export const WAYSIDE_PLANTS = {
+  grasses: { heightM: [0.5, 1.3], wide: [0.85, 1.25], driftM: null },
+  broadleaves: { heightM: [0.42, 0.85], wide: [0.9, 1.3], driftM: null },
+  shoots: { heightM: [0.7, 1.45], wide: [0.55, 0.72], driftM: 31 },
+  goldenrod: { heightM: [1.9, 2.9], wide: [0.42, 0.52], driftM: 29 },
+  daisies: { heightM: [0.55, 0.85], wide: [0.65, 0.85], driftM: 23 },
+  dayflowers: { heightM: [0.4, 0.6], wide: [0.95, 1.25], driftM: 19 },
+  horsetails: { heightM: [0.5, 0.8], wide: [0.7, 0.9], driftM: 27 },
+  foxtails: { heightM: [0.7, 1.1], wide: [0.65, 0.85], driftM: 37 },
+} as const;
+/** How much of each there is by what lies beyond (shares of their sum; a drift's count four times over within it). */
+export const WAYSIDE_ODDS = {
+  paddies: { grasses: 4, broadleaves: 2, shoots: 1.2, goldenrod: 2.2, daisies: 0.9, dayflowers: 1, horsetails: 1.1, foxtails: 1.4 },
+  village: { grasses: 3, broadleaves: 2.6, shoots: 0.7, goldenrod: 1.2, daisies: 1.8, dayflowers: 1.4, horsetails: 0.5, foxtails: 1.1 },
+  forest: { grasses: 2.4, broadleaves: 3.2, shoots: 2, goldenrod: 1.8, daisies: 0.5, dayflowers: 1, horsetails: 0.8, foxtails: 0.4 },
+  river: { grasses: 4, broadleaves: 1.8, shoots: 1.7, goldenrod: 2.2, daisies: 0.8, dayflowers: 0.7, horsetails: 1.3, foxtails: 1 },
+  coast: { grasses: 4.4, broadleaves: 1.6, shoots: 1, goldenrod: 1.4, daisies: 1.3, dayflowers: 0.4, horsetails: 0.3, foxtails: 1.6 },
+  mountain: { grasses: 2.6, broadleaves: 3, shoots: 2.2, goldenrod: 1.8, daisies: 0.8, dayflowers: 0.6, horsetails: 0.5, foxtails: 0.6 },
+} as const;
+/** The verge's ground under it: how much of its light is left, and where its own noise runs over into bare earth. */
+export const WAYSIDE_GROUND = { shade: 0.8, bare: [1.24, 1.5] } as const;
+/** The few that stand out over it, one place every `everyM` taken by `share` of them: a clump of mugwort gone up, a hydrangea by itself. */
+export const WAYSIDE_LONE = [
+  { plant: 'shoots', everyM: 21, share: 0.5, lateral: [16.4, 19.6], heightM: [1.2, 1.7], wide: [0.55, 0.7] },
+  { plant: 'hydrangea', everyM: 74, share: 0.45, lateral: [16.8, 18.8], heightM: [0.95, 1.35], wide: [0.6, 0.74] },
+] as const;
 /**
  * The line's own posts: a white distance post every `everyM`, and now and then a gradient post, with an
  * arm to either side, one place in every `gradientM` that has one by this share. Their distance from the line and their height (m).
@@ -3277,7 +3321,7 @@ export const TREE_SHAPES: Readonly<Record<'cedar' | 'broadleaf' | 'bush' | 'bamb
  */
 export const TREE_WIND = { bendM: 0.34, atM: 10, power: 1.5, flutterM: 0.045 } as const;
 /** How far the tips of the verge's plants (world/verge.ts) bow under a full lean of 1 (m). */
-export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0.06, daylilies: 0.2, reeds: 0.7 } as const;
+export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0.06, daylilies: 0.2, reeds: 0.7, grasses: 0.24, broadleaves: 0.06, shoots: 0.14, goldenrod: 0.3, daisies: 0.16, dayflowers: 0.05, horsetails: 0.08, foxtails: 0.26 } as const;
 /**
  * A tree is painted cards facing the line (#136; render/vegetation/treeCards.ts): within
  * `twoWithinM` of the line, from Medium up, its leaves on a card bulging `bulge` crown radii
