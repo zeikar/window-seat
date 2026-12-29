@@ -31,6 +31,8 @@ export interface MeasureReport {
   /** The size each preset drew at, in pixels, and its pixel ratio. */
   readonly drawn: readonly { readonly preset: QualityPreset; readonly width: number; readonly height: number; readonly ratio: number }[];
   readonly short: boolean;
+  /** The display's refresh rate (Hz; NaN for unknown), and the refreshes each picture of a ride was held for (0 by the cap's grid). */
+  readonly display: { readonly hz: number; readonly held: number };
   /** The window changed size on the way. */
   readonly resized: boolean;
   /** Times the tab was hidden during a step, which then started again. */
@@ -97,6 +99,8 @@ export function formatReport(r: MeasureReport): string {
   if (r.drawn.length > 0) {
     out.push(`- Drawn size: ${r.drawn.map((d) => `${PRESET_LABELS[d.preset]} ${d.width}×${d.height} px (ratio ${trim(d.ratio)})`).join(', ')}`);
   }
+  const { hz, held } = r.display;
+  out.push(`- Display: ${Number.isNaN(hz) ? 'refresh unknown' : `about ${Math.round(hz)} Hz`}, ${held === 0 ? `drawn on the ${FPS_CAP} fps grid` : `each picture held for ${held === 1 ? 'one refresh' : `${held} refreshes`}`}`);
   out.push(`- Build: ${plain(r.commit)}`);
   out.push(`- Run: ${r.started.toISOString().slice(0, 16).replace('T', ' ')} UTC, ${Math.round(r.tookMs / 1000)} s`);
   out.push(

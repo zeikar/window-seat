@@ -434,9 +434,10 @@ export class FrameTimeFeed {
 
   /**
    * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
-   * timestamp). On the interval source it hands out the interval since the last drawn frame.
+   * timestamp). On the interval source it hands out the interval since the last drawn frame. Where
+   * pictures are held for whole refreshes, `heldMs`, that is the period to judge it by.
    */
-  frame(now: number): void {
+  frame(now: number, heldMs = 0): void {
     this.now = now;
     if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) {
       this.starved = true;
@@ -445,7 +446,7 @@ export class FrameTimeFeed {
     }
     if (!Number.isNaN(this.last)) {
       this.interval = now - this.last;
-      if (this.sink && this.source === 'raf') this.sink.frameTime(this.interval, 'raf', now, this.refreshMs);
+      if (this.sink && this.source === 'raf') this.sink.frameTime(this.interval, 'raf', now, Math.max(this.refreshMs, heldMs));
     }
     this.last = now;
   }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
-import { SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -54,6 +54,64 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
     expect(buffer).toEqual({ w: Math.floor(size.width * ratio), h: Math.floor(size.height * ratio) });
   }
 
+  expect(errors).toEqual([]);
+});
+
+test('the ride moves on by even steps on a 144 Hz display, and on a 100 Hz one after a hide (#276)', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  // The browser's callbacks come as they do, but are told the times of such a display's refreshes, from the page's start on.
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const display = { hz: 144, at: 1000, seen: 0 };
+    let visibility: DocumentVisibilityState = 'visible';
+    const set = (state: DocumentVisibilityState): void => {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => visibility });
+    Object.assign(window, { __display: display, __setVisibility: set });
+    window.requestAnimationFrame = (callback) =>
+      request((now) => {
+        if (now !== display.seen) display.at += 1000 / display.hz;
+        display.seen = now;
+        callback(display.at);
+      });
+  });
+  await page.goto('./?quality=low');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
+  await departStation(page);
+  for (const hz of [144, 100]) {
+    const moved = await page.evaluate(
+      (rate) =>
+        new Promise<number[]>((resolve) => {
+          const w = window as unknown as { __display: { hz: number }; __setVisibility(state: string): void };
+          const h = window.__windowSeat!;
+          if (w.__display.hz !== rate) {
+            w.__setVisibility('hidden');
+            w.__display.hz = rate;
+            w.__setVisibility('visible');
+          }
+          // The metres moved at each refresh, 0 where nothing was drawn, once the display is known again.
+          const steps: number[] = [];
+          let distance = Number.NaN;
+          let refresh = 0;
+          const look = (): void => {
+            if (++refresh > 20) steps.push(h.distance - distance);
+            distance = h.distance;
+            if (steps.length === 60) resolve(steps);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }),
+      hz,
+    );
+    // Every other refresh draws, and every picture is as far on as the one before.
+    const label = `${hz} Hz: ${moved.map((m) => m.toFixed(2)).join(' ')}`;
+    moved.forEach((m, i) => expect(m > 0, label).toBe(i % 2 === (moved[0]! > 0 ? 0 : 1)));
+    const drawn = moved.filter((m) => m > 0);
+    expect(Math.max(...drawn) / Math.min(...drawn), label).toBeLessThan(1.02);
+  }
   expect(errors).toEqual([]);
 });
 
