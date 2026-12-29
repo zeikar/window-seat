@@ -224,12 +224,12 @@ describe('tunnel hills', () => {
     }
   });
 
-  it('has no house, vending machine or tree standing on it, over many seeds', () => {
+  it.each([1, 2, 3])('has no house, vending machine or tree standing on it, over many seeds (part %i of 3)', (part) => {
     const sources = ['middle.houses', 'middle.vendingMachines', 'middle.trees'];
     const problems: string[] = [];
     let checked = 0;
     let hills = 0;
-    for (let seed = 1; seed <= 150; seed++) {
+    for (let seed = part; seed <= 150; seed += 3) {
       for (const t of tunnels(seed, 4)) {
         hills++;
         for (const index of chunksAround(t)) {
@@ -252,8 +252,8 @@ describe('tunnel hills', () => {
       }
     }
     expect(problems.slice(0, 10)).toEqual([]);
-    expect(hills).toBeGreaterThan(300);
-    expect(checked).toBeGreaterThan(1000);
+    expect(hills).toBeGreaterThan(100);
+    expect(checked).toBeGreaterThan(334);
   });
 
   it('leaves every crossing clear of its flanks (a road reaches the middle band edge), over many seeds', () => {

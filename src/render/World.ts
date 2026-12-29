@@ -41,6 +41,7 @@ import { ChunkStreamer, poolSize, type BandSpec } from './ChunkStreamer';
 import { OtherTrain } from './otherTrain';
 import { FAR_LAYERS, GROUND_COVER_DRAW, MIDDLE_LAYERS, NEAR_LAYERS } from './layers';
 import type { Look } from './toon';
+import { eyeOverWater, LandMirror, writeLandMirror } from './water/landMirror';
 import { advanceWaves } from './water/waterShading';
 import { trackRise } from '../world/rise';
 
@@ -72,6 +73,8 @@ export const SHADOW_NON_CASTERS: readonly RegExp[] = [
   /^shore$/,
   /^tunnel-(walls|lamps|lamp-glows)$/,
   /^grass$/,
+  // Low growth close under the window: its foot is in its own shade as painted.
+  /^wayside-/,
   /^houses-fittings$/,
   // Light casts none, and a street lamp's post is as thin as a bolt.
   /^lamp-(pools|halos)$/,
@@ -181,6 +184,8 @@ export class World {
   /** The fireworks of a night (render/fireworks.ts), as far off as the ridges, and as hidden in a tunnel. */
   readonly fireworks: Fireworks;
   private readonly kit: ChunkKit;
+  /** The land in the paddies' water. */
+  private readonly land: LandMirror;
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
   private readonly layerFactories: LayerFactory<unknown>[] = [];
@@ -213,6 +218,7 @@ export class World {
     this.cloudAt = look.uniforms.uCloudAt;
 
     const seed = this.seed;
+    this.land = new LandMirror(seed);
     const context = { look, textures, kit: this.kit };
     const setup = <C>(kinds: readonly LayerKind<C>[]): LayerFactory<C>[] =>
       kinds.map((kind) => {
@@ -244,7 +250,15 @@ export class World {
     this.middle = new ChunkStreamer<MiddleSlot>(
       MIDDLE_BAND,
       pool(MIDDLE_BAND, this.bands.middle, () => new MiddleSlot(this.kit, options.groundCoverDraw ?? GROUND_COVER_DRAW, middleLayers)),
-      { build: (slot, k) => slot.build(generateChunk(seed, k)), release: hide, place },
+      {
+        build: (slot, k) => {
+          const chunk = generateChunk(seed, k);
+          slot.build(chunk);
+          this.land.hold(chunk);
+        },
+        release: hide,
+        place,
+      },
     );
     this.far = new ChunkStreamer<FarSlot>(FAR_BAND, pool(FAR_BAND, this.bands.far, () => new FarSlot(this.kit, farLayers)), {
       build: (slot, f) => {
@@ -277,6 +291,17 @@ export class World {
     this.bands.far.add(this.fireworks.object);
   }
 
+  /** Have the land stand in the paddies' water, or, to measure the sky in it (debug.ts), not. */
+  showLandInWater(visible: boolean): void {
+    this.land.shown = visible;
+    this.mirrorLand(this.frame.distance);
+  }
+
+  private mirrorLand(distance: number): void {
+    this.land.update(distance, eyeOverWater(this.raised));
+    writeLandMirror(this.kit.groundMaterial.uniforms, this.land, distance);
+  }
+
   /**
    * Stream to the train's distance (float64 m): every chunk in view is built now, a few more
    * ahead within the per-frame budget, and every slot is placed camera-relative. Then the
@@ -291,6 +316,8 @@ export class World {
     // The land lies as much lower as the train is higher.
     this.raised = trackRise(this.seed, distance);
     this.object.position.y = -CAMERA_HEIGHT - this.raised;
+    // What stands beyond the paddies stands in them too.
+    this.mirrorLand(distance);
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
     this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);

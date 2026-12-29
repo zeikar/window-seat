@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { RICE } from '../../config';
+import { BLADE_SHAPES, CAMERA_HEIGHT, RICE } from '../../config';
 import { generateChunk } from '../../world/generate';
 import { biomeWeights } from '../../world/biomes';
-import { riceGrowth, riceOffset } from './riceRows';
+import { riceAlong, riceAlongLean, riceGrowth, riceOffset } from './riceRows';
 
 describe('the rice rows', () => {
   it('stand far enough apart that a frame moves a row clearly less than half way to the next', () => {
@@ -23,6 +23,18 @@ describe('the rice rows', () => {
       expect(Math.abs(lean)).toBeLessThanOrEqual(RICE.lean + 1e-3);
       for (let l = 0; l < 60; l += 0.5) expect(Math.abs(riceOffset(l, field) - lean * l)).toBeLessThan(0.1);
     }
+  });
+
+  it('run nearly along the line in a share of the fields, wide enough apart to show the water between them (#302)', () => {
+    const fields = Array.from({ length: 4000 }, (_, i) => (i + 0.5) / 4000);
+    const share = fields.filter(riceAlong).length / fields.length;
+    expect(share).toBeCloseTo(RICE.along.share, 1);
+    for (const field of fields) expect(Math.abs(riceAlongLean(field))).toBeLessThanOrEqual(RICE.along.lean);
+    // Just planted, a row hides less of what lies behind it than the gap to the next, as the eye looks down on the near fields.
+    const lateral = 26;
+    expect(BLADE_SHAPES.youngRice.maxHeight / ((CAMERA_HEIGHT + 1) / lateral)).toBeLessThan(2 * RICE.along.rowM);
+    // What the train's own way makes them slide out or in by in a frame, at 100 km/h and 30 a second, is far under half a row.
+    expect(((100 / 3.6 / 30) * RICE.along.lean) / RICE.along.rowM).toBeLessThan(0.1);
   });
 
   it('pass open, just planted and full within a minute’s ride through the paddies', () => {

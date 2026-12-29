@@ -448,16 +448,31 @@ export const WATERS = {
 /**
  * The clouds' painting laid in the water (render/water/cloudMirror.ts): `aside`: how far (rad) a wave's
  * slope moves it, which breaks its outline; `strokes`, `breaks`: where it holds together less than the
- * one it breaks up, under the first there is none, and how far a wave's slope counts in that; `bankM`:
- * over how many metres along and across a paddy it thins out before the bank.
- * In the paddies and their ditches (`paddy`, #297) it is washed in, not cut out, for they lie still and near: read `lod` levels
- * down in the painting, four times on top of itself, each `drawn` (rad) nearer the eye than the last, and over that whole ramp;
- * the waves tilt what is mirrored `calm` as much, move it `aside` and break it up less, water shows through all of it (`most`: the share it covers at most), and where one
- * looks down more steeply than `steep` (the ray's fall, from and to) all but `near` of it is gone.
+ * one it breaks up, under the first there is none, and how far a wave's slope counts in that.
+ * In the paddies and their ditches (`paddy`, #297, #302) it is whole, for they lie still, only softer than the cloud itself: read `lod` levels
+ * down in the painting, four times on top of itself, each `drawn` (rad) nearer the eye than the last;
+ * the waves move it `aside` less, and water shows through all of it (`most`: the share it covers at most).
  */
 export const CLOUD_IN_WATER = {
-  aside: 0.9, strokes: [0.25, 0.85], breaks: 6, bankM: [9, 5],
-  paddy: { calm: 0.45, aside: 0.5, strokes: [0, 0.9], breaks: 2.5, lod: 3, drawn: 0.017, most: 0.8, steep: [0.14, 0.27], near: 0.25 },
+  aside: 0.9, strokes: [0.25, 0.85], breaks: 6, 
+  paddy: { aside: 0.5, lod: 1, drawn: 0.006, most: 0.92 },
+} as const;
+/**
+ * The paddies' water as a mirror (#302): `tilt`: how far a wave's slope tilts the sky in it; `paler`: as what share of its height over the horizon it shows the sky, paler than overhead as a painter has it; `stars`: how bright they are in it;
+ * `clearM`: from where on, and how far off, the land in it goes soft (m); `ruffles`: between which heights of the wind's waves a breath of wind ruffles it, and `ruffled` how far that wipes the picture out;
+ * `deeper`: how much darker than the things themselves all of it is.
+ */
+export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130], ruffles: [0.55, 0.85], ruffled: 0.7, deeper: 0.94 } as const;
+/**
+ * The land in the paddies' water (render/water/landMirror.ts, #302): `crownsM`, how far the treetops stand over a wooded ridge's
+ * crest; `stretch`: how much taller all of it is drawn than a mirror would have it, as a painter draws it out towards the eye;
+ * `crowns`: how deep the crowns bite into the woods' outline (a rise, in metres a metre); `aside`, `breaks`, `strokes`: how far a wave's slope moves
+ * what is mirrored along, and towards the eye, and breaks up the light on it; `soft`: how soft the outlines are close by and far off; `far`: how
+ * much of the woods is left far off, where the water shimmers; `woodsHaze`, `hillsHaze`: the sky's share over each;
+ * `sunward`: how far the woods turn to the sun's own colours towards it.
+ */
+export const LAND_IN_WATER = {
+  crownsM: 6, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6,
 } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
@@ -474,13 +489,14 @@ export type WaterKey = keyof typeof WATERS;
  * preset's blades stand; and on Low, which has none, `tint`, the green over the whole water, and
  * `line`, how strong the rows are on it, faint enough to read as rice and not as stripes, gone
  * between `fadeM` out (m, lateral). `shade`: how much of the water their shade
- * and stems hide in a full field.
+ * and stems hide in a full field; `mirrored`: how dark the rows stand in the water at their own feet.
  */
 export const PADDY_ROWS = {
-  young: { wide: 0.16, far: 0.22, tint: 0.05, line: 0.6 },
-  full: { wide: 0.34, far: 0.8, tint: 0.34, line: 0.55 },
-  fadeM: [24, 44],
-  shade: 0.8,
+  young: { wide: 0.16, far: 0.22, tint: 0.05, line: 1 },
+  full: { wide: 0.34, far: 0.8, tint: 0.3, line: 0.85 },
+  fadeM: [30, 60],
+  shade: 0.62,
+  mirrored: 0.22,
 } as const;
 
 /**
@@ -733,6 +749,8 @@ export const BLADES = {
   rice: { normalBlend: 0.75, rampSoftness: 0.03, rootOcclusion: 0.6, translucency: 0.45, translucencyPower: 2 },
 } as const;
 
+/** What a paddy's greens are multiplied by, field by field (#302): from a deep, cool field's to one of a lit yellow-green. */
+export const RICE_TONES = [[0.74, 0.88, 0.96], [1.24, 1.08, 0.66]] as const;
 /** The soybeans' green against the rice's of the hour, whose blades and field they are painted from: deeper and cooler (#223). */
 export const BEAN_GREEN = [0.42, 0.7, 0.72] as const;
 /** And the sweet potatoes' (#238): deeper, their young leaves reddish. */

@@ -1,11 +1,13 @@
 import { type IUniform, type ShaderMaterial, type Texture, Vector2, Vector4 } from 'three';
 import { WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
-import { CLOUD_IN_WATER, SURFACES, WATER_GLINT, WATER_PAINT, WATERS, type WaterKey } from '../../materials';
+import { CLOUD_IN_WATER, STILL_WATER, SURFACES, WATER_GLINT, WATER_PAINT, WATERS, type WaterKey } from '../../materials';
 import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
 import { SLOPE_TILES_GLSL } from '../relief';
 import type { Look } from '../toon';
+import { STARS_GLSL } from '../stars';
 import { CLOUD_MIRROR_GLSL, cloudMirrorUniforms } from './cloudMirror';
+import { LAND_MIRROR_GLSL } from './landMirror';
 
 // Water (#62; PLAN §6, "Water"): the flooded paddies and ditches (render/worldMaterials.ts), the
 // rivers and the sea (render/watersideMaterial.ts) share this chunk, one row of materials.ts's
@@ -92,6 +94,37 @@ vec3 waterPaint(vec3 dir, vec2 slope) {
   return mix(low, deep, down) * round * (1.0 + clamp(${f(PAINT.shade)} * wave, ${f(-PAINT.dark)}, ${f(PAINT.light)}));
 }
 
+#ifdef CLOUD_WASH
+uniform float uStillPaint;
+uniform float uStars;
+uniform float uOvercast;
+// How far the wind ruffles the water here (0-1): set before waterShade.
+float ruffled = 0.0;
+${STARS_GLSL}
+${LAND_MIRROR_GLSL}
+
+// What still water mirrors: the sky as high over its horizon as the eye looks down under it, the clouds in
+// it and the land before it, all of it upside down. The waves only waver the outlines.
+vec3 stillMirror(vec3 dir, vec2 slope, float dist, float towers) {
+  float wave = slope.x + slope.y;
+  float fall = -dir.y / max(-dir.z, 1e-3);
+  vec3 up = normalize(vec3(dir.x, max(-dir.y + ${f(STILL_WATER.tilt)} * wave, 0.004), dir.z));
+  vec3 sky = skyColor(normalize(vec3(up.x, ${f(STILL_WATER.paler)} * up.y, up.z)));
+  if (uStars > 0.0) sky += (${f(STILL_WATER.stars)} * uStars) * stars(up);
+  sky = mix(sky, waterPaint(dir, slope), uStillPaint);
+  if (towers > 0.0) {
+    vec4 cloud = mirroredCloud(up, wave);
+    sky = mix(sky, cloud.rgb, cloud.a * towers * ${f(CLOUD_IN_WATER.paddy.most)});
+  }
+  float clear = 1.0 - smoothstep(${f(STILL_WATER.clearM[0])}, ${f(STILL_WATER.clearM[1])}, dist);
+  float sunward = smoothstep(0.6, 0.98, dot(dir.xz, uSunFlat) + 0.5 * wave);
+  vec3 color = landInWater(sky, dir.x / max(-dir.z, 1e-3), fall, wave, sunward, clear);
+  // Ruffled, it mirrors the sky from higher up and all round, and no picture.
+  if (ruffled > 0.0) color = mix(color, mix(skyColor(normalize(vec3(dir.x, 0.35 + max(2.0 * wave, 0.0), dir.z))), sky, 0.4) * (1.0 + clamp(3.0 * wave, -0.25, 0.35)), ${f(STILL_WATER.ruffled)} * ruffled);
+  return color * ${f(STILL_WATER.deeper)};
+}
+#endif
+
 vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float lit) {
   float dist = length(ray);
   vec3 dir = ray / dist;
@@ -106,6 +139,9 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   vec3 r = dir + (2.0 * ndv / dot(n, n)) * n;
   vec3 up = r;
   r.y = sqrt(r.y * r.y + mirror.x * mirror.x) + 2.0 * grown.y;
+  #ifdef CLOUD_WASH
+  vec3 mirrored = stillMirror(dir, slope, dist, mirror.w * (1.0 - uOvercast));
+  #else
   vec3 mirrored = waterPaint(dir, slope);
   #ifdef SURFACE_ENV_MAP
     mirrored = mix(waterSky(r, grown.x, mirror.z), mirrored, uWaterMirror.x);
@@ -119,19 +155,11 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   float towers = uWaterMirror.z * mirror.w;
   if (towers > 0.0) {
     float wave = slope.x + slope.y;
-    #ifdef CLOUD_WASH
-      up = mix(vec3(dir.x, -dir.y, dir.z), up, ${f(CLOUD_IN_WATER.paddy.calm)});
-    #endif
     vec4 cloud = mirroredCloud(up, wave);
-    #ifdef CLOUD_WASH
-      float whole = smoothstep(${f(CLOUD_IN_WATER.paddy.strokes[0])}, ${f(CLOUD_IN_WATER.paddy.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.paddy.breaks)} * wave);
-      // Close by one looks down through it.
-      whole *= ${f(CLOUD_IN_WATER.paddy.most)} * mix(1.0, ${f(CLOUD_IN_WATER.paddy.near)}, smoothstep(${f(CLOUD_IN_WATER.paddy.steep[0])}, ${f(CLOUD_IN_WATER.paddy.steep[1])}, -dir.y));
-    #else
-      float whole = smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
-    #endif
+    float whole = smoothstep(${f(CLOUD_IN_WATER.strokes[0])}, ${f(CLOUD_IN_WATER.strokes[1])}, mirror.w + ${f(CLOUD_IN_WATER.breaks)} * wave);
     mirrored = mix(mirrored, cloud.rgb, cloud.a * towers * whole);
   }
+  #endif
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
 
   // Towards the sun: GGX's denominator (small where a facet mirrors the sun) as a

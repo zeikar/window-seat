@@ -78,6 +78,7 @@ export const HOUR_FIELDS = {
   waterPaint: 'number',
   waterMirror: 'number',
   waterCloud: 'number',
+  paddyPaint: 'number',
   seaTint: 'colour',
   seaMid: 'colour',
   seaGlitter: 'number',

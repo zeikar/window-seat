@@ -91,6 +91,8 @@ export interface DebugHandle {
    * lit, or to measure the haze itself.
    */
   setHazeVisible(visible: boolean): void;
+  /** Take the land that stands upside down in the paddies' water away (render/water/landMirror.ts), or put it back, and redraw: to measure the sky in it alone. */
+  setLandInWater(visible: boolean): void;
   /**
    * Take the palette's colour grade away (#59, render/post/grade.ts), or put it back, and redraw:
    * to read colours as the light and the tone mapping leave them. Each bakes the LUT again.
@@ -551,6 +553,10 @@ export function installDebugHandle(
     },
     setHazeVisible(visible: boolean) {
       look.uniforms.uFogMax.value = visible ? look.palette.fogMax : 0;
+      engine.redraw();
+    },
+    setLandInWater(visible: boolean) {
+      world.showLandInWater(visible);
       engine.redraw();
     },
     setGradeVisible(visible: boolean) {

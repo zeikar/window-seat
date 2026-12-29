@@ -6,11 +6,13 @@ import { hash01 } from '../../sim/random';
 import { VERGE, YARD_CROP } from '../../palette';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
+import { WAYSIDE_KINDS, type WaysidePlant } from '../../world/wayside';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
 import { ATLAS_LEVELS, outlineOf, OUTLINES, picture, PINES, type TreePicture, type TreeStyle, WOOD_TONE } from './treePictures';
+import { WAYSIDE_VARIANTS } from './waysidePictures';
 import type { Wind } from './wind';
 
 /*
@@ -26,15 +28,15 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, reeds: 2, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, himawari: 2, glory: 1 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, reeds: 2, ...WAYSIDE_VARIANTS, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, himawari: 2, glory: 1 };
 /** The verge's plants (world/verge.ts) and the gardens' crops (world/yards.ts), by the number an instance gives. */
 type Plant = VergePlant | YardCrop;
-const PLANTS: readonly Plant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds', 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory'];
+const PLANTS: readonly Plant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds', ...WAYSIDE_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory'];
 const PLANT_PAINT: Record<Plant, { readonly leaves: number; readonly bloom: readonly number[] }> = { ...VERGE, ...YARD_CROP };
 /** How far the tips of a plant bow under a full lean of 1 (m). */
 export const plantSway = (p: Plant): number => (p in YARD_CROPS ? YARD_CROPS[p as YardCrop].swayM : VERGE_SWAY_M[p as VergePlant]);
 /** Their pictures' height as a share of a far tree's: they stand nearer than any, and are a few metres high at most. */
-const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375], reeds: [0.5, 0.75] };
+const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375], reeds: [0.5, 0.75], grasses: [0.375, 0.5], broadleaves: [0.25, 0.375], shoots: [0.5, 0.75], goldenrod: [0.5, 0.75], daisies: [0.375, 0.5], dayflowers: [0.25, 0.25], horsetails: [0.25, 0.375], foxtails: [0.375, 0.5] };
 /** The hedges' and the crops': a hedge is little over a metre high, and seen from as far as a near tree. */
 const YARD_TEXELS: readonly [low: number, rest: number] = [0.25, 0.5];
 
@@ -52,6 +54,8 @@ export interface TreeDetail {
   readonly hill: readonly [near: number, far: number];
   /** The share of the small plants along a river and on a cutting's slope that is drawn (world/riverside.ts, world/cutting.ts). */
   readonly banks: number;
+  /** The share of what grows wild on the verge that is drawn (world/wayside.ts). */
+  readonly wayside: number;
 }
 
 /** A preset's pictures: every tree whole, for the far ones and the woods' crowns, and in two parts for the near ones. */
@@ -373,7 +377,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], reeds: ['reeds'], trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], reeds: ['reeds'], ...(Object.fromEntries(WAYSIDE_KINDS.map((k) => [k, [k]])) as Record<WaysidePlant, [WaysidePlant]>), trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'] };
 const SALT_TREE_CARD = 0x9d00;
 /** How high a hedge's own shade reaches (m), and the share of the light its foot keeps, as WOOD_CARDS has them: a wall of leaves, no darker than a wood's (WALL_FOOT), so no bark shows where two cards meet. */
 const HEDGE_DARK = [0.7, 0.32] as const;

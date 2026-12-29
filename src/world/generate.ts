@@ -48,6 +48,7 @@ import { stationProps, stationTrees, type StationProp } from './stations';
 import { trackRise } from './rise';
 import { trackCentreline } from './track';
 import { generateFence, generateLinePosts, generateTroughs, generateVergePlants, vergeGround, weedsAt, type FencePost, type LinePost, type Trough } from './verge';
+import { generateWayside } from './wayside';
 import { generateVillage, type House, type VendingMachine } from './villages';
 import { generateYards, type YardThing } from './yards';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
@@ -215,6 +216,8 @@ export interface ChunkDescription {
     linePosts: LinePost[];
     troughs: Trough[];
     vergePlants: Tree[];
+    /** What grows wild between them (world/wayside.ts). */
+    wayside: Tree[];
     embankment: EmbankmentSample[];
     /** Level crossings whose road overlaps the chunk (world/crossings.ts). */
     crossings: CrossingLayout[];
@@ -578,6 +581,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
   const front = generateSeaFront(s, start, length);
   const features = lineFeatures.map((f) => toChunkFeature(f, start));
   const poles = generatePoles(s, start, end);
+  const linePosts = generateLinePosts(s, start, end);
   return {
     seed: s,
     index,
@@ -588,9 +592,10 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
     near: {
       ...poles,
       fencePosts: generateFence(s, start, end),
-      linePosts: generateLinePosts(s, start, end),
+      linePosts,
       troughs: generateTroughs(s, start, end),
       vergePlants: [...generateVergePlants(s, start, end), ...weedsAt(s, start, poles.poles.map(({ x, lateral, index: k }) => ({ x, lateral, key: k * 4 + 2 })))],
+      wayside: generateWayside(s, start, end, linePosts),
       embankment: generateEmbankment(s, start, length, lineFeatures),
       crossings: crossingLayouts(s, features, length),
       stations: stationProps(s, features, start, length),

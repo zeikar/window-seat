@@ -220,6 +220,8 @@ export interface Palette {
   readonly waterMirror: number;
   /** How much of the towers' own painting lies in it, over all that (0–1; render/water/cloudMirror.ts). */
   readonly waterCloud: number;
+  /** The paint's share of what the paddies mirror (0–1), over the sky itself (render/water/waterShading.ts, stillMirror). */
+  readonly paddyPaint: number;
   /** What the open sea takes of that paint, far off and deep (a tint over it), its water between the shallows and the deep, and how much of the light's path lies on it in sparks (1 for the summer noon's; render/water/seaPaint.ts). */
   readonly seaTint: number;
   readonly seaMid: number;
@@ -372,6 +374,7 @@ export const GOLDEN_HOUR: Palette = {
   waterAcross: 0x86c4e8,
   waterSunward: 0xffdc96,
   waterDeep: 0x3270ba,
+  paddyPaint: 0.4,
   waterPaint: 0.75,
   waterMirror: 0.82,
   waterCloud: 0,
@@ -484,6 +487,7 @@ export const SUMMER_DAY: Palette = {
   waterAcross: 0x409cee,
   waterSunward: 0x68b8f4,
   waterDeep: 0x1f74d4,
+  paddyPaint: 0.2,
   waterPaint: 0.85,
   waterMirror: 0.8,
   waterCloud: 0.6,
@@ -577,6 +581,7 @@ export const DUSK: Palette = {
   waterAcross: 0x5e62a2,
   waterSunward: 0xdc8468,
   waterDeep: 0x26367a,
+  paddyPaint: 0.35,
   seaTint: 0xe8ecf4,
   seaMid: 0x4a64b8,
   seaGlitter: 1.2,
@@ -659,6 +664,7 @@ export const NIGHT: Palette = {
   waterAcross: 0x2a4a88,
   waterSunward: 0x5a7cb0,
   waterDeep: 0x122454,
+  paddyPaint: 0.4,
   seaTint: 0xe8ecf4,
   seaMid: 0x3a68b4,
   seaGlitter: 0.9,
@@ -740,6 +746,7 @@ export const RAINY_DAY: Palette = {
   waterAcross: 0xc6dedd,
   waterSunward: 0xd0e6e4,
   waterDeep: 0x86aeb0,
+  paddyPaint: 0.5,
   seaTint: 0xc0d4d8,
   seaMid: 0x8ab8bc,
 
@@ -802,6 +809,7 @@ export const RAINY_GOLDEN: Palette = {
   waterAcross: 0xbdbcba,
   waterSunward: 0xeed4a8,
   waterDeep: 0x74889a,
+  paddyPaint: 0.5,
   seaTint: 0xccd0d8,
   seaMid: 0x8098ac,
 
@@ -858,6 +866,7 @@ export const RAINY_DUSK: Palette = {
   waterAcross: 0x46658f,
   waterSunward: 0x587298,
   waterDeep: 0x243c66,
+  paddyPaint: 0.5,
 
   cabinSky: 0x6c80b0,
   cabinLand: 0x3c5068,
@@ -895,6 +904,7 @@ export const RAINY_NIGHT: Palette = {
   waterAcross: 0x1e3458,
   waterSunward: 0x243c62,
   waterDeep: 0x10203e,
+  paddyPaint: 0.5,
 
   cabinSky: 0x24385c,
   cabinLand: 0x1c2a44,
@@ -1809,6 +1819,15 @@ export const VERGE = {
   hydrangea: { leaves: 0xa8d0b0, bloom: [0x6f8fd8, 0xb48ad0] },
   daylilies: { leaves: 0xc6d4a4, bloom: [0xe6842c, 0xf0a044] },
   reeds: { leaves: 0xc4d8a0, bloom: [0xa89070, 0xb8a284] },
+  // What grows wild between them (world/wayside.ts): the lit yellow-green of new growth.
+  grasses: { leaves: 0xdaec96, bloom: [0xd8cf98, 0xe2d8a4] },
+  broadleaves: { leaves: 0xc4e0a0, bloom: [0xe8e4d6, 0xe8e4d6] },
+  shoots: { leaves: 0xdcea9c, bloom: [0xf0e6a0, 0xf0e6a0] },
+  goldenrod: { leaves: 0xd0e498, bloom: [0xe8d060, 0xf0dc70] },
+  daisies: { leaves: 0xc8dc98, bloom: [0xf6f3ea, 0xfbf8f0] },
+  dayflowers: { leaves: 0xb8dc9e, bloom: [0x3f62d4, 0x5878e0] },
+  horsetails: { leaves: 0xb4d8a4, bloom: [0xe8e4d6, 0xe8e4d6] },
+  foxtails: { leaves: 0xdce094, bloom: [0xc4cc78, 0xd2cc88] },
 } as const;
 /** What grows in the hamlets' gardens and by their doors (world/yards.ts), painted as the verge's plants are: their leaves, and their flowers or fruit, their tassels or the canes they climb. */
 export const YARD_CROP = {

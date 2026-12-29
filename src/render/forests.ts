@@ -1,6 +1,7 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { ChunkDescription } from '../world/generate';
+import { MAX_WAYSIDE_HALF } from '../world/wayside';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
 import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
@@ -21,8 +22,8 @@ import { createGroundMaterial } from './worldMaterials';
  *
  * A tree is one or two painted cards facing the line (render/vegetation/treeCards.ts), drawn from
  * an atlas the GPU paints (render/vegetation/treePainter.ts). Each slot draws its flat cards in
- * one instanced draw and, from Medium up, its near trees' bulging crowns in another, refilled in
- * place per chunk.
+ * one instanced draw and, from Medium up, its near trees' bulging crowns in another, and what
+ * grows wild on the verge (world/wayside.ts) in two more, a half of the chunk each, refilled in place per chunk.
  *
  * The pictures are painted as they are needed: those of the trees in view before the frame that
  * shows them, always, and the others a few a frame, the first to come into view first, so
@@ -119,19 +120,26 @@ export function treeSway(h: number): number {
   return TREE_WIND.bendM * (WIND.lean + WIND.gust) * (Math.max(h, 0) / TREE_WIND.atM) ** TREE_WIND.power + TREE_WIND.flutterM;
 }
 
+/** The halves of a chunk that what grows wild on its verge is drawn in. */
+const WAYSIDE_HALVES = [0, 1] as const;
+
 /** A slot's trees: their flat cards, and the near crowns that bulge. */
 class TreeSlot implements FeatureLayer<ChunkDescription> {
   readonly object = new Group();
   readonly flat: InstancedMesh;
   readonly crowns: InstancedMesh;
+  /** What grows wild on the verge, a pool for each half of the chunk: so close to the line only one or two of them are ever in view. They cast no shadow, and leave the trees their pool. */
+  readonly wayside: readonly InstancedMesh[];
   chunk: ChunkDescription | null = null;
   readonly card: ShaderMaterial;
   readonly depth: ShaderMaterial;
   private readonly floor: CoverGround;
   private readonly gustOrigin: IUniform<number> = { value: 0 };
   private readonly bounds = new Box3();
-  private readonly depths = new CardDepths(MAX_TREE_CARDS.flat, DEPTH_SLACK_M);
-  private share: Pick<TreeSettings, 'hill' | 'banks'> = { hill: [1, 1], banks: 1 };
+  private readonly waysideBounds = WAYSIDE_HALVES.map(() => new Box3());
+  private readonly wild = WAYSIDE_HALVES.map(() => 0);
+  private readonly depths = new CardDepths(MAX_TREE_CARDS.flat + 2 * MAX_WAYSIDE_HALF, DEPTH_SLACK_M);
+  private share: Pick<TreeSettings, 'hill' | 'banks' | 'wayside'> = { hill: [1, 1], banks: 1, wayside: 1 };
 
   constructor(look: Look, private readonly painter: TreePainter, wind: Wind, private readonly grids: { quad: BufferGeometry; outline: BufferGeometry; crown: BufferGeometry }, floorMaterial: ShaderMaterial) {
     this.object.name = 'forests';
@@ -140,14 +148,16 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     ({ card: this.card, depth: this.depth } = createTreeCardMaterials(look, painter.texture, wind, this.gustOrigin));
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
-    // After all that is solid, which hides many of them, the near crowns before the cards behind them.
+    this.wayside = WAYSIDE_HALVES.map((half) => pool(`wayside-${half}`, grids.quad, this.card, this.depth, MAX_WAYSIDE_HALF));
+    // After all that is solid, which hides many of them, the near crowns before the cards behind them, and what stands before all the rest first.
+    for (const half of this.wayside) half.renderOrder = TREE_RENDER_ORDER - 0.02;
     this.crowns.renderOrder = TREE_RENDER_ORDER - 0.01;
     this.flat.renderOrder = TREE_RENDER_ORDER;
     // Never drawn, but in every frame's scene, so the near crowns' grid is there from the first
     // (render/villages.ts): the first near tree may come long after the ride began.
     const keeper = new Points(grids.crown, []);
     keeper.frustumCulled = false;
-    this.object.add(this.floor.mesh, this.flat, this.crowns, keeper);
+    this.object.add(this.floor.mesh, this.flat, this.crowns, ...this.wayside, keeper);
   }
 
   /** Draw the trees in a preset's way, and refill them for its pictures. */
@@ -168,11 +178,14 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   }
 
   private fill(chunk: ChunkDescription): void {
-    const { hill, banks } = this.share;
+    const { hill, banks, wayside } = this.share;
     const { pictures, size } = this.painter;
     let flat = 0;
     let crowns = 0;
+    const { wild } = this;
+    wild.fill(0);
     this.bounds.makeEmpty();
+    for (const bounds of this.waysideBounds) bounds.makeEmpty();
     this.depths.start(chunk.index % 2 !== 0);
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
@@ -180,29 +193,37 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     const grown = chunk.middle.bankPlants.filter((t) => (t.rank ?? 0) < banks);
     // Low draws the larger clumps of a great tree's leaves.
     const behind = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < banks);
-    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...behind, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    const bank = new Set(chunk.near.wayside.filter((t) => (t.rank ?? 0) < wayside));
+    for (const t of [...bank, ...chunk.near.vergePlants, ...chunk.middle.trees, ...behind, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
+      // Which half's, of what grows wild.
+      const half = bank.has(t) ? (t.x < chunk.length / 2 ? 0 : 1) : -1;
+      if (half >= 0 && wild[half]! >= MAX_WAYSIDE_HALF) continue;
       const two = pick.stem >= 0;
       const back = two ? TREE_CARDS.back : 0;
       if (two) putCard(t, pick, pictures[pick.leaves]!, size, TREE_CARDS.bulge, 0, this.crowns.instanceMatrix.array, crowns++);
-      putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, back, this.flat.instanceMatrix.array, flat++);
+      const cards = (half < 0 ? this.flat : this.wayside[half]!).instanceMatrix.array;
+      const n = half < 0 ? flat++ : wild[half]!++;
+      putCard(t, pick, pictures[two ? pick.stem : pick.leaves]!, size, 0, back, cards, n);
       // Never as deep as another it overlaps (render/depthSteps.ts), its two cards moved alike.
       const stood = t.lateral + back * t.crown;
       const pushed = this.depths.place(stood, t.x - t.crown * 1.06, t.x + t.crown * 1.06) - stood;
       if (two) this.crowns.instanceMatrix.array[(crowns - 1) * 16 + 2]! -= pushed;
-      this.flat.instanceMatrix.array[(flat - 1) * 16 + 2]! -= pushed;
+      cards[n * 16 + 2]! -= pushed;
       const r = t.crown * 1.06 + treeSway(t.height) + (t.verge ?? t.crop ? plantSway((t.verge ?? t.crop)!) * (WIND.lean + WIND.gust) : 0);
-      this.bounds.expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
+      (half < 0 ? this.bounds : this.waysideBounds[half]!).expandByPoint(corner.set(t.x - r, (t.ground ?? 0) - 0.1, -t.lateral - t.crown)).expandByPoint(corner.set(t.x + r, (t.ground ?? 0) + t.height, -t.lateral + t.crown));
     }
     show(this.flat, flat, this.bounds);
     show(this.crowns, crowns, this.bounds);
+    this.wayside.forEach((mesh, half) => show(mesh, wild[half]!, this.waysideBounds[half]!));
   }
 
   dispose(): void {
     this.floor.dispose();
     this.flat.dispose();
     this.crowns.dispose();
+    for (const half of this.wayside) half.dispose();
     this.card.dispose();
     this.depth.dispose();
   }
@@ -229,7 +250,7 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
 export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of [...chunk.near.vergePlants, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...chunk.middle.bankPlants, ...chunk.middle.hillTrees]) {
+    for (const t of [...chunk.near.vergePlants, ...chunk.near.wayside, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...chunk.middle.bankPlants, ...chunk.middle.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;

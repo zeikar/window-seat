@@ -3,6 +3,7 @@ import { createRandom, type Random } from '../../sim/random';
 import type { WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { STAND_ASPECT, STAND_OUTLINES, STAND_PLANS } from './standPictures';
+import { WAYSIDE_OUTLINES, WAYSIDE_PLANS } from './waysidePictures';
 import { type YardStyle, YARD_ASPECT, YARD_OUTLINES, YARD_PLANS } from './yardPictures';
 import { blade, clamp, type Clump, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
@@ -72,6 +73,7 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
   daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
   reeds: { up: [0, 0.6, 0.96], half: [0.9, 0.97, 0.78] },
+  ...WAYSIDE_OUTLINES,
   ...STAND_OUTLINES,
   ...YARD_OUTLINES,
 };
@@ -347,16 +349,19 @@ function susuki(rng: Random): TreePlan {
     const ty = 0.02 + Math.cos(lean) * long;
     const z = i % 2 ? 0.35 : -0.2;
     strokes.push({ x: (x0 + tx) / 2, y: ty / 2, hl: long * 0.52, hw: 0.007, turn: Math.PI / 2 - lean, nx: 0, ny: 0.2, tone: 0.52, z: z - 0.01 });
-    // The plume: soft, thickest a third of the way up, its tip nodding over.
-    const size = rng.range(0.17, 0.22);
-    for (let k = 0; k < 9; k++) {
-      const t = k / 8;
-      const bend = lean + 0.25 + 0.75 * t;
-      const x = tx + Math.sin(lean + 0.3 + 0.35 * t) * size * t;
-      const y = ty + Math.cos(lean + 0.25 + 0.5 * t) * size * t;
-      const fat = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(t * 1.25 + 0.15, 1));
-      for (const side of [-1, 1]) {
-        strokes.push({ x: x + side * 0.011 * fat, y, hl: 0.05 * fat, hw: 0.021 * fat, turn: Math.PI / 2 - bend + side * 0.42, nx: side * 0.55, ny: 0.3, tone: BLOOM, z: z + 0.001 * k });
+    // The plume: thin strands out of the stem's head, side by side, then falling away from one another and all one way.
+    const size = rng.range(0.16, 0.21);
+    for (let k = 0; k < 7; k++) {
+      const apart = (k - 3) / 3;
+      let x = tx;
+      let y = ty - 0.02 + 0.01 * (k % 3);
+      let a = lean + 0.16 * apart;
+      for (let j = 0; j < 4; j++) {
+        const step = (size * (1 - 0.22 * Math.abs(apart)) * rng.range(0.85, 1.1)) / 4;
+        a += 0.13 + 0.09 * j + 0.07 * apart;
+        strokes.push({ x: x + (Math.sin(a) * step) / 2, y: y + (Math.cos(a) * step) / 2, hl: step * 0.78, hw: [0.0085, 0.0115, 0.0105, 0.007][j]!, turn: Math.PI / 2 - a, nx: (k % 2 ? 0.8 : -0.8), ny: 0.55, tone: BLOOM, z: z + 0.001 * (k * 4 + j) });
+        x += Math.sin(a) * step;
+        y += Math.cos(a) * step;
       }
     }
   }
@@ -528,7 +533,7 @@ function daylilies(rng: Random): TreePlan {
 /** How a style with a plan of its own is laid out: the rest are broadleaved trees. */
 const PLANS: Partial<Record<TreeStyle, (rng: Random, variant: number) => TreePlan>> = {
   sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, pine: (rng, v) => pine(v, rng), bush, under: (rng, v) => undergrowth(v, rng), canopy,
-  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...STAND_PLANS, ...YARD_PLANS,
+  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...WAYSIDE_PLANS, ...STAND_PLANS, ...YARD_PLANS,
 };
 
 /** Sprig edges, a dark body, then leaves from the clump's foot to its head. */

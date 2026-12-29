@@ -111,7 +111,7 @@ test('fast-forwarding away from a stop resets the stop planner', async ({ page }
   await ready(page);
   await simulate(page, ARRIVAL_S);
   expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('STOPPED');
-  await page.evaluate(() => window.__windowSeat!.fastForward(5000, 100));
+  await page.evaluate(() => window.__windowSeat!.fastForward(1000, 100));
   const jumped = await page.evaluate(() => {
     const h = window.__windowSeat!;
     return { state: h.rideState, nextStop: h.nextStop, distance: h.distance };
