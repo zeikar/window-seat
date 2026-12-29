@@ -432,6 +432,8 @@ void main() {
       stones = mix(stones, 0.72 * stones, smoothstep(-0.16, 0.0, tuft));
       stones = mix(stones, 0.92 * color, smoothstep(0.0, 0.06, tuft));
       color = mix(color, stones, ballast);
+      // In the rain the tufts darken as grass does, and don't shine as the stones round them.
+      ballast *= 1.0 - smoothstep(0.0, 0.06, tuft);
     }
     color = color * light + lift;
   } else if (vKind > 5.5) {
