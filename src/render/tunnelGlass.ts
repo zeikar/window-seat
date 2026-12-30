@@ -17,7 +17,7 @@ import {
   REFLECTION_TARGET_HEIGHT,
   REFLECTION_TARGET_WIDTH,
 } from '../config';
-import { CARRIAGE, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
+import { CARRIAGE, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
@@ -233,13 +233,13 @@ export class GlassReflection implements DrawnOnce {
   /**
    * Follow the darkness outside (0 daylight … 1 inside a tunnel): set the opacity, show the
    * mesh only while it is above 0, and only then render the interior again: for `live`, or for an hour
-   * the baked image is not of.
+   * the baked image is not of. `lamplit` is how far the car is lit by its lamps alone.
    * Allocates nothing.
    */
-  update(darkness: number, hour = 0): void {
+  update(darkness: number, hour = 0, lamplit = 0): void {
     const from = (this.material.uniforms.uDirect as { value: number }).value * REFLECTION_DIRECT_FROM;
     const night = Math.max(hour * hour - from * from, 0) / (1 - from * from);
-    const opacity = this.target ? Math.max(reflectionOpacity(darkness), night * GLASS_REFLECTION_NIGHT_OPACITY) : 0;
+    const opacity = this.target ? Math.max(reflectionOpacity(darkness), night * GLASS_REFLECTION_NIGHT_OPACITY * (1 - lamplit * (1 - GLASS_REFLECTION_LAMPLIT))) : 0;
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
     this.glass.visible = !(opacity > 0 && from > 0);
@@ -323,7 +323,7 @@ export class TunnelView {
     this.darkness = tunnelDarkness(this.seed, distance);
     this.cabin?.update(1 - this.darkness);
     // By night it is dark behind the glass wherever the train is.
-    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0);
+    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0, this.look?.palette.cabinNight ?? 0);
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
   }

@@ -1,7 +1,7 @@
 import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Vector4, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
-import { DUSK, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
+import { DUSK, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
 import { nextFeature } from '../world/line';
 import { tunnelDarkness } from '../world/tunnel';
 import { getBakedTextures } from './bake';
@@ -142,6 +142,18 @@ describe('GlassReflection', () => {
     reflection.setDirect(false);
     reflection.update(0, DUSK.glassDark);
     expect(reflection.mesh.visible).toBe(true);
+  });
+
+  it('is fainter where the car is lit by its lamps alone, and as strong as ever at dusk and in a tunnel (#305)', () => {
+    const { reflection } = setup('baked');
+    reflection.update(0, DUSK.glassDark, DUSK.cabinNight);
+    const dusk = reflection.opacity;
+    reflection.update(0, DUSK.glassDark);
+    expect(reflection.opacity).toBe(dusk);
+    reflection.update(0, NIGHT.glassDark, NIGHT.cabinNight);
+    expect(reflection.opacity).toBeCloseTo(NIGHT.glassDark ** 2 * GLASS_REFLECTION_NIGHT_OPACITY * GLASS_REFLECTION_LAMPLIT, 6);
+    reflection.update(1, NIGHT.glassDark, NIGHT.cabinNight);
+    expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
   });
 
   it('covers the view once on Low’s canvas: the ghost lays down the glass’s tint, and the glass is drawn only without it', () => {

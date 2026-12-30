@@ -1230,7 +1230,9 @@ export type FireworkLight = keyof typeof FIREWORK_LIGHTS;
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 /** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
-export const GLASS_REFLECTION_NIGHT_OPACITY = 0.045;
+export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
+/** What is left of that where the car is lit by its lamps alone (`cabinNight`, #305): its walls are the lighter for it, and the ghost no stronger. */
+export const GLASS_REFLECTION_LAMPLIT = 0.4;
 
 /**
  * The advertisements' inks (render/posters/sheets.ts): a table for each sheet, and `print`, what all of
