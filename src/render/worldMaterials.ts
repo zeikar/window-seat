@@ -48,6 +48,7 @@ import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
+import { ROAD_DRY_SHADE } from './roads';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
@@ -210,6 +211,21 @@ float trackEarth(float across, float along, float grain) {
   return (1.0 - smoothstep(wide - aa, wide + aa, off)) * min(1.0, 0.24 / max(aa, 0.012));
 }
 
+// The verge's own ground (world/verge.ts, #196) before light: grass nobody sows, in broad patches of green and of straw, drier where the
+// stretch is (dry), at uv in the near band's smaller tiles, out0 m from the line; swell is its patches'.
+vec3 vergeGround(vec3 grass, vec2 uv, vec2 clumps, float swell, float dry0, float out0) {
+  float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * dry0 + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
+  vec3 color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+  // Under what grows wild on it (world/wayside.ts) it lies in their shade, and here and there bare; not along the land's edge, where it runs into the land's own grass.
+  float under = 1.0 - smoothstep(MIDDLE_FROM - 2.4, MIDDLE_FROM - 0.5, out0 + 0.8 * (swell - 1.0) + 5.0 * (grass.g - uGrassMid.g));
+  float bare = under * smoothstep(BARE_FROM, BARE_TO, textureLod(uGrass, uv * vec2(0.23, 0.46) + 0.77, 0.0).g / uGrassMid.g * uGrassTint.g + 0.1 * clumps.y + 1.6 * (grass.g - uGrassMid.g));
+  return mix(color * mix(1.0, UNDERGROWTH_SHADE, under), mix(uTrack[0], color, 0.3) * (0.42 + 0.4 * grass.g / uGrassMid.g * uGrassTint.g), 0.8 * bare);
+}
+// Its patches (texels some 0.1 m wide, so never smaller than a pixel: read without filtering down).
+float vergeSwell(vec2 uv) {
+  return textureLod(uGrass, uv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
+}
+
 // How well rows r (in rows) show: 1 close by, 0 where they are too narrow to draw.
 float rowsSeen(float r) {
   return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
@@ -276,6 +292,8 @@ void main() {
   // up, so there N·L is the sun's height. Their relief leans the light either side of that level,
   // the sun's where it falls and the sky's everywhere.
   vec3 n = normalize(vNormalW);
+  // A farm track's sides are no more than a step in the grass, and lie in its light: no line runs along it.
+  if (vKind > 2.5 && vKind < 3.5) n = vec3(0.0, 1.0, 0.0); // palette-guard: not a colour
   float sunLit = sunShadow();
   // Only land turned up has it: not water, a lane, concrete, a swept yard, or a side that stands
   // upright.
@@ -431,18 +449,11 @@ void main() {
     float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
     color = mix(body, verge, 0.85 * worn) * light + lift;
   } else if (vKind > 5.5 && vShade > 1.0) {
-    // The railway's verge (world/verge.ts, #196): grass nobody sows, in broad patches of green and of
-    // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
-    // the grass has crept back over in tongues. vLocal has how much of each.
+    // The railway's verge (vergeGround), and along the line's side of it a shoulder of ballast that
+    // the grass has crept back over in tongues. vLocal has how much of that, and how dry the stretch is.
     float out0 = -vWorld.z;
-    // (Its texels some 0.1 m wide, so never smaller than a pixel: read without filtering down.)
-    float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
-    float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
-    color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
-    // Under what grows wild on it (world/wayside.ts) it lies in their shade, and here and there bare; not along the land's edge, where it runs into the land's own grass.
-    float under = 1.0 - smoothstep(MIDDLE_FROM - 2.4, MIDDLE_FROM - 0.5, out0 + 0.8 * (swell - 1.0) + 5.0 * (grass.g - uGrassMid.g));
-    float bare = under * smoothstep(BARE_FROM, BARE_TO, textureLod(uGrass, vUv * vec2(0.23, 0.46) + 0.77, 0.0).g / uGrassMid.g * uGrassTint.g + 0.1 * clumps.y + 1.6 * (grass.g - uGrassMid.g));
-    color = mix(color * mix(1.0, UNDERGROWTH_SHADE, under), mix(uTrack[0], color, 0.3) * (0.42 + 0.4 * grass.g / uGrassMid.g * uGrassTint.g), 0.8 * bare);
+    float swell = vergeSwell(vUv);
+    color = vergeGround(grass, vUv, clumps, swell, vLocal.y, out0);
     // The shoulder, worked out only as far out as it can come.
     if (vLocal.x > 0.002 && out0 < VERGE_FROM + 2.2 + 1.3 * BALLAST_M * vLocal.x) {
       float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(vUv.x * GROUND_TILE)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
@@ -485,14 +496,34 @@ void main() {
       // the field rather than on it, with no edge of its own.
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
       vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
-      float earth = trackEarth(across, vLocal.y, grain);
-      vec3 body = mix(uTrack[1], uTrack[2], 0.6 * smoothstep(0.3, 0.6, grain)) * (0.95 + 0.1 * grain);
-      body = mix(body, uTrack[0], 0.3 * band(abs(across) - TRACK_RUT, 0.035));
       vec3 middle = mix(verge, uGrassMid * uFieldTint[1] * 1.12, 0.7 * band(across, 0.09));
+      // Where it comes in over the railway's verge, that is what it is worn into (vShade has how dry it is there), up to the very ruts.
+      float out0 = -vWorld.z;
+      if (vShade < 0.5 && out0 < MIDDLE_FROM + 2.0) {
+        vec2 uv = vUv * (FIELD_TILE / GROUND_TILE);
+        vec3 near = texture2D(uGrass, uv).rgb * uGrassTint;
+        float wild = 1.0 - smoothstep(MIDDLE_FROM - 1.2, MIDDLE_FROM + 0.8, out0 + 4.0 * (near.g - uGrassMid.g) + 0.5 * clumps.x);
+        near = vergeGround(near, uv, clumps, vergeSwell(uv), vShade / ${ROAD_DRY_SHADE.toFixed(2)}, out0);
+        verge = mix(verge, near, wild);
+        middle = mix(middle, near * 1.1, wild);
+      }
+      float earth = trackEarth(across, vLocal.y, grain);
+      // Down its middle, where the wheels go, a rut is darker and damp, in patches; and a few stones lie in it.
+      float rut = abs(across) - TRACK_RUT;
+      float tread = 1.0 - smoothstep(0.03, 0.1, abs(rut) + 0.09 * (grain - 0.42));
+      float damp = smoothstep(-0.5, 0.7, sin(0.41 * vLocal.y + (across < 0.0 ? 0.0 : 1.9)) + 0.6 * sin(1.13 * vLocal.y));
+      vec3 body = mix(uTrack[1], uTrack[2], 0.6 * smoothstep(0.3, 0.6, grain)) * (0.95 + 0.1 * grain);
+      body = mix(body, uTrack[0], tread * (0.25 + 0.4 * damp));
+      vec2 pebbles = vec2(across * vSize.x, vLocal.y) / 0.27;
+      vec2 cell = floor(pebbles);
+      float roll = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      float stone = length((fract(pebbles) - 0.5 - 0.5 * (vec2(roll, fract(7.0 * roll)) - 0.5)) * vec2(1.0, 0.8)) - 0.1 - 0.16 * fract(13.0 * roll);
+      float seen = step(roll, 0.16) * (1.0 - smoothstep(0.12, 0.3, fwidth(pebbles.x))) * (1.0 - smoothstep(0.15, 0.4, fwidth(pebbles.y)));
+      body = mix(body, roll < 0.1 ? uTrack[2] * 1.12 : uTrack[0] * 0.8, seen * (1.0 - smoothstep(-0.05, 0.05, stone)));
       // Its grass lies dark along the ruts, in its own shade and that of the earth.
       body = mix(body, middle, 1.0 - earth);
       body = mix(body, mix(uTrack[0], verge, 0.55) * 0.82, 0.75 * earth * (1.0 - earth) * 4.0 * step(fwidth(across), 0.05));
-      base = mix(verge * 0.85, body, top);
+      base = body;
     } else if (vKind < 4.5) {
       // A ditch's concrete: its rims in the light, its walls darker.
       base = mix(uDitch[0], uDitch[1], vShade) * (0.92 + 0.16 * grain);

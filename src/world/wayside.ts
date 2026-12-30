@@ -1,9 +1,9 @@
-import { CHUNK_LENGTH, WAYSIDE, WAYSIDE_GROWN, WAYSIDE_LONE, WAYSIDE_ODDS, WAYSIDE_PLANTS, VERGE_TROUGH } from '../config';
+import { CHUNK_LENGTH, NEAR_GROUND_OUTER, TRACK_RUTS, WAYSIDE, WAYSIDE_GROWN, WAYSIDE_LONE, WAYSIDE_ODDS, WAYSIDE_PLANTS, WAYSIDE_TRACK, VERGE_TROUGH } from '../config';
 import { hash, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
-import { overlapsAny } from './landuse';
+import { type LandBox, type LandRoad, landUseIn, overlapsAny } from './landuse';
 import { trackRise } from './rise';
 import { hedges, type LinePost, plantBoxes, vergeStretches } from './verge';
 
@@ -17,7 +17,8 @@ import { hedges, type LinePost, plantBoxes, vergeStretches } from './verge';
  * drifts have their own length, so no two hundred metres have the same of all of them. Where a stretch is
  * kept mown it is low; along a shoulder of ballast it starts beyond the stones.
  *
- * They stand clear of all that the verge's other plants do, of the line's posts and of the hedges.
+ * They stand clear of all that the verge's other plants do, of the line's posts and of the hedges; but the grass of a farm
+ * track that comes in over the verge is theirs too, up to its wheel ruts.
  */
 
 /** What grows there: the pictures are render/vegetation/waysidePictures.ts's. */
@@ -30,6 +31,8 @@ const SALT_DRIFT = 0xb210;
 /** Each row's and each kind of lone plant's own streams, 16 apart. */
 const SALT_ROW = 0xb300;
 const SALT_LONE = 0xb380;
+/** The farm tracks' rows, and what stands before their ditches. */
+const SALT_TRACK = 0xb500;
 
 const smooth = (from: number, to: number, x: number): number => {
   const t = Math.min(Math.max((x - from) / (to - from), 0), 1);
@@ -95,7 +98,10 @@ function placeAt(seed: number, k: number): Place {
 /** Every wild plant of the bank whose foot is in [start, end), chunk-local; `posts` are the line's own there. `rank` (0-1) is by which a preset leaves some out. */
 export function generateWayside(seed: number, start: number, end: number, posts: readonly LinePost[]): Tree[] {
   const out: Tree[] = [];
-  const boxes = plantBoxes(seed, start, end);
+  const kept = plantBoxes(seed, start, end);
+  const tracks = kept.flatMap((b) => (b.track ? [b.track] : []));
+  const boxes = kept.filter((b) => !b.track);
+  const ruts = trackRuts(tracks);
   const beds = hedges(seed, start, end);
   const stretches = vergeStretches(seed, start, end);
   const trough = [VERGE_TROUGH.lateral - WAYSIDE.troughM, VERGE_TROUGH.lateral + WAYSIDE.troughM] as const;
@@ -108,6 +114,8 @@ export function generateWayside(seed: number, start: number, end: number, posts:
   };
   const stands = (x: number, lateral: number, crown: number, height: number): boolean =>
     !overlapsAny(boxes, x - crown, x + crown, lateral - 0.1, lateral + 0.1)
+    // On a farm track they grow up to its ruts, and hang over them a little.
+    && !overlapsAny(ruts, x - crown + WAYSIDE_TRACK.overM, x + crown - WAYSIDE_TRACK.overM, lateral - 0.1, lateral + 0.1)
     // Before the line's posts only what is lower than their figures.
     && !posts.some((p) => lateral < p.lateral + 0.2 && height > WAYSIDE.beforePostsM && Math.abs(p.x + start - x) < crown + 0.3)
     && !beds.some(([x0, x1]) => lateral < 15.2 && x + crown > x0 && x - crown < x1);
@@ -156,8 +164,44 @@ export function generateWayside(seed: number, start: number, end: number, posts:
       put(lone.plant, x, between(lone.lateral, hash01(seed, k, salt + 4)), height, crown, 0);
     }
   });
+  // Along a farm track's edges and down its middle they stand close, in low tufts; and thick before the mouths of the ditches beside it.
+  const sow = (salt: number, k: number, x: number, lateral: number, heightM: readonly [number, number], plant: WaysidePlant): void => {
+    if (x < start || x >= end || lateral < WAYSIDE_GROWN[stretches.find((s) => x < s.end)!.kind].from) return;
+    const height = between(heightM, hash01(seed, k, salt + 1));
+    put(plant, x, lateral, height, Math.min(height, WAYSIDE_TRACK.mostWideM) * between(WAYSIDE_PLANTS[plant].wide, hash01(seed, k, salt + 2)), 0.2 + 0.8 * hash01(seed, k, salt + 3));
+  };
+  for (const r of tracks) {
+    const width = r.x1 - r.x0;
+    const n = Math.floor((to - Math.max(r.lateral0, from)) / WAYSIDE_TRACK.stepM);
+    WAYSIDE_TRACK.rows.forEach(({ at, share, heightM }, row) => {
+      for (let i = 0; i < n; i++) {
+        const k = r.id * 64 + i;
+        const salt = SALT_TRACK + 16 * row;
+        const roll = hash01(seed, k, salt + 4);
+        if (roll >= share) continue;
+        const x = r.x0 + width * at + (hash01(seed, k, salt + 5) - 0.5) * 0.24;
+        // The middle has grass alone; at its edges a third are something in leaf or in flower.
+        const plant = at !== 0.5 && roll < share / 3 ? WAYSIDE_TRACK.leafy[Math.floor((roll / share) * 3 * WAYSIDE_TRACK.leafy.length)]! : 'grasses';
+        sow(salt, k, x, Math.max(r.lateral0, from) + (i + hash01(seed, k, salt + 6)) * WAYSIDE_TRACK.stepM, heightM, plant);
+      }
+    });
+  }
+  if (tracks.length > 0) {
+    for (const d of landUseIn(seed, start - 4, end + 4).ditches) {
+      if (d.axis !== 'across' || d.lateral0 > NEAR_GROUND_OUTER || d.lateral1 < NEAR_GROUND_OUTER + 1) continue;
+      WAYSIDE_TRACK.mouth.forEach(({ at, before, heightM, plant }, i) => sow(SALT_TRACK + 64 + 16 * i, d.id, d.x0 + (d.x1 - d.x0) * at, NEAR_GROUND_OUTER - before, heightM, plant));
+    }
+  }
   return out;
 }
+
+/** The wheel ruts of farm tracks that come in across the line, as boxes. */
+export const trackRuts = (tracks: readonly LandRoad[]): LandBox[] =>
+  tracks.flatMap((r) => [-1, 1].map((side) => {
+    const middle = (r.x0 + r.x1) / 2 + side * TRACK_RUTS.at * (r.x1 - r.x0);
+    const half = TRACK_RUTS.half * (r.x1 - r.x0);
+    return { x0: middle - half, x1: middle + half, lateral0: r.lateral0, lateral1: r.lateral1 };
+  }));
 
 export const waysideFootprints: FootprintSource = (chunk, out) => {
   for (const t of chunk.near.wayside) out.push({ source: 'near.wayside', kind: `verge-${t.verge}`, x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - 0.1, lateral1: t.lateral + 0.1, bottom: 0, top: t.height });

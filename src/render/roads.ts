@@ -240,13 +240,15 @@ const owns = (length: number, x: number): boolean => x >= 0 && x < length;
 /** A road's `aShade`: which way it runs, so the shader knows which way its ruts' sides lean. */
 export const ROAD_ACROSS_SHADE = 0;
 export const ROAD_ALONG_SHADE = 1;
+/** And one that comes in across the line adds to its shade how dry the railway's verge is there (0-1), by this much of it: its near end is worn into that. */
+export const ROAD_DRY_SHADE = 0.4;
 
 /**
  * A road: its top (its width across `local.x`, so the shader finds its edges, ruts and crown),
  * its side turned towards the line and its ends. A crossing's lane's side at the ramp's foot is under the
  * crossing's ramp, and a road's far side faces away from the line: neither is drawn.
  */
-function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
+function writeRoad(w: GroundWriter, r: LandRoad, length: number, dry = 0): void {
   const x0 = Math.max(r.x0, 0);
   const x1 = Math.min(r.x1, length);
   if (x1 <= x0) return;
@@ -254,7 +256,7 @@ function writeRoad(w: GroundWriter, r: LandRoad, length: number): void {
   const kind = r.kind === 'lane' ? GROUND_KIND.lane : GROUND_KIND.track;
   const dx = r.x1 - r.x0;
   const dl = r.lateral1 - r.lateral0;
-  const shade = r.axis === 'across' ? ROAD_ACROSS_SHADE : ROAD_ALONG_SHADE;
+  const shade = r.axis === 'across' ? ROAD_ACROSS_SHADE + (r.kind === 'track' ? ROAD_DRY_SHADE * dry : 0) : ROAD_ALONG_SHADE;
   if (r.axis === 'across') {
     // Across its width along the line, along it across the line.
     w.quad('up', x0, x1, r.lateral0, r.lateral1, top, top, kind, shade, x0 - r.x0, 0, x1 - x0, dl, dx, dl);
@@ -293,7 +295,7 @@ export const DITCH_WALL_SHADE = 0;
  * top and its face), both rims with their outer faces and inner walls, the water and its far
  * end's inner wall.
  */
-function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
+function writeDitch(w: GroundWriter, d: LandDitch, length: number, dry = 0): void {
   const x0 = Math.max(d.x0, 0);
   const x1 = Math.min(d.x1, length);
   if (x1 <= x0) return;
@@ -327,12 +329,12 @@ function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
     return;
   }
   // Across the line: out of its culvert under the near band's grass, through a grassy bank (the
-  // field's grass, which the ground draws on any surface of its kind), then open.
+  // verge's own, as a farm track beside it has it at its very edge), then open.
   const open = Math.max(NEAR_GROUND_OUTER, d.lateral0);
   if (open + 2 * t >= d.lateral1) return;
   const inner = open + t;
-  top(d.x0, d.x1, open, inner, rim, GROUND_KIND.field, DITCH_RIM_SHADE);
-  wallL(open, skirt, DITCH_WALL_SHADE, GROUND_KIND.field);
+  top(d.x0, d.x1, open, inner, rim, GROUND_KIND.track, ROAD_ACROSS_SHADE + ROAD_DRY_SHADE * dry);
+  wallL(open, skirt, ROAD_ACROSS_SHADE + ROAD_DRY_SHADE * dry, GROUND_KIND.track);
   top(d.x0, d.x0 + t, inner, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
   top(d.x1 - t, d.x1, inner, d.lateral1, rim, concrete, DITCH_RIM_SHADE);
   top(d.x0 + t, d.x1 - t, inner, d.lateral1, water, GROUND_KIND.water, 0.5);
@@ -351,7 +353,10 @@ function writeDitch(w: GroundWriter, d: LandDitch, length: number): void {
  * current quad on (world/landuse.ts; chunk.middle.roads and .ditches).
  */
 export function writeLandUse(w: GroundWriter, chunk: ChunkDescription): void {
-  for (const r of chunk.middle.roads) writeRoad(w, r, chunk.length);
-  for (const d of chunk.middle.ditches) writeDitch(w, d, chunk.length);
+  // How dry the railway's verge is where a track or a ditch comes in over it.
+  const samples = chunk.near.embankment;
+  const dryAt = (x: number): number => samples[Math.min(Math.max(Math.round((x / chunk.length) * (samples.length - 1)), 0), samples.length - 1)]?.dry ?? 0;
+  for (const r of chunk.middle.roads) writeRoad(w, r, chunk.length, r.axis === 'across' ? dryAt((r.x0 + r.x1) / 2) : 0);
+  for (const d of chunk.middle.ditches) writeDitch(w, d, chunk.length, d.axis === 'across' ? dryAt((d.x0 + d.x1) / 2) : 0);
   for (const piece of chunk.middle.seaLanes) writeSeaLane(w, piece);
 }

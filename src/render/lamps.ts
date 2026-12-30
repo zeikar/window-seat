@@ -251,7 +251,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   for (const { parts } of chunk.middle.groves) {
     for (const q of parts) {
       if (q.kind !== 'lantern') continue;
-      const [on, y, z] = [0.1 + 0.1 * hash01(chunk.seed, Math.round(chunk.start + q.x), SALT_FAR + 1), q.y + FIELD_GROVE.lantern.lightM, -q.lateral + 0.3];
+      const [on, y, z] = [0.1 + 0.1 * hash01(chunk.seed, Math.round(chunk.start + q.x), SALT_FAR + 1), q.y + FIELD_GROVE.lantern.lightM * q.scale, -q.lateral + 0.3 * q.scale];
       halos.add(GLOW.halo, 'window', on, q.x, y, z, 1.3, 1.3, 0.9);
       pools.add(GLOW.pool, 'window', on, q.x, q.y + OVER_M, z + 0.5, 3.4, 2.6, 0.55);
       pools.add(GLOW.wall, 'window', on, q.x, 0.8, -q.lateral - 0.95, 2.6, 1.3, 0.3);

@@ -24,6 +24,8 @@ export interface FarTree {
   readonly x: number;
   readonly lateral: number;
   readonly height: number;
+  /** Whose greens it has: the near trees', the cedars', or those of the woods behind it. */
+  readonly greens: 'near' | 'dark' | 'wood';
   readonly tone: number;
   readonly look: number;
 }
@@ -66,6 +68,9 @@ const village = memoBySegment(6, (seed, m): FarVillage | null => {
   return null;
 });
 
+/** Whose greens a tree among the houses has: only here and there one as bright as the near trees. */
+const among = (r: number): FarTree['greens'] => (r < 0.36 ? 'dark' : r < 0.74 ? 'wood' : 'near');
+
 /** Its houses and trees. */
 function settle(seed: number, m: number, from: number, to: number, near: number): Pick<FarVillage, 'houses' | 'trees'> {
   const { rows, rowM, pitchM, filled, scale, beltM, bushM, blossomM } = FAR_VILLAGE;
@@ -74,8 +79,8 @@ function settle(seed: number, m: number, from: number, to: number, near: number)
   const middle = (from + to) / 2;
   const half = (to - from) / 2;
   let n = 0;
-  const tree = (kind: FarTree['kind'], x: number, lateral: number, height: number, r: (k: number) => number): void => {
-    trees.push(Object.freeze({ kind, x, lateral, height, tone: r(6), look: r(7) }));
+  const tree = (kind: FarTree['kind'], x: number, lateral: number, height: number, r: (k: number) => number, greens: FarTree['greens'] = 'near'): void => {
+    trees.push(Object.freeze({ kind, x, lateral, height, greens, tone: r(6), look: r(7) }));
   };
   for (let row = 0; row < rows; row++) {
     // Each row back is shorter, so the village draws in to its ends.
@@ -91,7 +96,7 @@ function settle(seed: number, m: number, from: number, to: number, near: number)
       if (r(2) >= filled[row]! * (1.12 - 0.5 * out * out)) {
         // A tree in a gap, or a garden's low green.
         const s = (k: number): number => hash01(seed, m * 4096 + n, SALT_TREE + k);
-        if (s(0) < 0.75) tree('crowns', x, lateral + 2, between(beltM, 0.55 * s(1)), s);
+        if (s(0) < 0.75) tree('crowns', x, lateral + 2, between(beltM, 0.55 * s(1)), s, among(s(3)));
         continue;
       }
       const type: HouseType = r(3) < 0.5 ? 'hipped' : r(3) < 0.9 ? 'gabled' : 'storehouse';
@@ -109,17 +114,19 @@ function settle(seed: number, m: number, from: number, to: number, near: number)
       const front = lateral - (sin * hx + cos * hz) - 1.5 - s(3) * 2;
       if (row === 0 && s(0) < 0.2) tree('blossom', x + (s(1) - 0.5) * 12, front, between(blossomM, s(2)), s);
       else if (s(0) < (row === 0 ? 0.75 : 0.35)) tree('bush', x + (s(1) - 0.5) * 12, front, between(bushM, s(2)), s);
-      if (s(4) < 0.4) tree('crowns', x + (s(5) < 0.5 ? -1 : 1) * pitchM * 0.55, lateral + 5, between(beltM, 0.7 * s(2)), s);
+      if (s(4) < 0.4) tree('crowns', x + (s(5) < 0.5 ? -1 : 1) * pitchM * 0.55, lateral + 5, between(beltM, 0.7 * s(2)), s, among(s(3)));
     }
   }
-  // The trees behind them all, taller in the middle, where its houses stand deepest.
+  // The trees behind them all, taller in the middle, where its houses stand deepest: the woods' own, come down to it, and an old dark one
+  // standing over them here and there.
   const count = Math.round((2 * half) / 11);
   for (let i = 0; i < count; i++) {
     const s = (k: number): number => hash01(seed, m * 4096 + i, SALT_TREE + 64 + k);
     const x = middle - half + (i + 0.5 + (s(0) - 0.5) * 0.8) * ((2 * half) / count);
     const out = Math.abs(x - middle) / half;
     if (s(1) < 0.12) continue;
-    tree('crowns', x, near + (rows - 0.6 * out * rows) * rowM + 2 + s(2) * 8, between(beltM, 0.3 + 0.7 * s(3)), s);
+    const old = s(4) < 0.24;
+    tree('crowns', x, near + (rows - 0.6 * out * rows) * rowM + 2 + s(2) * 8, between(beltM, 0.3 + 0.7 * s(3)) * (old ? 1.4 : 1), s, old ? 'dark' : 'wood');
   }
   return { houses: Object.freeze(houses), trees: Object.freeze(trees) };
 }

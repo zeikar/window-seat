@@ -43,7 +43,7 @@ describe('water shading', () => {
     for (const water of ['river', 'sea'] as const) expect(createWatersideMaterial(look, textures, { water, surf: water === 'sea' }).defines).not.toHaveProperty(CLOUD_WASH_DEFINE);
     // Its readings weigh one together, and each reaches lower in the cloud: what is drawn out is drawn out towards the eye.
     const weights = [0, 1, 2, 3].map((i) => 0.4 - 0.1 * i);
-    expect(CLOUD_MIRROR_GLSL).toContain('0.4 - 0.1 * float(i)');
+    expect(CLOUD_MIRROR_GLSL).toContain('0.4 - 0.1 * float(k)');
     expect(weights.reduce((a, b) => a + b)).toBeCloseTo(1);
     expect(CLOUD_IN_WATER.paddy.drawn).toBeGreaterThan(0);
   });

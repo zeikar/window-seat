@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_TREE_CARDS, TRAVEL_SCREEN_X, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
+import { MAX_TREE_CARDS, NEAR_GROUND_OUTER, TRAVEL_SCREEN_X, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
@@ -334,7 +334,9 @@ describe('the village and forest layers', () => {
             wanted.forEach((t, j) => {
               if (Math.abs(t.x - x!) < t.crown + wide! / 2.12) expect(Math.abs(z! - mesh.instanceMatrix.array[j * 16 + 2]!)).toBeGreaterThan(CARD_STEPS * depthStep(t.lateral));
             });
-            expect(Math.abs(-z! - 16)).toBeLessThan(4);
+            expect(-z!).toBeGreaterThan(12);
+            // On the verge, or before the mouth of a ditch at the near ground's edge.
+            expect(-z!).toBeLessThan(NEAR_GROUND_OUTER);
           }
         }
         trees += chunk.middle.trees.length;

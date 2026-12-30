@@ -3,7 +3,8 @@ import { CHUNK_LENGTH, MIDDLE_BAND_MAX, TRACK_POLES } from '../config';
 import { farVillageAt } from './farVillages';
 import { ridgeHeight } from './generate';
 import { landUseIn } from './landuse';
-import { generateTrackPoles, poleLinesIn, wireHeight } from './trackPoles';
+import { pylonsIn } from './pylons';
+import { generateTrackPoles, poleLinesIn, PYLON_CLEAR_M, wireHeight } from './trackPoles';
 
 const SPAN_M = 24_000;
 const SEEDS = [7, 11, 3, 20, 21, 22, 23, 24];
@@ -29,6 +30,16 @@ describe('the poles beside the farm tracks (#302)', () => {
         const under = [...land.roads, ...land.ditches].filter((o) => o.x0 < line.x + r && o.x1 > line.x - r && o.lateral0 < p.lateral + r && o.lateral1 > p.lateral - r);
         expect(under).toEqual([]);
       }
+    }
+  });
+
+  it('never stand, nor carry their wires, through the foot of a pylon', () => {
+    // Places where a line of pylons crosses such a track's.
+    const crossed = [[158383, 37229], [182140, 19409], [213816, 15615], [316763, 24212], [388034, 37249]] as const;
+    const near = [...ALL, ...crossed.flatMap(([seed, x]) => poleLinesIn(seed, x - 300, x + 300).map((line) => ({ seed, line })))];
+    for (const { seed, line } of near) {
+      const towers = pylonsIn(seed, line.x - PYLON_CLEAR_M, line.x + PYLON_CLEAR_M).filter(({ tower }) => Math.abs(tower.x - line.x) < PYLON_CLEAR_M && tower.lateral < line.end.lateral);
+      expect(towers, `${seed} at ${line.x}`).toEqual([]);
     }
   });
 

@@ -136,11 +136,11 @@ describe('lanes, farm tracks and ditches', () => {
         expect(roadTop(r)).toBeGreaterThan(0.04);
       }
       // A cross track's ditch draws nothing nearer than the grass's outer edge: it runs in a
-      // culvert under it, and comes out at its edge through a grassy bank.
+      // culvert under it, and comes out at its edge through a grassy bank, in the verge's own grass.
       for (const d of a.middle.ditches) {
         if (d.axis !== 'across' || Math.min(d.x1, a.length) <= Math.max(d.x0, 0)) continue;
         ditches++;
-        const mine = quads.filter((q) => q.kind !== GROUND_KIND.track && q.kind !== GROUND_KIND.lane && q.x1 > Math.max(d.x0, 0) + 1e-3 && q.x0 < Math.min(d.x1, a.length) - 1e-3 && q.l1 > d.lateral0 + 1e-3 && q.l0 < d.lateral1 - 1e-3);
+        const mine = quads.filter((q) => (q.kind !== GROUND_KIND.track || q.l0 === f32(Math.max(NEAR_GROUND_OUTER, d.lateral0))) && q.kind !== GROUND_KIND.lane && q.x1 > Math.max(d.x0, 0) + 1e-3 && q.x0 < Math.min(d.x1, a.length) - 1e-3 && q.l1 > d.lateral0 + 1e-3 && q.l0 < d.lateral1 - 1e-3);
         expect(mine.length).toBeGreaterThan(0);
         expect(Math.min(...mine.map((q) => q.l0))).toBe(f32(Math.max(NEAR_GROUND_OUTER, d.lateral0)));
       }
@@ -234,7 +234,7 @@ describe('lanes, farm tracks and ditches', () => {
           const rimX = Math.max(0, Math.min(d.x0 + t, x1) - x0) + Math.max(0, x1 - Math.max(d.x1 - t, x0));
           const waterX = Math.max(0, Math.min(d.x1 - t, x1) - Math.max(d.x0 + t, x0));
           expect(area(rims), `seed ${a.seed} chunk ${a.index} ${JSON.stringify(d)}`).toBeCloseTo(rimX * open, 2);
-          const bank = tops(qa, GROUND_KIND.field, LANDUSE_DITCH_RIM_M).filter(mine);
+          const bank = tops(qa, GROUND_KIND.track, LANDUSE_DITCH_RIM_M).filter(mine);
           expect(area(bank)).toBeCloseTo((x1 - x0) * t, 2);
           expect(area(water)).toBeCloseTo(waterX * open, 2);
         }

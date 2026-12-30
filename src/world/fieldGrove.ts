@@ -1,5 +1,5 @@
 import { FIELD_GROVE, LANDUSE_PARCEL_MIN_LENGTH_M, SHRINE_GATE, SHRINE_HALL, WOOD_CARDS } from '../config';
-import { hash01 } from '../sim/random';
+import { hash, hash01 } from '../sim/random';
 import type { Tree, WoodCard } from './forests';
 import type { FootprintSource } from './gauge';
 import { landUseIn, type LandBox, type LandParcel, type LandRoad } from './landuse';
@@ -15,7 +15,8 @@ import { landUseIn, type LandBox, type LandParcel, type LandRoad } from './landu
  * - Its trees are too large for one picture each: like the great tree by a platform (world/greatTree.ts) each is a trunk in the round and its
  *   leaves in clumps, painted cards at depths of their own: dark ones low and behind, light ones on its crown's heads, larger than
  *   any other tree's, so that from across the paddies it is a few broad masses in the light over deep shade.
- * - The hills of leaves stand on their trunks alone; what closes the grove behind and lets no sky through under them is a row of shade.
+ * - The hills of leaves stand on their trunks alone; what closes the grove behind and lets no sky through under them is a row of shade,
+ *   and below it the dark undergrowth at the back of the rise (render/groveShapes.ts).
  */
 
 export interface FieldGrove {
@@ -49,6 +50,8 @@ export interface GrovePart {
 export interface GroveScene {
   readonly rise: LandBox;
   readonly riseM: number;
+  /** What its stones are drawn from. */
+  readonly key: number;
   readonly parts: readonly GrovePart[];
 }
 
@@ -58,6 +61,8 @@ const between = ([a, b]: readonly [number, number], r: number): number => a + (b
 
 /** How far up a trunk's shape reaches at scale 1, and how thick it is over its roots (m). */
 export const TRUNK = { height: 9, radius: 0.62 } as const;
+/** How far in from each of its front corners the rise is rounded off (m). */
+export const RISE_ROUND_M = 3;
 
 /** Whether a segment has one at all. */
 export const wantsGrove = (seed: number, segment: number): boolean => hash01(seed, segment, SALT) < FIELD_GROVE.share;
@@ -160,13 +165,17 @@ export function groveTrees(seed: number, p: LandParcel, g: FieldGrove): Tree[] {
   for (const t of oldTrees(seed, p.id, g)) {
     const { spread: s, height: h } = t;
     const up = (share: number): number => riseM + share * h;
-    // Its shade: the crown's underside and its depth, behind all its light.
+    // Its shade: the crown's underside and its depth, behind all its light, and some of it before its trunk, which goes up into its ragged foot.
     put('boughShade', t.x, t.lateral + 1.6, up(0.56), s * 2.05, 0.2 + 0.3 * roll(), 0.02);
     put('boughShade', t.x - s * 0.5, t.lateral + 0.9, up(0.44), s * 1.25, 0.1 + 0.3 * roll(), 0.05);
     put('boughShade', t.x + s * 0.5, t.lateral + 1.1, up(0.45), s * 1.25, 0.1 + 0.3 * roll(), 0.05);
+    // Behind where it parts, so that no sky shows between its boughs.
+    put('boughShade', t.x + 0.05 * s, t.lateral + 2.2, up(0.37), s * 1.2, 0.1 * roll(), 0.04);
+    put('boughShade', t.x + s * (0.1 + 0.16 * roll()), t.lateral - 1.5, up(0.45 + 0.04 * roll()), s * 0.95, 0.1 + 0.3 * roll(), 0.02);
+    put('boughShade', t.x - s * (0.16 + 0.16 * roll()), t.lateral - 1.8, up(0.47 + 0.05 * roll()), s * 0.85, 0.1 + 0.3 * roll(), 0.02);
     // Its light: heads of leaves from its shoulders up to its top, each lower one before the one over it.
     const heads: readonly (readonly [number, number, number, number])[] = [
-      [0, 0.84, 1.15, -0.2], [-0.42, 0.73, 1.0, -0.8], [0.44, 0.71, 1.02, -1.1], [0.04, 0.63, 1.15, -1.9], [-0.68, 0.53, 0.82, -1.5], [0.7, 0.51, 0.84, -1.7],
+      [0, 0.84, 1.15, -0.2], [-0.42, 0.73, 1.0, -0.8], [0.44, 0.71, 1.02, -1.1], [0.04, 0.6, 1.15, -2.2], [-0.68, 0.53, 0.82, -1.9], [0.7, 0.51, 0.84, -2.1],
     ];
     for (const [i, [along, over, wide, before]] of heads.entries()) {
       put('bough', t.x + s * (along + (roll() - 0.5) * 0.16), t.lateral + before - 0.4 * roll(), up(over + (roll() - 0.5) * 0.05), s * wide * (0.92 + 0.2 * roll()), 0.25 + 0.6 * roll(), i < 4 ? 0.04 : 0.3);
@@ -177,7 +186,7 @@ export function groveTrees(seed: number, p: LandParcel, g: FieldGrove): Tree[] {
   const across = 6;
   for (let i = 0; i < across; i++) {
     const x = rise.x0 + ((i + 0.5) / across) * width;
-    put('boughShade', x + (roll() - 0.5) * 2, rise.lateral1 - 2.5 - 2 * roll(), riseM + 2.2 + roll(), (width / across) * 2.3, 0.2 * roll(), 0.03);
+    put('boughShade', x + (roll() - 0.5) * 2, rise.lateral1 - 2.2 - 2 * roll(), riseM + 3.4 + roll(), (width / across) * 2.4, 0.2 * roll(), 0.03);
   }
   // The hall's own dark, close behind its roof.
   put('boughShade', g.hall, rise.lateral0 + 10.5, riseM + 4.4, 13, 0.1, 0.03);
@@ -185,40 +194,52 @@ export function groveTrees(seed: number, p: LandParcel, g: FieldGrove): Tree[] {
   const low = (x: number, lateral: number, height: number, ground: number): void => {
     const crown = height * (0.75 + 0.35 * roll());
     if (x - crown < p.x0 + 0.3 || x + crown > p.x1 - 0.3) return;
+    // Not over the steps, nor before a lantern.
+    if (Math.abs(x - g.axis) < LANTERN_ASIDE_M + 0.7 + crown) return;
     out.push({ kind: 'bush', under: true, x, lateral, height, crown, rotation: 0, ...(ground > 0 ? { ground } : {}), tone: roll(), rank: 0.1 + 0.8 * roll() });
   };
   for (let x = rise.x0 + 1; x < rise.x1; x += 2.1 + 1.9 * roll()) {
-    if (Math.abs(x - g.axis) < 3.2) continue;
     const hall = Math.abs(x - g.hall) < 3.6;
-    if (roll() < 0.72) low(x, rise.lateral0 + 0.8 + roll(), hall ? 0.9 : 1.5 + 1.7 * roll() ** 2, riseM - 0.1);
+    const corner = Math.min(x - rise.x0, rise.x1 - x) < RISE_ROUND_M + 0.6;
+    if (roll() < 0.72 && !corner) low(x, rise.lateral0 + 0.8 + roll(), hall ? 0.9 : 1.5 + 1.7 * roll() ** 2, riseM - 0.1);
     if (roll() < 0.5) low(x + 1, rise.lateral0 - 0.7 - 0.7 * roll(), 0.8 + 0.8 * roll(), 0);
   }
-  // Trees within it that nothing shows of but their shadow: the clumps have none of their own (render/vegetation/treeCards.ts).
+  // Its rounded corners are buried in what grows there, and along its sides ferns and bushes stand on the wall and at its foot.
+  for (const [x, side] of [[rise.x0, 1], [rise.x1, -1]] as const) {
+    low(x + side * 1.3, rise.lateral0 + 0.3, 1.5 + 0.6 * roll(), 0);
+    low(x + side * 0.7, rise.lateral0 + 1.9, 1.7 + 0.5 * roll(), 0);
+    for (let l = rise.lateral0 + 4.5; l < rise.lateral1 - 1; l += 2.6 + 1.8 * roll()) {
+      if (roll() < 0.8) low(x + side * (1.3 + 0.8 * roll()), l, 1 + 1.4 * roll() ** 2, riseM - 0.1);
+      if (roll() < 0.45) low(x - side * 0.3, l + 1, 0.8 + 0.6 * roll(), 0);
+    }
+  }
+  // Trees that nothing is seen of but their shadow: the clumps have none of their own (render/vegetation/treeCards.ts).
   for (const [i, t] of oldTrees(seed, p.id, g).entries()) {
     if (i > 3) break;
-    out.push({ kind: 'broadleaf', x: t.x, lateral: t.lateral + 1.2, height: t.height * 0.84, crown: t.spread * 0.8, rotation: 0, ground: riseM, tone: 0.1, rank: 0 });
+    out.push({ kind: 'broadleaf', shadowOnly: true, x: t.x, lateral: t.lateral, height: t.height * 0.84, crown: t.spread * 0.8, rotation: 0, ground: riseM, tone: 0.1, rank: 0 });
   }
   return out;
 }
 
+/** How far to either side of the steps' middle the lanterns stand: out past the gate's pillars, so that each is seen whole before the wall (m). */
+export const LANTERN_ASIDE_M = 3.9;
+
 /** What stands in a grove but its leaves, in its parcel's frame. */
 export function groveScene(seed: number, p: LandParcel, g: FieldGrove): GroveScene {
   const { rise, riseM, axis, hall, stone } = g;
-  const { gateScale, hallScale, steps } = FIELD_GROVE;
+  const { gateScale, hallScale, lanternScale } = FIELD_GROVE;
   const at = (kind: GrovePartKind, x: number, lateral: number, y: number, scale = 1, rotation = 0): GrovePart => ({ kind, x, lateral, y, rotation, scale });
-  const aside = steps.width / 2 + 1;
   const parts: GrovePart[] = [
     at(stone ? 'toriiStone' : 'torii', axis, rise.lateral0 - 2.9, 0, gateScale),
     at('steps', axis, rise.lateral0, 0, riseM),
-    at('lantern', axis - aside, rise.lateral0 - 1.1, 0),
-    at('lantern', axis + aside, rise.lateral0 - 1.1, 0),
+    at('lantern', axis - LANTERN_ASIDE_M, rise.lateral0 - 1.3, 0, lanternScale),
+    at('lantern', axis + LANTERN_ASIDE_M, rise.lateral0 - 1.3, 0, lanternScale),
     at('hall', hall, rise.lateral0 + 1.9 + (SHRINE_HALL.depth / 2 + SHRINE_HALL.overhang) * hallScale, riseM, hallScale),
   ];
   for (const [i, t] of oldTrees(seed, p.id, g).entries()) {
-    // Before its own leaves, so that it is seen to part and go up into them.
-    parts.push(at('trunk', t.x, t.lateral - (t.front ? 0.6 : 2.4), riseM, (t.height * 0.56) / TRUNK.height, hash01(seed, p.id, SALT_TREE + 200 + i) * Math.PI * 2));
+    parts.push(at('trunk', t.x, t.lateral, riseM, (t.height * 0.56) / TRUNK.height, hash01(seed, p.id, SALT_TREE + 200 + i) * Math.PI * 2));
   }
-  return { rise, riseM, parts };
+  return { rise, riseM, key: hash(seed, p.id, SALT_TREE + 220), parts };
 }
 
 /** The scenes of the groves whose rises have their middles in [start, end) (world m), chunk-local to `start`. */
@@ -226,10 +247,10 @@ export function generateGroves(seed: number, start: number, end: number): GroveS
   const out: GroveScene[] = [];
   for (const p of landUseIn(seed, start, end).parcels) {
     if (!p.sacred) continue;
-    const { rise, riseM, parts } = groveScene(seed, p, p.sacred);
+    const { rise, riseM, key, parts } = groveScene(seed, p, p.sacred);
     const middle = (rise.x0 + rise.x1) / 2;
     if (middle < start || middle >= end) continue;
-    out.push({ rise: { ...rise, x0: rise.x0 - start, x1: rise.x1 - start }, riseM, parts: parts.map((q) => ({ ...q, x: q.x - start })) });
+    out.push({ rise: { ...rise, x0: rise.x0 - start, x1: rise.x1 - start }, riseM, key, parts: parts.map((q) => ({ ...q, x: q.x - start })) });
   }
   return out;
 }

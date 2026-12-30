@@ -1,6 +1,9 @@
-import { type Color, type IUniform, Vector4 } from 'three';
-import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX, RIDGE_LAYERS, TRAVEL_SCREEN_X } from '../../config';
+import { Color, type IUniform, Vector4 } from 'three';
+import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, FIELD_GROVE, MIDDLE_BAND_MAX, RIDGE_LAYERS, SHRINE_GATE, TRAVEL_SCREEN_X } from '../../config';
 import { LAND_IN_WATER } from '../../materials';
+import { VILLAGE } from '../../palette';
+import { LANTERN_ASIDE_M } from '../../world/fieldGrove';
+import type { Tree } from '../../world/forests';
 import type { ChunkDescription } from '../../world/generate';
 import { ridgeHeight } from '../../world/generate';
 import type { Look } from '../toon';
@@ -12,6 +15,10 @@ import type { Look } from '../toon';
 // under the water as ours is over it: it meets what stands `h` high `d` metres out where fall < (h + eye) / d.
 // That bound is worked out here once a frame, in two silhouettes: the woods with the trees before them,
 // and the hills.
+//
+// A shrine's grove (world/fieldGrove.ts) stands so high so close behind the water that a true mirror would hold its feet alone, one dark
+// box. It is drawn as a painter lays it in: drawn together down the water, so that its crowns' round heads, its gate and the light of its
+// lanterns lie in what one sees of it. The sun and the moon go behind it at its own height.
 
 /** How far to either side of straight out the silhouettes reach (the bearing's tangent): past the window's edge. */
 export const LAND_REACH = 1.92;
@@ -25,7 +32,19 @@ const NEAREST_M = 27;
 /** Numbers a tree takes in a chunk's list: its place along the line and out from it, half its width, its height, and whether it ends in a point. */
 const TREE = 5;
 
-const { crownsM, stretch } = LAND_IN_WATER;
+/** Numbers a clump of a grove's leaves takes: its place along the line and out from it, half its width, and its top. */
+const CLUMP = 4;
+/** Numbers a grove's gate takes: its place along the line and out from it, and whether it is of stone. */
+const GATE = 3;
+
+const { crownsM, stretch, grove: LOW } = LAND_IN_WATER;
+
+/** Over what angle (a tangent) the sun goes behind a clump of leaves. */
+const SUN_EASE = 0.05;
+/** A grove's gate (m): half the way between its pillars, and its top; and against those how far off its middle its lanterns stand, and how high up their light is. */
+const GATE_HALF_M = (SHRINE_GATE.span * FIELD_GROVE.gateScale) / 2;
+const GATE_TOP_M = SHRINE_GATE.height * FIELD_GROVE.gateScale;
+const LANTERN = { at: LANTERN_ASIDE_M / GATE_HALF_M, up: (FIELD_GROVE.lantern.lightM * FIELD_GROVE.lanternScale) / GATE_TOP_M } as const;
 
 /** The bearing (tangent) of number `i` of `count`. */
 export const bearing = (i: number, count: number): number => (2 * (i / (count - 1)) - 1) * LAND_REACH;
@@ -63,12 +82,24 @@ class RidgeHeights {
   }
 }
 
+/** Whether it is a clump of a grove's leaves: a knoll's single ones (world/knoll.ts) are trees in the water like any other. */
+const inGrove = (t: Tree): boolean => t.card === 'boughShade' || (t.card === 'bough' && t.tone !== undefined);
+
+/** The clumps of leaves of a chunk's groves, those in the light, and their gates. */
+export function mirroredGroves(chunk: Pick<ChunkDescription, 'middle'>): { clumps: Float32Array; gates: Float32Array } {
+  const clumps: number[] = [];
+  const gates: number[] = [];
+  for (const g of chunk.middle.groves ?? []) for (const q of g.parts) if (q.kind === 'torii' || q.kind === 'toriiStone') gates.push(q.x, q.lateral, q.kind === 'torii' ? 0 : 1);
+  if (gates.length > 0) for (const t of chunk.middle.trees) if (t.card === 'bough' && inGrove(t)) clumps.push(t.x, t.lateral, t.crown, t.height + (t.ground ?? 0));
+  return { clumps: new Float32Array(clumps), gates: new Float32Array(gates) };
+}
+
 /** What of a chunk's trees can stand in the water, as {@link LandMirror.update} reads them. */
 export function mirroredTrees(chunk: Pick<ChunkDescription, 'middle'>): Float32Array {
   const { trees, stationTrees } = chunk.middle;
   const list: number[] = [];
   for (const t of [...trees, ...stationTrees]) {
-    if (t.verge !== undefined || t.lateral < NEAREST_M || t.height < LEAST_HEIGHT_M) continue;
+    if (t.shadowOnly || inGrove(t) || t.verge !== undefined || t.lateral < NEAREST_M || t.height < LEAST_HEIGHT_M) continue;
     list.push(t.x, t.lateral, Math.max(t.crown, 0.5), t.height + (t.ground ?? 0), t.kind === 'cedar' ? 1 : 0);
   }
   return new Float32Array(list);
@@ -86,8 +117,13 @@ export class LandMirror {
   readonly woods = new Float32Array(WOOD_BEARINGS);
   readonly hills = new Float32Array(HILL_BEARINGS);
   shown = true;
-  /** Per chunk number held: its trees. */
+  /** The gate of the grove in view: its bearing and half its width there, below 0 for one of stone, its foot and its top in the water; all 0 for none. */
+  readonly gate = new Vector4();
+  /** How much of the sun or the moon stands clear of a grove (0-1): their path lies on the water by as much. */
+  open = 1;
+  /** Per chunk number held: its trees, and what of its groves is mirrored. */
   private readonly trees = new Map<number, Float32Array>();
+  private readonly groves = new Map<number, ReturnType<typeof mirroredGroves>>();
   private readonly ridges: readonly RidgeHeights[];
 
   constructor(seed: number) {
@@ -97,12 +133,15 @@ export class LandMirror {
   /** Keep the trees of a chunk built; those of chunks long passed go. */
   hold(chunk: Pick<ChunkDescription, 'index' | 'middle'>): void {
     this.trees.set(chunk.index, mirroredTrees(chunk));
-    for (const k of this.trees.keys()) if (Math.abs(k - chunk.index) > 8) this.trees.delete(k);
+    this.groves.set(chunk.index, mirroredGroves(chunk));
+    for (const held of [this.trees, this.groves]) for (const k of held.keys()) if (Math.abs(k - chunk.index) > 8) held.delete(k);
   }
 
-  /** The silhouettes from `distance` along the line, the eye `eye` metres over the water. Allocates nothing. */
-  update(distance: number, eye: number): void {
+  /** The silhouettes from `distance` along the line, the eye `eye` metres over the water, and the sun or the moon the way `sun` points. Allocates nothing. */
+  update(distance: number, eye: number, sun: { readonly x: number; readonly y: number; readonly z: number } | null = null): void {
     const { woods, hills } = this;
+    this.gate.set(0, 0, 0, 0);
+    this.open = 1;
     woods.fill(0);
     hills.fill(0);
     if (!this.shown) return;
@@ -140,6 +179,41 @@ export class LandMirror {
           if (share > 0) woods[i] = Math.max(woods[i]!, stretch * high * share + (eye / away) * Math.min(2 * share, 1));
         }
       }
+      this.mirrorGroves(this.groves.get(k)!, start, eye, sun);
+    }
+  }
+
+  /** A chunk's groves, its start `start` metres on from the eye. */
+  private mirrorGroves({ clumps, gates }: ReturnType<typeof mirroredGroves>, start: number, eye: number, sun: { readonly x: number; readonly y: number; readonly z: number } | null): void {
+    const { woods } = this;
+    const apart = (2 * LAND_REACH) / (WOOD_BEARINGS - 1);
+    // Where the sun stands, as the land does: its bearing, and how far it rises a metre out.
+    const before = sun !== null && sun.z < -0.05;
+    const sunWay = before ? sun.x / -sun.z : 0;
+    const sunRise = before ? sun.y / -sun.z : 0;
+    for (let o = 0; o < clumps.length; o += CLUMP) {
+      const away = clumps[o + 1]! + CAMERA_ACROSS_AISLE;
+      const middle = (TRAVEL_SCREEN_X * (start + clumps[o]!)) / away;
+      const half = clumps[o + 2]! / away;
+      if (Math.abs(middle) > LAND_REACH + half) continue;
+      const top = clumps[o + 3]!;
+      if (before) {
+        const beside = Math.min(Math.max((half - Math.abs(sunWay - middle)) / SUN_EASE + 0.5, 0), 1);
+        const over = Math.min(Math.max(((top - eye) / away - sunRise) / SUN_EASE + 0.5, 0), 1);
+        this.open = Math.min(this.open, 1 - beside * over);
+      }
+      const from = Math.max(Math.ceil((middle - half + LAND_REACH) / apart), 0);
+      const to = Math.min(Math.floor((middle + half + LAND_REACH) / apart), WOOD_BEARINGS - 1);
+      for (let i = from; i <= to; i++) {
+        const share = crownShare((i * apart - LAND_REACH - middle) / half, false);
+        woods[i] = Math.max(woods[i]!, ((LOW * eye * top * (0.45 + 0.55 * share) + eye) / away) * Math.min(3 * share, 1));
+      }
+    }
+    for (let o = 0; o < gates.length; o += GATE) {
+      const away = gates[o + 1]! + CAMERA_ACROSS_AISLE;
+      const middle = (TRAVEL_SCREEN_X * (start + gates[o]!)) / away;
+      if (Math.abs(middle) > LAND_REACH) continue;
+      this.gate.set(middle, ((gates[o + 2]! > 0 ? -1 : 1) * GATE_HALF_M) / away, eye / away, (eye * (1 + LAND_IN_WATER.gate * GATE_TOP_M)) / away);
     }
   }
 }
@@ -152,6 +226,11 @@ export interface LandMirrorUniforms {
   uLandTones: IUniform<Color[]>;
   /** Where the eye is along the line (m), within the round of the crowns' pattern. */
   uLandAt: IUniform<number>;
+  /** A grove's gate, and how much of the sun stands clear of the grove ({@link LandMirror}); the paint of a gate, one of stone's, and its lanterns' light. */
+  uLandGate: IUniform<Vector4>;
+  uLandOpen: IUniform<number>;
+  uLandGateTones: IUniform<Color[]>;
+  uLampsOn: IUniform<number>;
 }
 
 /** The round of the crowns' pattern along the woods (m). */
@@ -166,6 +245,10 @@ export function landMirrorUniforms(look: Look): LandMirrorUniforms {
     // The look's own colours, which follow the hour.
     uLandTones: { value: [uWoodGreens.value[0]!, uWoodGreens.value[1]!, uWoodGreens.value[2]!, uRidgeSunward.value[0]!, uRidge.value[2]!, uRidgeSunward.value[2]!] },
     uLandAt: { value: 0 },
+    uLandGate: { value: new Vector4() },
+    uLandOpen: { value: 1 },
+    uLandGateTones: { value: [new Color(VILLAGE.vermilion), new Color(VILLAGE.fieldStone[1]), new Color(VILLAGE.windowLit[1])] },
+    uLampsOn: look.uniforms.uLampsOn,
   };
 }
 
@@ -180,6 +263,8 @@ export function writeLandMirror(uniforms: Record<string, IUniform>, land: LandMi
   put(land.woods, uniforms.uLandWoods!.value as Vector4[]);
   put(land.hills, uniforms.uLandHills!.value as Vector4[]);
   uniforms.uLandAt!.value = distance % PATTERN_M;
+  (uniforms.uLandGate!.value as Vector4).copy(land.gate);
+  uniforms.uLandOpen!.value = land.open;
 }
 
 const f = (x: number): string => x.toFixed(5);
@@ -195,6 +280,12 @@ uniform vec4 uLandWoods[${WOOD_BEARINGS / 4}];
 uniform vec4 uLandHills[${HILL_BEARINGS / 4}];
 uniform vec3 uLandTones[6];
 uniform float uLandAt;
+uniform vec4 uLandGate;
+uniform float uLandOpen;
+uniform vec3 uLandGateTones[3];
+uniform float uLampsOn;
+// How much of what landInWater found is the woods' (0-1).
+float landThere = 0.0;
 
 float landWoods(float way) {
   float u = clamp((way * ${f(0.5 / LAND_REACH)} + 0.5) * ${f(WOOD_BEARINGS - 1)}, 0.0, ${f(WOOD_BEARINGS - 1.001)});
@@ -228,7 +319,22 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
     vec3 wood = mix(uLandTones[0], uLandTones[1], smoothstep(0.15, 0.7, up));
     wood = mix(wood, uLandTones[2], 0.5 * light);
     wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
-    color = mix(color, mix(wood, sky, ${f(LAND_IN_WATER.woodsHaze)}), smoothstep(-soft, soft, edge) * mix(${f(LAND_IN_WATER.far)}, 1.0, clear));
+    landThere = smoothstep(-soft, soft, edge) * mix(${f(LAND_IN_WATER.far)}, 1.0, clear);
+    color = mix(color, mix(wood, sky, ${f(LAND_IN_WATER.woodsHaze)}), landThere);
+  }
+  if (uLandGate.w > 0.0) {
+    // A grove's gate before it, in strokes: its pillars, its two beams, and below them on either side a lantern's light.
+    vec2 at = vec2((way - uLandGate.x) / abs(uLandGate.y), (fall - uLandGate.z) / (uLandGate.w - uLandGate.z));
+    if (abs(at.x) < 3.0 && at.y > -0.2 && at.y < 1.3) {
+      float blur = 0.03 + 0.1 * at.y;
+      float pillars = (1.0 - smoothstep(0.08, 0.08 + blur, abs(abs(at.x) - 1.0))) * smoothstep(-0.1, 0.0, at.y) * (1.0 - smoothstep(0.95, 1.02, at.y));
+      float beams = (1.0 - smoothstep(0.05, 0.05 + blur, abs(at.y - 0.94))) * (1.0 - smoothstep(1.5, 1.62, abs(at.x)));
+      beams = max(beams, (1.0 - smoothstep(0.03, 0.03 + blur, abs(at.y - 0.7))) * (1.0 - smoothstep(1.25, 1.35, abs(at.x))));
+      vec3 paint = (uLandGate.y > 0.0 ? uLandGateTones[0] : uLandGateTones[1]) * (0.5 * (uSunColor + uShadowTint) + uAmbient);
+      color = mix(color, mix(paint, sky, 0.15), 0.8 * clear * max(pillars, beams) * smoothstep(-0.55, 0.05, 0.35 * sin(90.0 * at.y) + 6.0 * wave));
+      vec2 flame = vec2(abs(at.x) - ${f(LANTERN.at)}, at.y - ${f(LANTERN.up)}) / vec2(0.3, at.y > ${f(LANTERN.up)} ? 0.7 : 0.25);
+      color += uLandGateTones[2] * (0.55 * smoothstep(0.1, 0.3, uLampsOn) * exp(-2.5 * dot(flame, flame)) * (0.75 + 0.25 * sin(70.0 * at.y + 20.0 * wave)));
+    }
   }
   return color;
 }

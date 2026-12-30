@@ -1881,8 +1881,14 @@ export const VILLAGE = {
   wood: [0x3e2c22, 0x553d2e, 0x6e523d],
   /** The poles beside the farm tracks: weathered, sun-bleached wood, and its darker fittings. */
   pole: [0x6f5642, 0xa88762],
-  /** A shrine grove's old trunks: up in the shade of their leaves, under it, and at their feet. */
-  oldWood: [0x2e3a34, 0x4a4037, 0x6a5340],
+  /** A shrine grove's old trunks. */
+  oldWood: 0x6b5644,
+  /** Its rise: the field stones of its wall in shade, body and light, the moss on them, and the earth between; the litter under its trees and where the sun falls through on it; and the dark of what grows at its back. */
+  fieldStone: [0x8b8b80, 0xa4a293, 0xc0bcaa],
+  fieldMoss: [0x5d7440, 0x7f9150],
+  fieldEarth: 0x4b4a3a,
+  groveLitter: [0x5c6438, 0xa2aa58],
+  groveDark: 0x24513f,
   /** Window glass reflecting the sky: the dark room low in it, the sky, and the bright cloud high in it. */
   glass: [0x3f5670, 0x5f8ab4, 0xb6d4e8],
   windowFrame: 0xd6d0c2,

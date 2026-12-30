@@ -1067,6 +1067,27 @@ export const WAYSIDE_GROWN = {
   susuki: { share: 0.7, tall: 0.9, from: 0 },
   kudzu: { share: 0.4, tall: 0.9, from: 0 },
 } as const;
+/**
+ * What grows on a farm track where it comes in over the verge, a tuft each `stepM` of its way in rows across it (`at`, a share of its width: its
+ * edges, and the middle between its ruts), in this `share` of the places; how far one may hang over a rut (`overM`), and the most it is wide by its
+ * height (m); and what stands before the mouth of a ditch beside it, across that and `before` its end (m).
+ */
+export const WAYSIDE_TRACK = {
+  stepM: 0.62,
+  overM: 0.26,
+  mostWideM: 0.62,
+  rows: [
+    { at: 0.5, share: 0.85, heightM: [0.24, 0.46] },
+    { at: -0.05, share: 0.75, heightM: [0.45, 0.85] },
+    { at: 1.05, share: 0.75, heightM: [0.45, 0.85] },
+  ],
+  leafy: ['daisies', 'broadleaves', 'dayflowers', 'broadleaves'],
+  mouth: [
+    { at: 0.12, before: 0.12, heightM: [0.6, 0.85], plant: 'grasses' },
+    { at: 0.86, before: 0.16, heightM: [0.55, 0.8], plant: 'grasses' },
+    { at: 0.5, before: 0.3, heightM: [0.5, 0.65], plant: 'broadleaves' },
+  ],
+} as const;
 /** What it is made of: how tall each is (m), half how wide as a share of that, and how long its drifts are (m; none: it grows everywhere). */
 export const WAYSIDE_PLANTS = {
   grasses: { heightM: [0.5, 1.3], wide: [0.85, 1.25], driftM: null },
@@ -3611,6 +3632,7 @@ export const FIELD_GROVE = {
   gateScale: 1.6,
   hallScale: 1.35,
   lantern: { height: 1.9, width: 0.86, lightM: 1.42 },
+  lanternScale: 1.3,
   steps: { width: 3, runM: 0.36 },
 } as const;
 /**

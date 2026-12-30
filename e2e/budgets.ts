@@ -635,7 +635,7 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * yards and the hedges' bodies, together, 182 to 5 622 fewer at the village, the station and `facing`. No draw, program, texture or target.
  * The farm tracks' poles, the groves and the far villages (#302) are not in `after`, which is from before them. By one measure
  * before and after them they add 3 to 5 draws at the paddies and the interior close-up and none elsewhere; besides the grass and the trees at most
- * 2 886 triangles on Low and 4 034 from Medium up, both there; up to 118 of the trees'; and of the grass's, between the tracks' ruts, up
+ * 2 918 triangles on Low and 4 096 from Medium up, both there; up to 118 of the trees'; and of the grass's, between the tracks' ruts, up
  * to 15 360 on High (the portal) and 77 076 on Ultra (the paddies), and none on Medium, whose allowance the paddies fill. No program,
  * texture or target, and every limit is as it was.
  */

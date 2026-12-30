@@ -193,6 +193,10 @@ void main() {
     int row = int(position.z - 0.5);
     at = vec2(position.x * OUTLINE_HALF[int(c.w)][row] + 0.5 * b.z * OUTLINE_MID[int(c.w)][row], OUTLINE_UP[int(c.w)][row]);
   }
+  #ifndef TREE_DEPTH
+    // One that is there for its shadow alone (Tree.shadowOnly): its tone is past any other's.
+    if (a.w > 1.5) at = vec2(0.0);
+  #endif
   #ifdef TREE_DEPTH
     // A grove's plumes alone shade the ground: its culms are thinner than the shadow map's texels, and would fall on it in dashes.
     if (int(c.w) == ${OUTLINE_NAMES.indexOf('cane')}) at.y = mix(${f(CANE_BARE)}, 1.0, at.y);
@@ -391,6 +395,8 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
 
 const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], reeds: ['reeds'], ...(Object.fromEntries(WAYSIDE_KINDS.map((k) => [k, [k]])) as Record<WaysidePlant, [WaysidePlant]>), trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'] };
 const SALT_TREE_CARD = 0x9d00;
+/** Added to the tone of a tree that is drawn into the shadow map alone. */
+export const SHADOW_ONLY_TONE = 2;
 /** How high a hedge's own shade reaches (m), and the share of the light its foot keeps, as WOOD_CARDS has them: a wall of leaves, no darker than a wood's (WALL_FOOT), so no bark shows where two cards meet. */
 const HEDGE_DARK = [0.7, 0.32] as const;
 
@@ -426,7 +432,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o] = t.x;
   out[o + 1] = (t.ground ?? 0) - FOOT_M;
   out[o + 2] = -t.lateral - back * t.crown;
-  out[o + 3] = pick.tone;
+  out[o + 3] = pick.tone + (t.shadowOnly ? SHADOW_ONLY_TONE : 0);
   out[o + 4] = t.crown * 2.12;
   out[o + 5] = t.height;
   out[o + 6] = pick.mirrored ? -1 : 1;

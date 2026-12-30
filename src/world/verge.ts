@@ -29,7 +29,7 @@ import { biomeWeights, dominantBiome } from './biomes';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
 import { type Cutting, cuttingsIn } from './cutting';
-import { landUseIn, overlapsAny, type LandBox, type LandParcel } from './landuse';
+import { landUseIn, overlapsAny, type LandBox, type LandParcel, type LandRoad } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { memoBySegment } from './memo';
 import { tunnelHillReach } from './tunnel';
@@ -205,6 +205,11 @@ export function generateFence(seed: number, start: number, end: number): FencePo
 
 // What is in the way.
 
+/** The place of one thing the verge's keep clear of; a farm track that comes in across the line, whose grass what is low may stand on (world/wayside.ts), is told by itself. */
+export interface InTheWay extends LandBox {
+  readonly track?: LandRoad;
+}
+
 const ALL = { lateral0: -Infinity, lateral1: Infinity };
 
 /**
@@ -212,8 +217,8 @@ const ALL = { lateral0: -Infinity, lateral1: Infinity };
  * station (with its loop), crossing, bridge and tunnel, every road that comes in over the verge, and the
  * cuttings' banks, by `margin` (m) either side.
  */
-export function inTheWay(seed: number, from: number, to: number, margin: number): LandBox[] {
-  const boxes: LandBox[] = [];
+export function inTheWay(seed: number, from: number, to: number, margin: number): InTheWay[] {
+  const boxes: InTheWay[] = [];
   for (const f of featuresIn(seed, from - 200, to + 200)) {
     const { start, end } = f.kind === 'station' && f.loop ? f.loop : f;
     boxes.push({ x0: start - margin, x1: end + margin, ...ALL });
@@ -224,7 +229,7 @@ export function inTheWay(seed: number, from: number, to: number, margin: number)
     }
   }
   for (const r of landUseIn(seed, from - margin, to + margin).roads) {
-    if (r.lateral0 < VERGE.outer) boxes.push({ x0: r.x0 - margin, x1: r.x1 + margin, lateral0: r.lateral0 - margin, lateral1: r.lateral1 + margin });
+    if (r.lateral0 < VERGE.outer) boxes.push({ x0: r.x0 - margin, x1: r.x1 + margin, lateral0: r.lateral0 - margin, lateral1: r.lateral1 + margin, ...(r.kind === 'track' && r.axis === 'across' ? { track: r } : {}) });
   }
   // A cutting's bank stands over it from the fence on.
   for (const c of cuttingsIn(seed, from - margin, to + margin)) boxes.push({ x0: c.x0 - margin, x1: c.x1 + margin, lateral0: CUTTING_FROM - margin, lateral1: Infinity });
@@ -232,9 +237,9 @@ export function inTheWay(seed: number, from: number, to: number, margin: number)
 }
 
 let boxesFor = '';
-let boxesKept: readonly LandBox[] = [];
+let boxesKept: readonly InTheWay[] = [];
 /** What the plants over [start, end) keep clear of. The verge's own and what grows wild between them ask one after the other. */
-export function plantBoxes(seed: number, start: number, end: number): readonly LandBox[] {
+export function plantBoxes(seed: number, start: number, end: number): readonly InTheWay[] {
   const key = `${seed} ${start} ${end}`;
   if (key !== boxesFor) boxesKept = inTheWay(seed, start - 4, end + 4, 0.35);
   boxesFor = key;

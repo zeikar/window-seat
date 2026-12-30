@@ -75,6 +75,17 @@ describe('a shrine’s grove in the fields (#302)', () => {
     }
   });
 
+  it('shows no trunk but its own: a tree that is there for its shadow is one of its trunks’', () => {
+    for (const { seed, p, g } of ALL) {
+      const trunks = groveScene(seed, p, g).parts.filter((q) => q.kind === 'trunk');
+      for (const t of groveTrees(seed, p, g)) {
+        if (t.kind === 'bush' || t.card !== undefined) continue;
+        expect(t.shadowOnly).toBe(true);
+        expect(trunks.some((q) => q.x === t.x && q.lateral === t.lateral)).toBe(true);
+      }
+    }
+  });
+
   it('is one chunk’s, the one its rise has its middle in', () => {
     for (const { seed, g } of ALL.slice(0, 12)) {
       const middle = (g.rise.x0 + g.rise.x1) / 2;

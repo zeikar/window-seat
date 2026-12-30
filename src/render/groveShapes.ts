@@ -1,10 +1,12 @@
 import type { BufferGeometry } from 'three';
 import { FIELD_GROVE, SHRINE_GATE, TRACK_POLES } from '../config';
-import { TRUNK, type GrovePartKind, type GroveScene } from '../world/fieldGrove';
+import { hash01 } from '../sim/random';
+import { RISE_ROUND_M, TRUNK, type GrovePartKind, type GroveScene } from '../world/fieldGrove';
+import type { LandBox } from '../world/landuse';
 import { TRACK_POLE_M } from '../world/trackPoles';
-import { BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV, type KawaraBand } from './bake';
+import { kawaraBandV, type KawaraBand } from './bake';
 import type { EdgeWriter } from './hamletEdges';
-import { housePaint } from './houseAtlas';
+import { housePaint, type HousePaint } from './houseAtlas';
 import { NO_INK_U } from './surface';
 import { bar, block, ShapeBuilder } from './villages';
 
@@ -57,6 +59,17 @@ function stoneGate(): BufferGeometry {
   return b.geometry();
 }
 
+/** A shape's faces of one band in a flat paint instead. */
+function repaint(g: BufferGeometry, paints: Partial<Record<KawaraBand, HousePaint>>): BufferGeometry {
+  const uv = g.getAttribute('uv');
+  for (const [band, paint] of Object.entries(paints) as [KawaraBand, HousePaint][]) {
+    const [v0, v1] = kawaraBandV(band);
+    const [u, v] = housePaint(paint);
+    for (let i = 0; i < uv.count; i++) if (uv.getY(i) > v0 - 1e-6 && uv.getY(i) < v1 + 1e-6) uv.setXY(i, u, v);
+  }
+  return g;
+}
+
 /** A stone lantern: a stepped foot, a post, a box for the light, open to the front, and a broad cap with a knob. */
 function lantern(): BufferGeometry {
   const { height, width, lightM } = FIELD_GROVE.lantern;
@@ -76,7 +89,7 @@ function lantern(): BufferGeometry {
   }
   b.swatch([[-w, cap, -w], [w, cap, -w], [w, cap, w], [-w, cap, w]], 'soffit', [0, -1, 0]);
   block(b, 0, 0, 0.16, 0.16, cap + 0.22, height, 'footing');
-  return b.geometry();
+  return repaint(b.geometry(), { footing: 'fieldStonePale' });
 }
 
 /** Steps up a wall 1 m high, in front of it (+z), between two low curbs: `writePart` makes them as high, and as deep, as the rise is. */
@@ -96,31 +109,33 @@ function steps(): BufferGeometry {
     b.swatch([[x - 0.14, 0, long], [x + 0.14, 0, long], [x + 0.14, 0.2, long], [x - 0.14, 0.2, long]], 'footing', [0, 0, 1]);
     for (const o of [-0.14, 0.14]) b.swatch([[x + o, 0, long], [x + o, 0.2, long], [x + o, 1.12, 0], [x + o, 0, 0]], 'footing', [Math.sign(o), 0, 0]);
   }
-  return b.geometry();
+  return repaint(b.geometry(), { soffit: 'fieldStoneDark', footing: 'fieldStone' });
 }
 
 /**
- * An old tree's wood: a thick trunk out of its roots, parting into boughs that are lost in the leaves. It goes into their shade in
- * two steps, so that where the leaves before it cut it off it is as dark as they are, and never looks like a stump.
+ * An old tree's wood, all of one bark: a thick trunk out of its roots, parting low into a few boughs that end within the crown.
+ * The leaves before it (world/fieldGrove.ts) hide where they end, and its shade is theirs.
  */
 function trunk(): BufferGeometry {
   const { height, radius } = TRUNK;
   const b = new ShapeBuilder();
-  const [wood, shade, deep] = [housePaint('oldWood'), housePaint('oldWoodShade'), housePaint('oldWoodDeep')];
+  const wood = housePaint('oldWood');
   const at = (x: number, y: number, z: number): V3 => [x, y * height, z];
-  const fork = at(0.25, 0.4, 0.05);
-  limb(b, at(0, -0.03, 0), at(0.03, 0.05, 0), radius * 1.7, radius * 1.12, 9, wood);
-  const up = (t: number): V3 => [0.03 + (fork[0] - 0.03) * t, (0.05 + 0.35 * t) * height, 0.05 * t];
-  const thick = (t: number): number => radius * (1.12 - 0.32 * t);
-  for (const [t0, t1, paint] of [[0, 0.42, wood], [0.42, 0.68, shade], [0.68, 1, deep]] as const) limb(b, up(t0), up(t1), thick(t0), thick(t1), 9, paint);
+  const fork = at(0.25, 0.46, 0.05);
+  limb(b, at(0, -0.03, 0), at(0.03, 0.05, 0), radius * 1.7, radius * 1.12, 10, wood);
+  // It leans a little one way and then the other.
+  const bend = at(-0.12, 0.26, 0.02);
+  limb(b, at(0.03, 0.04, 0), bend, radius * 1.14, radius * 0.92, 10, wood);
+  // Each length begins within the last, so no gap shows where it bends.
+  limb(b, at(-0.115, 0.235, 0.02), fork, radius * 0.94, radius * 0.84, 10, wood);
   // Above the fork it draws in, so the boughs grow out of it and no cut end shows.
-  limb(b, fork, at(0.3, 0.6, 0.02), radius * 0.8, radius * 0.3, 9, deep);
-  for (const [x, y, z, r] of [[-1.7, 0.86, 0.4, 0.44], [2.1, 0.8, 0.5, 0.42], [0.5, 1, -0.5, 0.5], [-0.6, 0.72, 1.7, 0.32]] as const) {
-    const bend = at(fork[0] + x * 0.42, 0.4 + (y - 0.4) * 0.52, fork[2] + z * 0.4);
-    limb(b, [fork[0], fork[1] - 0.25, fork[2]], bend, radius * r * 1.5, radius * r, 6, deep);
-    limb(b, bend, at(x, y, z), radius * r, radius * 0.1, 5, deep);
+  limb(b, at(0.235, 0.44, 0.05), at(0.3, 0.62, 0.02), radius * 0.85, radius * 0.3, 10, wood);
+  for (const [x, y, z, r] of [[-1.2, 0.72, -0.4, 0.46], [1.5, 0.7, -0.5, 0.44], [0.5, 0.76, -0.9, 0.5]] as const) {
+    const knee = at(fork[0] + x * 0.45, 0.46 + (y - 0.46) * 0.5, fork[2] + z * 0.4);
+    limb(b, [fork[0], fork[1] - 0.25, fork[2]], knee, radius * r * 1.5, radius * r, 7, wood);
+    limb(b, knee, at(x, y, z), radius * r, radius * 0.16, 6, wood);
   }
-  for (const [x, z] of [[1.1, 0.7], [-1.2, 0.5], [0.3, 1.3], [-0.7, -1]] as const) limb(b, [x * 0.35, 0.42, z * 0.35], [x, -0.12, z], radius * 0.5, 0.06, 5, wood);
+  for (const [x, z] of [[1.25, 0.8], [-1.35, 0.55], [0.3, 1.45], [-0.7, -1]] as const) limb(b, [x * 0.35, 0.42, z * 0.35], [x, -0.12, z], radius * 0.5, 0.06, 6, wood);
   return b.geometry();
 }
 
@@ -153,38 +168,106 @@ function trackPole(): BufferGeometry {
   return g;
 }
 
-const [BLOCKS_V0, BLOCKS_V1] = kawaraBandV('blocks');
-const COURSE_M = 0.42;
+const STONES = { rowM: 0.58, frontM: 1.08, sideM: 1.4, bushM: 1.7 } as const;
+const SALT_STONE = 0x30401;
+/** The litter takes the light as leaves do that lie every way, a little towards the eye: level, it would shine like water against a low moon. */
+const LITTER: V3 = [0, 0.85, 0.5];
 
-/** The rise's walls of squared stone and its floor, dark under the trees, in the chunk's frame. */
-export function writeRise(w: EdgeWriter, { rise, riseM }: GroveScene): void {
-  const face = (corners: readonly V3[], n: V3, uv: readonly (readonly [number, number])[]): void => {
-    if (!w.fits(4, 2)) return;
-    const [a, b, c, d] = corners.map((p, i) => w.vertex(p[0], p[1], p[2], n[0], n[1], n[2], uv[i]![0], uv[i]![1])) as [number, number, number, number];
-    w.quad(a, b, c, d);
+/** The rise's outline from its back round its front to its back again, its two front corners cut away in a round: places in the chunk's frame ([x, lateral]). */
+export function riseOutline({ x0, x1, lateral0: l0, lateral1: l1 }: LandBox): readonly (readonly [number, number])[] {
+  const r = RISE_ROUND_M;
+  const k = r * (1 - Math.SQRT1_2);
+  return [[x0, l1], [x0, l0 + r], [x0 + k, l0 + k], [x0 + r, l0], [x1 - r, l0], [x1 - k, l0 + k], [x1, l0 + r], [x1, l1]];
+}
+
+/**
+ * The rise in the chunk's frame: a wall of field stones, no two alike and some of them mossy, its top line as broken as they are; on it the
+ * litter under the trees, dark, with the sun on it in patches, and moss along the wall; and at its back the dark of what grows there, so that no
+ * field shows under the leaves.
+ */
+export function writeRise(w: EdgeWriter, { rise, riseM, key }: GroveScene): void {
+  let n = 0;
+  const roll = (): number => hash01(key, n++, SALT_STONE);
+  /** A flat face of any corners, a fan round the first. */
+  const face = (corners: readonly V3[], normal: V3, paint: HousePaint): void => {
+    if (!w.fits(corners.length, corners.length - 2)) return;
+    const [u, v] = housePaint(paint);
+    const k = 1 / Math.hypot(...normal);
+    const at = corners.map((p) => w.vertex(p[0], p[1], p[2], normal[0] * k, normal[1] * k, normal[2] * k, u, v));
+    for (let i = 1; i + 1 < at.length; i++) w.triangle(at[0]!, at[i]!, at[i + 1]!);
   };
-  const { x0, x1, lateral0: l0, lateral1: l1 } = rise;
-  const courses = Math.max(1, Math.round(riseM / COURSE_M));
+  const outline = riseOutline(rise);
   // It leans back a little as it goes up.
-  const lean = 0.1 * riseM;
-  const wall = (p: readonly [number, number], q: readonly [number, number], n: V3): void => {
+  const lean = 0.14 * riseM;
+  const rows = Math.max(2, Math.round(riseM / STONES.rowM));
+  const [mx, ml] = [(rise.x0 + rise.x1) / 2, (rise.lateral0 + rise.lateral1) / 2];
+  for (let s = 0; s + 1 < outline.length; s++) {
+    const [p, q] = [outline[s]!, outline[s + 1]!];
     const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    for (let c = 0; c < courses; c += BLOCK_COURSES) {
-      const k = Math.min(BLOCK_COURSES, courses - c);
-      const [y0, y1] = [(c / courses) * riseM, ((c + k) / courses) * riseM];
-      const back = (y: number): number => (lean * y) / riseM;
-      const at = ([x, z]: readonly [number, number], y: number): V3 => [x - n[0] * back(y), y, z - n[2] * back(y)];
-      const shift = (c / BLOCK_COURSES) % 2 === 1 ? BLOCK_M / BLOCKS_REPEAT_M / 2 : 0;
-      // Stones twice a block's size.
-      const u = long / (2 * BLOCKS_REPEAT_M);
-      const top = BLOCKS_V0 + ((BLOCKS_V1 - BLOCKS_V0) * k) / BLOCK_COURSES;
-      face([at(p, y0), at(q, y0), at(q, y1), at(p, y1)], n, [[shift, BLOCKS_V0], [shift + u, BLOCKS_V0], [shift + u, top], [shift, top]]);
+    const [tx, tl] = [(q[0] - p[0]) / long, (q[1] - p[1]) / long];
+    // Square to it, away from the rise.
+    let [ox, ol] = [tl, -tx];
+    if (ox * ((p[0] + q[0]) / 2 - mx) + ol * ((p[1] + q[1]) / 2 - ml) < 0) [ox, ol] = [-ox, -ol];
+    const at = (along: number, y: number, proud: number): V3 => {
+      const back = proud - (lean * y) / riseM;
+      return [p[0] + tx * along + ox * back, y, -(p[1] + tl * along + ol * back)];
+    };
+    const out: V3 = [ox, 0, -ol];
+    face([at(0, -0.05, 0), at(long, -0.05, 0), at(long, riseM - 0.06, 0), at(0, riseM - 0.06, 0)], out, 'fieldEarth');
+    const pitch = Math.abs(ox) < 0.9 ? STONES.frontM : STONES.sideM;
+    const high = riseM / rows;
+    for (let row = 0; row < rows; row++) {
+      const top = row === rows - 1;
+      // Laid one after another, broad ones and narrow ones, the lower row the larger.
+      for (let from = -0.3 * roll(); from < long - 0.25;) {
+        const wide = Math.min(pitch * (1.1 - 0.12 * row) * (0.55 + 0.95 * roll() ** 1.3), long + 0.2 - from);
+        const [a, b] = [wide / 2 - 0.02, (high / 2) * (0.84 + 0.34 * roll())];
+        const [along, y] = [from + wide / 2, (row + 0.5) * high + (top ? 0.16 * roll() : (roll() - 0.5) * 0.12)];
+        from += wide;
+        const proud = 0.04 + 0.1 * roll();
+        // Rounded at its corners, each its own way.
+        const corner = (cx: number, cy: number): V3 => at(along + cx * a, Math.max(y + cy * b, -0.04), proud);
+        const cut = (): number => 0.12 + 0.4 * roll();
+        const [c0, c1, c2, c3, c4] = [cut(), cut(), cut(), cut(), cut()];
+        // One turned up takes the light, one turned aside is in shade; moss lies on those along the top and at the foot.
+        const moss = roll() < (top ? 0.34 : row === 0 ? 0.24 : 0.12);
+        const tone = roll();
+        const [aside, up] = [(roll() - 0.5) * 0.7, 0.05 + 0.5 * roll()];
+        face(
+          [corner(-1, 0.5 - c4), corner(-1 + 0.6 * c0, -1), corner(1 - 0.5 * c1, -1 + 0.3 * c4), corner(1, 0.6 - c2), corner(0.9 - 0.9 * c2, 0.96), corner(-1 + 1.1 * c3, 1 - 0.3 * c1)],
+          [out[0] + tx * aside, up, out[2] - tl * aside],
+          moss ? (tone < 0.6 ? 'fieldMoss' : 'fieldMossLit') : tone < 0.4 ? 'fieldStoneDark' : tone < 0.88 ? 'fieldStone' : 'fieldStonePale',
+        );
+      }
     }
-  };
-  wall([x0, -l0], [x1, -l0], [0, 0, 1]);
-  wall([x1, -l0], [x1, -l1], [1, 0, 0]);
-  wall([x0, -l1], [x0, -l0], [-1, 0, 0]);
-  const [v0, v1] = kawaraBandV('broadleaf');
-  const floor = [0.4, v0 + (v1 - v0) * 0.45] as const;
-  face([[x0 + lean, riseM, -l0 - lean], [x1 - lean, riseM, -l0 - lean], [x1 - lean, riseM, -l1], [x0 + lean, riseM, -l1]], [0, 1, 0], [floor, floor, floor, floor]);
+  }
+  // The top: moss over the wall's edge, and in from there litter, its edge ragged.
+  const inset = (k: number, y: number): V3[] => outline.map(([x, l], i) => {
+    const far = i === 0 || i === outline.length - 1;
+    const m = lean + k * (0.75 + 0.5 * hash01(key, i, SALT_STONE + 1));
+    return [x + Math.sign(mx - x) * m, y, -(far ? l : l + (l < ml ? m : 0))];
+  });
+  face(inset(0, riseM - 0.04), LITTER, 'fieldMoss');
+  face(inset(1.5, riseM), LITTER, 'groveLitter');
+  const [width, depth] = [rise.x1 - rise.x0, rise.lateral1 - rise.lateral0];
+  for (let i = 0; i < 26; i++) {
+    const [x, l] = [rise.x0 + width * (0.1 + 0.8 * roll()), rise.lateral0 + 2.6 + (depth - 7) * roll() ** 1.4];
+    const [a, b] = [0.5 + 1.3 * roll(), 0.35 + 0.6 * roll()];
+    const turn = roll();
+    face(Array.from({ length: 6 }, (_, k): V3 => {
+      const t = ((k + turn) / 6) * 2 * Math.PI;
+      const far = 0.65 + 0.5 * hash01(key, i * 8 + k, SALT_STONE + 2);
+      return [x + Math.cos(t) * a * far, riseM + 0.025, -(l + Math.sin(t) * b * far)];
+    }), LITTER, 'groveLitterLit');
+  }
+  // Its back: bushes run together, as dark as the leaves' own depth.
+  const back = -(rise.lateral1 - 1.4);
+  const humps = Math.round((width - 1.6) / STONES.bushM);
+  for (let i = 0; i < humps; i++) {
+    const [a, b] = [rise.x0 + 0.8 + ((width - 1.6) * i) / humps, rise.x0 + 0.8 + ((width - 1.6) * (i + 1)) / humps];
+    // Lower towards both ends, where nothing stands over them.
+    const top = riseM + (2.3 + 1.3 * roll()) * Math.min(0.3 + (2.6 * Math.min(i + 0.5, humps - i - 0.5)) / humps, 1);
+    const z = back + 0.5 * roll();
+    face([[a - 0.5, riseM - 0.05, z], [b + 0.5, riseM - 0.05, z], [b + 0.35, top - 0.5, z], [(a + b) / 2 + 0.3, top, z], [(a + b) / 2 - 0.4, top - 0.06, z], [a - 0.35, top - 0.6, z]], [0, 0.2, 1], 'groveDark');
+  }
 }

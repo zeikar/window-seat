@@ -4,6 +4,7 @@ import { farVillageAt } from './farVillages';
 import type { FootprintSource } from './gauge';
 import { ridgeHeight, type ChunkDescription } from './generate';
 import { landUseIn, type LandRoad, type ParcelKind } from './landuse';
+import { pylonsIn } from './pylons';
 
 /*
  * The wooden power poles beside some of the farm tracks (#302). Pure functions of (seed, world position), no Three.js.
@@ -35,6 +36,9 @@ export interface PoleLine {
 
 const SALT = 0x30201;
 const FIELDS: ReadonlySet<ParcelKind> = new Set<ParcelKind>(['paddy', 'field', 'bank', 'verge', 'farm']);
+
+/** How far off a power line's tower they stand (m). */
+export const PYLON_CLEAR_M = 14;
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
 
@@ -72,7 +76,8 @@ function lineBeside(seed: number, road: LandRoad): PoleLine | null {
     const lateral = beside(firstM + ((last - firstM) * i) / n + (i > 0 && i < n ? (r(0) * 2 - 1) * strayM : 0), i > 0);
     poles.push(Object.freeze({ lateral, height: between(heightM, r(1)) }));
   }
-  // No line where a long plot leaves too little or too much between two of them.
+  // Nor through the foot of a power line's tower, and no line where a long plot leaves too little or too much between two of them.
+  if (pylonsIn(seed, x - PYLON_CLEAR_M, x + PYLON_CLEAR_M).some(({ tower }) => Math.abs(tower.x - x) < PYLON_CLEAR_M && tower.lateral < (end?.lateral ?? woodsM) + PYLON_CLEAR_M)) return null;
   if (poles.some((p, i) => i > 0 && Math.abs((p.lateral - poles[i - 1]!.lateral) / spacingM - 1) > 0.6)) return null;
   return Object.freeze({ track: road.id, x, poles: Object.freeze(poles), end: Object.freeze(end ?? { x, lateral: woodsM, height: heightM[0] - armDownM }) });
 }

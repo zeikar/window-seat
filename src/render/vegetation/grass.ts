@@ -394,9 +394,10 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
   drafts.sort((a, b) => a.l0 - b.l0 || a.x0 - b.x0);
   // A farm track that runs away from the line has its grass standing between its ruts and in from its edges (#302;
   // the ground paints the rest of it: render/worldMaterials.ts, trackEarth), in what room the crops leave.
-  const tracks = range < TRACK_GRASS_RANGE_M ? [] : chunk.middle.roads.filter((r) => r.kind === 'track' && r.axis === 'across' && r.x0 >= 0 && r.x1 <= chunk.length);
+  const tracks = range < TRACK_GRASS_RANGE_M ? [] : chunk.middle.roads.filter((r) => r.kind === 'track' && r.axis === 'across');
   for (const [a, b] of TRACK_GRASS) {
-    for (const r of tracks) add(gridDraft(r.x0 + a * (r.x1 - r.x0), r.x0 + b * (r.x1 - r.x0), Math.max(r.lateral0, MIDDLE_BAND_MIN), Math.min(r.lateral1, range), GRASS_KIND.grass, settings));
+    // One that a chunk's edge cuts has in each what lies in it.
+    for (const r of tracks) add(gridDraft(Math.max(r.x0 + a * (r.x1 - r.x0), 0), Math.min(r.x0 + b * (r.x1 - r.x0), chunk.length), Math.max(r.lateral0, MIDDLE_BAND_MIN), Math.min(r.lateral1, range), GRASS_KIND.grass, settings));
   }
 
   const regions: GrassRegion[] = [];
