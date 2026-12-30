@@ -248,6 +248,8 @@ export interface Palette {
   /** The sunlight that falls through the window, and how strong it is. */
   readonly cabinSun: number;
   readonly cabinSunLevel: number;
+  /** How far a low sun fills the car (0–1; materials.ts, CABIN): thrown back on the seats' backs, warm on the side it comes from, a band of gold down the steel. */
+  readonly cabinGlow: number;
   /** What the seat's pile scatters of that sun, and what the light yarn of its figure glints with. */
   readonly cabinPile: number;
   readonly cabinGilt: number;
@@ -400,20 +402,21 @@ export const GOLDEN_HOUR: Palette = {
   seaMid: 0x2f78d8,
   seaGlitter: 3,
 
-  cabinLit: 0xfff4e0,
-  cabinShade: 0x7488c0,
+  cabinLit: 0xfff3e0,
+  cabinShade: 0x7c80b4,
   cabinAmbient: 0x15161f,
   cabinLamp: 1,
-  cabinSun: 0xffb45c,
+  cabinSun: 0xffae54,
   cabinSunLevel: 1.75,
+  cabinGlow: 1,
   // An amber: the cloth's own blue would turn the sun's gold a grey near neutral. The yarn greener than gold, for the low sun is redder.
-  cabinPile: 0xc0986c,
+  cabinPile: 0xcc9460,
   cabinGilt: 0xd8f0a4,
-  cabinSky: 0xffe2d2,
-  cabinLand: 0xa39a9c,
-  cabinCeiling: 0xf2f3f6,
-  cabinWall: 0x8f909c,
-  cabinFloor: 0x7a7270,
+  cabinSky: 0xffd8b8,
+  cabinLand: 0x9c8c80,
+  cabinCeiling: 0xfff0dc,
+  cabinWall: 0x9c8c8c,
+  cabinFloor: 0x7a6a64,
 
   gradeLift: 0.022,
   gradeGamma: 0,
@@ -535,6 +538,10 @@ export const SUMMER_DAY: Palette = {
   fogMax: 0.92,
   mist: 0,
   shadowLift: 0.025,
+  cabinGlow: 0,
+  cabinCeiling: 0xf2f3f6,
+  cabinWall: 0x8f909c,
+  cabinFloor: 0x7a7270,
   gradeGamma: 0.02,
   gradeSaturation: 1.02,
   cloudTorn: 0,
@@ -639,6 +646,11 @@ export const DUSK: Palette = {
   fogMax: 0.92,
   mist: 0,
   shadowLift: 0.025,
+  cabinGlow: 0,
+  cabinPile: 0xc0986c,
+  cabinCeiling: 0xf2f3f6,
+  cabinWall: 0x8f909c,
+  cabinFloor: 0x7a7270,
   gradeGamma: 0.02,
   gradeSaturation: 1.02,
   gradeShadowStrength: 0.03,
@@ -868,6 +880,13 @@ export const RAINY_GOLDEN: Palette = {
   fogMax: 0.92,
   mist: 0,
   shadowLift: 0.025,
+  cabinLit: 0xfff4e0,
+  cabinShade: 0x7488c0,
+  cabinSun: 0xffb45c,
+  cabinGlow: 0,
+  cabinPile: 0xc0986c,
+  cabinWall: 0x8f909c,
+  cabinFloor: 0x7a7270,
   gradeLift: 0.03,
   gradeGamma: 0.02,
   gradeSaturation: 1.02,

@@ -587,6 +587,15 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0
  *   blurs the windows in it; `across`: how bright the windows across the aisle are to the one ahead;
  *   `along`: how much dimmer the room is along the car;
  * - `cap`: the brightest any of it gets, under where bloom starts.
+ *
+ * At the hours of a low sun (palette.ts, cabinGlow; #303), over that:
+ * - `thrown`: the narrow panes across the aisle throw the sun back on what faces the room, from `deg` up, `share` as strong, `onPile` of it in the
+ *   pile's sunlit colour, its edges softer by `spread` for each metre it comes: over the seats' backs
+ *   and the wall beside the window, with the shadows of the frames and of the grab poles (`poleM` half their width with its soft edge). It
+ *   leans by `slant` along the car for each metre up, as the light on the seats does;
+ * - `wash`: the warm light that fills the car on the side it comes in: `share` of the sun's, of which `even` lies everywhere, `turned` on what is turned
+ *   that way, and `along` more on each metre of the wall it streams towards;
+ * - `gold`: the band of it down steel, where that mirrors the way to the sun within this cosine, and how much of the sun's it is.
  */
 export const CABIN = {
   lamp: 0.42,
@@ -605,6 +614,9 @@ export const CABIN = {
   across: 0.85,
   along: 0.55,
   cap: 1.1,
+  thrown: { deg: 7, slant: 0.9, share: 0.45, onPile: 0.42, own: 0.35, spread: 0.008, poleM: 0.05 },
+  wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16 },
+  gold: { from: 0.66, share: 0.8 },
 } as const;
 
 /**

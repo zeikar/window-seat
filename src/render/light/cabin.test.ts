@@ -2,11 +2,11 @@ import { PerspectiveCamera, PlaneGeometry, Vector3, type Mesh, type ShaderMateri
 import { describe, expect, it } from 'vitest';
 import { BLOOM, CABIN_SUN, CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN } from '../../materials';
-import { GOLDEN_HOUR } from '../../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { BENCH, CABIN_OPENING, Carriage, POLES, WINDOW } from '../Carriage';
 import { createLook } from '../surface';
-import { benchSun, CABIN_OPEN, CabinLight, cabinOpenness, cabinSunlight, shadeContacts, type CabinWall } from './cabin';
+import { benchSun, CABIN_OPEN, CabinLight, cabinOpenness, cabinSunlight, shadeContacts, thrownSun, type CabinWall } from './cabin';
 
 const DEG = Math.PI / 180;
 const WALL_Z = -CARRIAGE_WALL_LATERAL;
@@ -117,6 +117,21 @@ describe('the sun through the window', () => {
     // One low enough is left as it stands.
     const low = new Vector3(0.5, 0.2, 0.8).normalize();
     expect(benchSun(low, new Vector3()).distanceTo(low)).toBe(0);
+  });
+
+  it('is thrown back by the panes across the aisle on its own bearing, from behind and low, onto the backs of the seats (#303)', () => {
+    const back = thrownSun(golden, new Vector3());
+    expect(back.length()).toBeCloseTo(1, 9);
+    expect(back.z).toBeGreaterThan(0);
+    expect(back.x / back.z).toBeCloseTo(golden.x / -golden.z, 6);
+    expect(Math.asin(back.y) / DEG).toBeCloseTo(CABIN.thrown.deg, 6);
+    // Some of the backs lie in it, and some do not.
+    const backs = Array.from({ length: 60 }, (_, i) => lit(-3 + i * 0.1, 0.6, WALL_Z + 0.2, back));
+    expect(Math.max(...backs)).toBeGreaterThan(0.95);
+    expect(Math.min(...backs)).toBe(0);
+    // Only the clear golden hour has it.
+    expect(GOLDEN_HOUR.cabinGlow).toBe(1);
+    for (const hour of [SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(hour.cabinGlow).toBe(0);
   });
 
   it('is softer the farther its shadow falls', () => {

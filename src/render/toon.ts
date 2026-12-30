@@ -130,6 +130,8 @@ export interface LookUniforms {
   uLeafCabin: IUniform<Vector4>;
   /** The sun off the water in the carriage (light/seaLight.ts): how strong it is, and how far on in its round. */
   uSeaCabin: IUniform<Vector2>;
+  /** The shadow of a pole beside the line in the carriage (light/postShade.ts): where the pole is, how deep its shadow, half its width, and the pole's z. */
+  uPostCabin: IUniform<Vector4>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -293,6 +295,7 @@ export function createLook(palette: Palette): Look {
     uLeafAt: { value: new Vector4() },
     uLeafCabin: { value: new Vector4() },
     uSeaCabin: { value: new Vector2() },
+    uPostCabin: { value: new Vector4(0, 0, 1, -1) },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },

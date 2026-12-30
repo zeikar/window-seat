@@ -92,6 +92,7 @@ export const HOUR_FIELDS = {
   cabinLamp: 'number',
   cabinSun: 'colour',
   cabinSunLevel: 'number',
+  cabinGlow: 'number',
   cabinPile: 'colour',
   cabinGilt: 'colour',
   cabinSky: 'colour',

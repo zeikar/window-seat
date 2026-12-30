@@ -43,6 +43,8 @@ export interface CabinOpening {
   /** The middle of the seat (height and z), whose sunlight glows on the back above it. */
   readonly seatTop: number;
   readonly seatZ: number;
+  /** The grab poles before the seats: their two x, and their z. */
+  readonly poles: readonly [number, number, number];
 }
 
 /**
@@ -111,6 +113,13 @@ export function benchSun(sun: Vector3, target: Vector3): Vector3 {
   return target.set((sun.x / level) * Math.cos(bent), Math.sin(bent), (sun.z / level) * Math.cos(bent));
 }
 
+/** The direction towards a sun ahead as the panes across the aisle throw it back, into `target`: from behind, on its own bearing, and low (CABIN.thrown). */
+export function thrownSun(sun: Readonly<Vector3>, target: Vector3): Vector3 {
+  const up = (CABIN.thrown.deg * Math.PI) / 180;
+  const level = Math.max(Math.hypot(sun.x, sun.z), 1e-6);
+  return target.set((sun.x / level) * Math.cos(up), Math.sin(up), Math.max(Math.abs(sun.z) / level, 0.05) * Math.cos(up));
+}
+
 /** Where the other train's light falls in from: its ceiling, across the gap, down through both windows; and as the bench is given it, so steep that it falls across the seats as a low sun does ({@link benchSun}). */
 const TRAIN_LAMPS_FROM = new Vector3(0, 0.36, -1).normalize();
 const TRAIN_LAMPS_ON_BENCH = new Vector3(0, 1.3, -1).normalize();
@@ -137,6 +146,11 @@ export interface CabinUniforms {
   /** Another train before the window: its ends, its side's z, and how much of the light comes past it, and from it. */
   uCabinPassing: IUniform<Vector3>;
   uCabinPassed: IUniform<Vector2>;
+  /** How far a low sun fills the car (Palette.cabinGlow), and the way it is thrown back by the panes across the aisle ({@link thrownSun}). */
+  uCabinGlow: IUniform<number>;
+  uCabinThrown: IUniform<Vector3>;
+  /** The grab poles, which stand in that light's way: their two x, and their z. */
+  uCabinPoles: IUniform<Vector3>;
   /** What the water casts back of the sun's light (seaLight.ts). */
   uSeaCast: IUniform<Color>;
 }
@@ -178,6 +192,9 @@ export class CabinLight {
       uCabinBack: { value: new Vector4(o.backTop, o.backZ, o.seatTop, o.seatZ) },
       uCabinPassing: { value: new Vector3(0, 0, -1) },
       uCabinPassed: { value: new Vector2(1, 1) },
+      uCabinGlow: { value: 0 },
+      uCabinThrown: { value: new Vector3(0, 0, 1) },
+      uCabinPoles: { value: new Vector3(...o.poles) },
       uSeaCast: { value: new Color(CARRIAGE.seaCast) },
     };
     this.update(1);
@@ -217,6 +234,8 @@ export class CabinLight {
     benchSun(sun, this.benchSun);
     // From across the aisle one light falls in over all of it; from ahead the bench alone has it lifted.
     this.sun.copy(sun.z > 0 ? this.benchSun : sun);
+    u.uCabinGlow.value = palette.cabinGlow;
+    thrownSun(sun, u.uCabinThrown.value);
     // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
     const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], Math.abs(sun.z));
@@ -370,6 +389,10 @@ uniform vec3 uCabinPassing;
 uniform vec2 uCabinPassed;
 uniform vec4 uLeafCabin;
 uniform vec2 uSeaCabin;
+uniform float uCabinGlow;
+uniform vec3 uCabinThrown;
+uniform vec3 uCabinPoles;
+uniform vec4 uPostCabin;
 uniform vec3 uSeaCast;
 ${LEAF_LIGHT_GLSL}${SEA_LIGHT_GLSL}
 
@@ -402,6 +425,21 @@ float cabinSunlight(vec3 p, vec3 l) {
   // The bench's back stands in the way of a sun ahead alone.
   if (behind || p.z <= uCabinBack.y) return lit;
   return lit * smoothstep(-w, w, p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x);
+}
+
+// And of what the panes across the aisle throw back: only the narrow ones, past the mullion, stand so.
+float cabinThrown(vec3 p, vec3 l) {
+  float t = (-uCabinGlass.x - p.z) / l.z;
+  float w = ${f(CABIN.edge)} + ${f(CABIN.thrown.spread)} * t;
+  vec2 at = p.xy + l.xy * t;
+  at.x = floor(at.x * ${f(1 / TRAIN_WINDOW_PITCH_M)} + 0.5) * ${f(TRAIN_WINDOW_PITCH_M)} - at.x;
+  return cabinOpening(at, w) * smoothstep(-w, w, at.x - uCabinGlass.y - uCabinGlass.z);
+}
+
+// The shadow of a pole beside the line (light/postShade.ts), on the way to the sun ahead: 1 out of it.
+float cabinPost(vec3 p, vec3 l) {
+  float off = abs(p.x + l.x * (uPostCabin.w - p.z) / min(l.z, -0.05) - uPostCabin.x);
+  return 1.0 - uPostCabin.y * (1.0 - smoothstep(0.3 * uPostCabin.z, uPostCabin.z, off));
 }
 
 // The room, as brushed metal at p mirrors it along r.
@@ -468,14 +506,37 @@ void main() {
     }
   }
   float through = facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0;
+  if (uPostCabin.y > 0.0 && uCabinSun.z < 0.0 && through > 0.0) through *= cabinPost(at, uCabinSun);
   // By a great tree it comes through its leaves, or those of one behind the rider.
   if (uLeafCabin.y > 0.0 && through > 0.0) through *= leafLight(at.x, at.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, at.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
+  vec3 pile = vec3(0.0);
+  // Only a sun ahead shines across to the panes behind the rider. Where it passes over to behind the train there is none of it anyhow.
+  float glow = uCabinSun.z < 0.0 ? uCabinGlow : 0.0;
+  if (glow > 0.0 && uGloss < 0.5 && n.z > 0.55 && vCabin.y < uCabinOpening.z + uCabinOpening.y) {
+    // What the panes across the aisle throw back on the seats' backs and the wall, the grab poles in its way.
+    vec3 from = vec3(vCabin.x - ${f(CABIN.thrown.slant)} * (vCabin.y - uCabinBack.z), vCabin.yz);
+    float thrown = cabinThrown(from, uCabinThrown);
+    vec2 poles = abs(from.x + uCabinThrown.x * (uCabinPoles.z - from.z) / uCabinThrown.z - uCabinPoles.xy);
+    thrown *= smoothstep(${f(CABIN.thrown.poleM * 0.4)}, ${f(CABIN.thrown.poleM)}, min(poles.x, poles.y));
+    thrown *= cabinPost(from, vec3(uCabinThrown.xy, -uCabinThrown.z)) * uCabinPassed.y;
+    if (uLeafCabin.y > 0.0 && thrown > 0.0) thrown *= leafLight(from.x, from.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, from.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
+    // Less of it on what turns up or away, and on each seat a little its own.
+    thrown *= glow * ${f(CABIN.thrown.share)} * smoothstep(0.55, 0.95, n.z);
+    if (uPile > 0.5) thrown *= 1.0 - ${f(CABIN.thrown.own)} * fract(floor(vCabin.x * ${f(1 / BENCH_SEAT_WIDTH_M)}) * 0.618);
+    through += thrown;
+    // The cloth's pile takes it in the sun's own colour, seen square on too.
+    if (uPile > 0.5) pile = uPileSunlit * (thrown * ${f(CABIN.thrown.onPile)} * min(open * ${f(1 / CABIN.lamp)}, 1.0));
+  }
   vec3 sun = uCabinSunColor * through;
 
   // The ceiling lights, through the ramp, and the sun.
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * open;
-  vec3 color = base * (1.0 - uMetalness) * (light + sun);
+  // A low sun fills the car on the side it comes in.
+  float washed = ${f(CABIN.wash.even)} + ${f(CABIN.wash.turned)} * n.x * uCabinSun.x - ${f(CABIN.wash.along)} * vCabin.x * uCabinSun.x;
+  if (uPile > 0.5) washed = 0.0;
+  sun += uCabinSunColor * (glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
+  vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * uCabinSunColor;
   // The pile's tips, seen along them, in their own colour in the sun too: blue in its gold is a grey
   // near neutral, over the blue ground. The figure's light yarn glints gold.
   color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * mix(uPileSunlit * ${f(PILE.sunSheen)}, uPileGilt * ${f(PILE.gilt)}, yarn));
@@ -485,6 +546,9 @@ void main() {
     float ndv = clamp(dot(n, v), 0.0, 1.0);
     vec3 f0 = mix(vec3(uF0), base, uMetalness);
     color += schlickFresnel(f0, 1.0, ndv) * cabinRoom(vCabin, reflect(-v, n)) * open * ${f(1 / CABIN.lamp)};
+    // And of a low sun a clear band of gold, down the side that mirrors the way to it.
+    float gold = smoothstep(${f(CABIN.gold.from)}, ${f(CABIN.gold.from + 0.05)}, dot(reflect(-v, n), uCabinSun)) * min(through * 2.0, 1.0);
+    color = max(color, uCabinSunColor * (${f(CABIN.gold.share)} * glow * gold * uMetalness));
     // The sun's glint: flat and hard-edged on a surface that steps its highlight.
     float a = uRoughness * uRoughness;
     vec3 h = normalize(uCabinSun + v);

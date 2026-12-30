@@ -18,6 +18,7 @@ import {
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { LeafLight } from './light/leafLight';
+import { PostShade } from './light/postShade';
 import { SeaLight } from './light/seaLight';
 import { assertSeed } from '../sim/random';
 import { generateChunk, generateChunkRidges, type ChunkDescription, type ChunkRidges } from '../world/generate';
@@ -196,6 +197,8 @@ export class World {
   private readonly leaves: LeafLight;
   /** The sun off the water in the carriage, which lies `still` under reduced motion. */
   readonly seaLight: SeaLight;
+  /** The line's poles' shadows in the carriage. */
+  readonly postShade: PostShade;
   private readonly cloudAt: Look['uniforms']['uCloudAt'];
   private readonly mist: Look['uniforms']['uMist'];
   /** What layers see each frame, rewritten in place. */
@@ -217,6 +220,7 @@ export class World {
     this.kit = createChunkKit(look, textures, this.seed);
     this.leaves = new LeafLight(this.seed, look.uniforms.uLeafAt.value, look.uniforms.uLeafCabin.value);
     this.seaLight = new SeaLight(this.seed, look.uniforms.uSeaCabin.value);
+    this.postShade = new PostShade(this.seed, look.uniforms.uPostCabin.value, look.uniforms.uSunDir.value);
     this.cloudAt = look.uniforms.uCloudAt;
     this.mist = look.uniforms.uMist;
 
@@ -327,6 +331,7 @@ export class World {
     this.mist.value.y = distance % LAND_MIST.wrapM;
     this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
     this.seaLight.update(distance, dt, this.cloudAt.value.y);
+    this.postShade.update(distance, dt, this.density);
     this.birds.update(distance, this.frame.time);
     this.fireworks.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);

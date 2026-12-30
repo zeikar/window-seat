@@ -885,7 +885,10 @@ export const POLE_SPACING = 40;
 export const POLE_SPACING_JITTER = 6;
 export const POLE_LATERAL = 12;
 /**
+ * Its shadow over the seats as the train goes by with the sun low ahead (render/light/postShade.ts): `halfM` half its width standing, wider by `widens` for
+ * each m/s; how `deep` it lies then, and at `fastMps` and over.
  */
+export const POST_SHADE = { halfM: 0.24, widens: 0.035, deep: 0.75, deepFast: 0.28, fastMps: 14 } as const;
 /**
  * Low, as line-side poles are, so that the pole's top, its crossarms and what hangs on it show
  * under the window's top edge (about 7 m up at the poles' distance).
