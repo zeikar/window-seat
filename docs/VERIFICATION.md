@@ -98,7 +98,7 @@ The guard reads the table below, so keep to this format:
     before the window (#177), within its own allowance, and
     [e2e/rain.spec.ts](../e2e/rain.spec.ts) by night in the rain (#190), within its.
     In [e2e/withoutEffects.spec.ts](../e2e/withoutEffects.spec.ts), GTAO (#57) is compared at
-    Medium against `?ao=0`: creases darken towards the AO tint, the sky and far band keep their
+    Medium with the same page's frame once it is taken away (the debug handle's `dropEffect`): creases darken towards the AO tint, the sky and far band keep their
     bytes, open ground is never lightened, the window frame's AO does not spill onto the view 1–3
     px beside it, and the frame adds only GTAO's own passes.
   - **Ink lines (#56).** [e2e/edges.spec.ts](../e2e/edges.spec.ts) compares Medium with the

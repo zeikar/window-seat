@@ -128,6 +128,11 @@ const foliageLike = (p: Pixel): boolean => luma(p) < 150 && p[1] > p[0] + 4;
 async function look(page: Page, distance: number, seed: number): Promise<{ aspect: number; horizonY: number }> {
   await page.goto(`./?seed=${seed}&freeze=${distance}`);
   await ready(page);
+  return asLit(page, distance);
+}
+
+/** {@link look}, at a page already frozen there. */
+async function asLit(page: Page, distance: number): Promise<{ aspect: number; horizonY: number }> {
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(distance);
   await page.evaluate(() => {
     window.__windowSeat!.setHazeVisible(false);
@@ -236,16 +241,12 @@ test('where paddies turn into a village, fields and houses mix field by field, w
   await ready(page);
   // The first transition between paddies and a village after the first station: a place in it
   // where both weigh at least 0.3, looking straight out over a rice paddy in the nearest row.
-  const station = await page.evaluate(() => window.__windowSeat!.nextFeature('station', 0));
-  const candidates = await page.evaluate((from) => {
-    const h = window.__windowSeat!;
-    const out: number[] = [];
-    for (let d = from; d < from + 60_000 && out.length < 200; d += 10) {
-      const w = h.biomeAt(d);
-      if (w.paddies >= 0.3 && w.village >= 0.3) out.push(d);
-    }
-    return out;
-  }, Math.round(station!.end));
+  const from = Math.round(nextFeature(seed, 'station', 0)!.end);
+  const candidates: number[] = [];
+  for (let d = from; d < from + 60_000 && candidates.length < 200; d += 10) {
+    const w = biomeWeights(seed, d);
+    if (w.paddies >= 0.3 && w.village >= 0.3) candidates.push(d);
+  }
   // Two of its houses' roofs show there: they stand along the hamlets' lanes (#98), so at some
   // such places the open window looks between them.
   const rest = await page.evaluate(() => ({ aspect: window.__windowSeat!.cameraAspect, horizonY: window.__windowSeat!.horizonY }));
@@ -258,7 +259,10 @@ test('where paddies turn into a village, fields and houses mix field by field, w
   });
   expect(distance, `candidates ${candidates}`).toBeDefined();
 
-  const frame = await look(page, distance!, seed);
+  // The same page, taken there in one stride.
+  await page.evaluate((d) => window.__windowSeat!.fastForward(d, d), distance!);
+  await waitFrames(page, 1);
+  const frame = await asLit(page, distance!);
   const chunks = chunksAround(seed, distance!);
   // Along each row of blocks in view, the hamlets' parcels (its lots, and its land without any)
   // alternate with paddies and dry fields: the land use mixes block by block rather than

@@ -1,15 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { CRUISE_SPEED, STATION_BRAKE_DECEL } from '../src/config';
-import { GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, referenceQuery, type ReferenceViewName, type RenderMeasure } from './budgets';
+import { GTAO_ADDS, REFERENCE_SEED, REFERENCE_VIEWS, type ReferenceViewName, type RenderMeasure } from './budgets';
 import { grid, sum, type Pixel, type Point } from './points';
 import { RENDER_WAIT } from './timing';
-import { frameCounts, postersPrinted, SMALL_VIEWPORT, waitFrames, watchProblems } from './views';
+import { frameCounts, openView, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
 // Effects of the presets above Low, each at a reference view of e2e/budgets.ts at 640×360,
-// against the same frame without it (the views and their budgets: e2e/visualPresets.spec.ts; the
+// against the same frame, of the same page, without it (the views and their budgets: e2e/visualPresets.spec.ts; the
 // bloom and the sun shafts: e2e/bloom.spec.ts).
 //
-// GTAO (#57) at Medium, against the same view with `?ao=0`: creases darken towards the
+// GTAO (#57) at Medium, against the same view once it is taken away: creases darken towards the
 // palette's blue-violet AO tint, the sky and the far band keep their exact bytes, open ground is
 // never lightened nor greyed, the window frame's own AO does not spill onto the view beside it,
 // and the frame adds only GTAO's own passes (no scene re-render).
@@ -20,16 +20,19 @@ import { frameCounts, postersPrinted, SMALL_VIEWPORT, waitFrames, watchProblems 
 
 test.use({ viewport: SMALL_VIEWPORT });
 
-/** A frame of a reference view at Medium, with or without AO: pixels at `points`, and its counts. */
-async function mediumFrame(page: Page, view: ReferenceViewName, ao: boolean, points: readonly Point[]) {
-  await page.goto(`./?${referenceQuery(view)}&quality=medium${ao ? '' : '&ao=0'}`);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
-  await postersPrinted(page);
-  await waitFrames(page, 2);
-  expect(await page.evaluate(() => window.__windowSeat!.pipeline.ao !== null)).toBe(ao);
-  const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], points);
-  const counts = await frameCounts(page);
-  return { pixels, counts };
+/** A frame of a reference view at Medium with AO, and then the one page's frame without it: pixels at `points`, and each one's counts. */
+async function withAndWithoutAo(page: Page, view: ReferenceViewName, points: readonly Point[]) {
+  await openView(page, view, 'medium');
+  // Held as it is: the far trees' pictures, one a frame of the loop, would change an edge between the two.
+  await stopLoop(page);
+  const read = async (ao: boolean) => {
+    expect(await page.evaluate(() => window.__windowSeat!.pipeline.ao !== null)).toBe(ao);
+    const pixels = await page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], points);
+    return { pixels, counts: await frameCounts(page) };
+  };
+  const on = await read(true);
+  await page.evaluate(() => window.__windowSeat!.dropEffect('ao'));
+  return { on, off: await read(false) };
 }
 
 const blueOverRed = ([r, , b]: Pixel): number => b / Math.max(r, 1);
@@ -56,7 +59,7 @@ function expectGtaoAdds(on: RenderMeasure, off: RenderMeasure, where: string): v
   expect(added, `${where}: ${JSON.stringify({ on, off })}`).toEqual(GTAO_ADDS);
 }
 
-test.describe('GTAO at Medium (#57), against ?ao=0', () => {
+test.describe('GTAO at Medium (#57), against the frame without it', () => {
   // The station: the underside of the platform roof's eave, where it meets the beam along it
   // (pixel by pixel along the band of the frame it runs along, between the window's left edge and
   // the first grab pole). The village view's houses stand back in their hamlet lots since #97
@@ -85,8 +88,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
 
   test('at the station view: the platform roof’s eave underside darkens towards blue, no scene re-render', async ({ page }) => {
     const problems = watchProblems(page);
-    const on = await mediumFrame(page, 'station', true, EAVES);
-    const off = await mediumFrame(page, 'station', false, EAVES);
+    const { on, off } = await withAndWithoutAo(page, 'station', EAVES);
     expectCreaseDarkens(on.pixels, off.pixels, 'station eave');
     expectGtaoAdds(on.counts, off.counts, 'station');
     expect(problems).toEqual([]);
@@ -95,8 +97,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
   test('at the village view: the sky and far band keep their bytes, open ground all but as it was, no scene re-render', async ({ page }) => {
     const problems = watchProblems(page);
     const points = [...SKY, ...GROUND];
-    const on = await mediumFrame(page, 'village', true, points);
-    const off = await mediumFrame(page, 'village', false, points);
+    const { on, off } = await withAndWithoutAo(page, 'village', points);
     const part = (frame: { pixels: Pixel[] }, from: number, count: number) => frame.pixels.slice(from, from + count);
 
     expect(part(on, 0, SKY.length), 'the sky and far band, bit for bit').toEqual(part(off, 0, SKY.length));
@@ -119,8 +120,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
     const ROWS = [232, 234, 236, 238];
     const FRAME = ROWS.flatMap((y) => [409, 410, 411, 412, 413, 414].map((x) => at(x, y)));
     const BESIDE = ROWS.flatMap((y) => [404, 405, 406, 416, 417, 418].map((x) => at(x, y)));
-    const on = await mediumFrame(page, 'paddies', true, [...FRAME, ...BESIDE]);
-    const off = await mediumFrame(page, 'paddies', false, [...FRAME, ...BESIDE]);
+    const { on, off } = await withAndWithoutAo(page, 'paddies', [...FRAME, ...BESIDE]);
     // The frame there has AO that could spill...
     const frameDarkening = FRAME.reduce((total, _, k) => total + sum(off.pixels[k]!) - sum(on.pixels[k]!), 0) / FRAME.length;
     expect(frameDarkening, 'the post’s foot, its mean darkening').toBeGreaterThanOrEqual(9);
@@ -138,8 +138,7 @@ test.describe('GTAO at Medium (#57), against ?ao=0', () => {
     const problems = watchProblems(page);
     // Along the crease, clear of the grab pole on the left.
     const CREASE = grid(0.4, 0.78, 0.53, 0.57, 24, 6);
-    const on = await mediumFrame(page, 'interior', true, CREASE);
-    const off = await mediumFrame(page, 'interior', false, CREASE);
+    const { on, off } = await withAndWithoutAo(page, 'interior', CREASE);
     expectCreaseDarkens(on.pixels, off.pixels, 'bench crease');
     expectGtaoAdds(on.counts, off.counts, 'interior');
     expect(problems).toEqual([]);
@@ -165,7 +164,7 @@ test.describe('grass and rice (#64), on Medium and up', () => {
       await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
       // The planter before the grass is drawn after the first picture.
       await postersPrinted(page);
-      const arrival = await page.evaluate(() => window.__windowSeat!.simulate(36, 1 / 30).map((s) => s.state));
+      const arrival = await page.evaluate(() => window.__windowSeat!.simulate(36, 0.1, false).map((s) => s.state));
       expect(arrival).toEqual(['RUNNING', 'BRAKING', 'STOPPED']);
       const where = () => page.evaluate(() => [window.__windowSeat!.rideState, window.__windowSeat!.distance] as const);
       const at = await where();
@@ -174,12 +173,14 @@ test.describe('grass and rice (#64), on Medium and up', () => {
       const read = () => page.evaluate((pts) => window.__windowSeat!.readPixels(pts) as Pixel[], GRASS);
       const show = (visible: boolean) => page.evaluate((v) => window.__windowSeat!.setMeshesVisible('grass', v), visible);
       // A fifth of a second of the ride's time (the wind runs on its dt), standing at the stop.
-      const wait = () => page.evaluate(() => void window.__windowSeat!.simulate(0.2, 1 / 30));
+      const wait = () => page.evaluate(() => void window.__windowSeat!.simulate(0.2, 1 / 30, false));
 
       // Frozen: the same pixels frame after frame.
       const shown = await read();
       await waitFrames(page, 2);
       expect(await read()).toEqual(shown);
+      // Below, only the frames that are read are drawn.
+      await stopLoop(page);
       // The grass is what is drawn there: hidden, most of the points change.
       expect(await show(false)).toBeGreaterThan(0);
       const bare = await read();

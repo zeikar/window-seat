@@ -39,6 +39,13 @@ async function open(page: Page, query: string): Promise<void> {
   await waitFrames(page, 2);
 }
 
+/** Take the frozen ride on to `to` (m) in one stride, and draw it there. */
+const moveTo = (page: Page, to: number): Promise<void> =>
+  page.evaluate((d) => {
+    const h = window.__windowSeat!;
+    h.fastForward(d - h.distance, d - h.distance);
+  }, to);
+
 /** The frame as block averages (see DebugHandle.sampleGrid). */
 const grid = (page: Page): Promise<number[]> =>
   page.evaluate(([c, r]) => window.__windowSeat!.sampleGrid(c, r), [GRID.cols, GRID.rows] as const);
@@ -133,15 +140,16 @@ test('at a portal the darkening is partial: daylight behind, the wall ahead', as
   const tunnel = firstTunnel();
   const deep = tunnelLampPositions(tunnel)[2]!;
 
-  await open(page, `freeze=${tunnel.start}`);
+  // One page, taken on from place to place.
+  await open(page, `freeze=${tunnel.start - 60}`);
+  const before = await grid(page);
+  await moveTo(page, tunnel.start);
   const portal = await grid(page);
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-tunnel-portal.png') });
   await testInfo.attach('seed-7-tunnel-portal', { body: shot, contentType: 'image/png' });
   expect(tunnelDarkness(SEED, tunnel.start)).toBeCloseTo(0.5, 9);
 
-  await open(page, `freeze=${tunnel.start - 60}`);
-  const before = await grid(page);
-  await open(page, `freeze=${deep + 6}`);
+  await moveTo(page, deep + 6);
   const inside = await grid(page);
 
   // The window's back half (behind the portal, to the right: the train travels towards frame
@@ -160,14 +168,21 @@ test('at a portal the darkening is partial: daylight behind, the wall ahead', as
 
 test('outside a tunnel the frame is exactly the one without the reflection', async ({ page }) => {
   const tunnel = firstTunnel();
-  for (const at of [tunnel.start - 40, tunnel.end + 40]) {
-    expect(tunnelDarkness(SEED, at)).toBe(0);
-    await open(page, `freeze=${at}`);
-    const withReflection = await grid(page);
-    await open(page, `freeze=${at}&reflection=off`);
-    const without = await grid(page);
-    expect(regionDiff(withReflection, without, { x0: 0, x1: 1, y0: 0, y1: 1 }), `at ${at}`).toBe(0);
-  }
+  const places = [tunnel.start - 40, tunnel.end + 40] as const;
+  for (const at of places) expect(tunnelDarkness(SEED, at)).toBe(0);
+  // Before the tunnel, and past it once the reflection has shown inside: two pages, the same way each.
+  const ride = async (query: string): Promise<number[][]> => {
+    await open(page, `freeze=${places[0]}${query}`);
+    // The far trees' pictures, one a frame, would change an edge between two pages.
+    await page.evaluate(() => window.__windowSeat!.paintTrees());
+    const before = await grid(page);
+    await moveTo(page, (tunnel.start + tunnel.end) / 2);
+    await moveTo(page, places[1]);
+    return [before, await grid(page)];
+  };
+  const withReflection = await ride('');
+  const without = await ride('&reflection=off');
+  for (const [i, at] of places.entries()) expect(regionDiff(withReflection[i]!, without[i]!, { x0: 0, x1: 1, y0: 0, y1: 1 }), `at ${at}`).toBe(0);
 });
 
 test('the low sun rims a grab pole’s edge at Medium, and in a tunnel the rim is gone', async ({ page }) => {
@@ -205,12 +220,7 @@ test('riding through tunnels leaves renderer resources steady', async ({ page })
   await keepFirstFrameResources(page);
   await open(page, 'freeze=0');
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  const forward = async (to: number): Promise<void> => {
-    await page.evaluate((m) => window.__windowSeat!.fastForward(m - window.__windowSeat!.distance, 100), to);
-    // fastForward queues its frames and returns at once; a readback waits for SwiftShader to draw
-    // them, so they cannot outlive this test and starve the next one.
-    await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
-  };
+  const forward = (to: number): Promise<void> => page.evaluate((m) => window.__windowSeat!.fastForward(m - window.__windowSeat!.distance, 100), to);
   const start = await firstFrameResources(page);
 
   // Stop at the first tunnel's portals, then through it: its shared parts were uploaded at the

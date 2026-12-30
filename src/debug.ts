@@ -46,6 +46,7 @@ import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from '
 import type { MeetingKind, MeetingWatch } from './world/meetings';
 import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
+import { threeToneMapping, type ToneMappingName } from './render/post/toneMapping';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { Weather, WeatherChoice, WeatherClock } from './sim/Weather';
 import type { AutoQualityStatus } from './render/autoQuality';
@@ -98,6 +99,13 @@ export interface DebugHandle {
    * to read colours as the light and the tone mapping leave them. Each bakes the LUT again.
    */
   setGradeVisible(visible: boolean): void;
+  /**
+   * Take a post effect of the preset in force away, as its flag at the start does (`?ao=0`, `?bloom=0`, `?shafts=0`), its pass, targets and
+   * programs with it, and redraw: to compare the frame with it and without it in one page. It comes back with the next switch of preset.
+   */
+  dropEffect(effect: 'ao' | 'bloom' | 'shafts'): void;
+  /** Put another tone-mapping operator in force, as `?tonemap=` does at the start, and redraw: on the HDR path the final pass alone compiles for it. */
+  setToneMapping(name: ToneMappingName): void;
   /**
    * How many times the grade's LUT was baked (once, when a preset first drew through the final
    * pass; 0 on Low), and how long the last took (ms).
@@ -312,10 +320,11 @@ export interface DebugHandle {
    * shortened to fit): each step advances the ride and then the carriage, sky and world exactly
    * as a frame does, without drawing, so a test sees what a ride of that length does whatever
    * the browser's frame rate. Works while frozen (frames keep showing the stepped state) and
-   * holds while paused. Draws one frame at the end, and returns the ride state at the start and
+   * holds while paused. Draws one frame at the end, unless `draw` is false (for a caller whose next read
+   * draws its own, or that looks at no picture), and returns the ride state at the start and
    * after every step that ends in a new state, with the simulated time (s) at that step's end.
    */
-  simulate(seconds: number, dt?: number): SimulatedState[];
+  simulate(seconds: number, dt?: number, draw?: boolean): SimulatedState[];
   /**
    * Where the near band's utility poles are on the canvas, `height` metres up each shaft, as
    * fractions from the top left: every built pole in front of the eye, nearest the middle
@@ -565,6 +574,22 @@ export function installDebugHandle(
     setGradeVisible(visible: boolean) {
       engine.setGrade(visible ? look.palette : IDENTITY_GRADE);
     },
+    dropEffect(effect: 'ao' | 'bloom' | 'shafts') {
+      const { post } = engine;
+      if (!post?.[effect]) throw new Error(`no ${effect} to take away`);
+      if (effect === 'ao') post.setAo(null);
+      else if (effect === 'bloom') post.setBloom(null);
+      else post.setShafts(null);
+      // The final pass keeps every variant it was drawn with, till it is let go.
+      post.finalPass.material.dispose();
+      engine.compile();
+      engine.redraw();
+    },
+    setToneMapping(name: ToneMappingName) {
+      engine.renderer.toneMapping = threeToneMapping(name);
+      engine.compile();
+      engine.redraw();
+    },
     get gradeLut() {
       return { bakes: engine.gradeLut?.bakes ?? 0, bakeMs: engine.gradeLut?.bakeMs ?? 0 };
     },
@@ -782,7 +807,7 @@ export function installDebugHandle(
       world.update(engine.ride.distance, seconds);
       engine.renderFrame();
     },
-    simulate(seconds: number, dt = 1 / 60) {
+    simulate(seconds: number, dt = 1 / 60, draw = true) {
       if (!(dt > 0) || dt > MAX_DT_S) throw new RangeError(`simulate dt must be in (0, ${MAX_DT_S}]: ${dt}`);
       if (!(seconds >= 0) || !Number.isFinite(seconds)) throw new RangeError(`simulate time must be finite and >= 0: ${seconds}`);
       const { ride } = engine;
@@ -796,7 +821,7 @@ export function installDebugHandle(
         engine.advance(step);
         if (ride.state !== before) changes.push(at(Math.min(seconds, (i + 1) * dt)));
       }
-      engine.renderFrame();
+      if (draw) engine.renderFrame();
       return changes;
     },
     nearPoles(height: number) {
