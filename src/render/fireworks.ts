@@ -241,8 +241,7 @@ export class Fireworks {
     glow.y = shell.height;
     glow.z = z;
     glow.w = shell.radius * PADDY.wide;
-    glow.h = 2;
-    glow.torn = 0.49 * torn;
+    glow.torn = 1 + 0.49 * torn;
     const eye = CAMERA_HEIGHT + trackRise(this.seed, this.distance);
     for (const p of this.paddies) {
       const [far, near] = strokeSpan({ lateral: -z, y: shell.height }, p.level, eye);

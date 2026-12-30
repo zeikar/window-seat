@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, HUT, LOOP_TRACK_SPACING_M } from '../config';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { REFERENCE_VIEWS } from '../referenceViews';
+import { generateHamletEdges } from '../world/hamletEdges';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
 import { lampLayer, lampsSeen, type LampSeen, lighthouseLevel } from './lamps';
@@ -68,6 +69,25 @@ describe('the lamps’ light (#139)', () => {
     }
   });
 
+  it('by night lights the hedge or the wall a lane’s lamp stands before, and nothing where there is none (#305)', () => {
+    let lit = 0;
+    for (const [seed, at] of [[11, 9000], [42, 20_650], [7, VILLAGE_M]] as const) {
+      const { world, meshes } = lamps(NIGHT, at, seed);
+      for (const l of lights(meshes('lamp-pools')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wall && l[11] === 1)) {
+        lit++;
+        const x = l[12]!;
+        const near = (from: number): boolean => generateHamletEdges(seed, from, from + CHUNK_LENGTH).some((e) => {
+          const [x0, x1] = [e.x0 + from, e.x1 + from];
+          // Just this side of it, as tall as it is, and no farther along than it runs.
+          return e.axis === 'along' && Math.abs(-l[14]! - e.lateral0 + 0.12) < 1e-3 && Math.abs(2 * l[13]! - e.height) < 1e-3 && Math.abs(x1 - x0 - (l[5]! - l[4]!)) < 1e-3;
+        });
+        expect(Array.from({ length: 12 }, (_, i) => (Math.floor(at / CHUNK_LENGTH) + i - 6) * CHUNK_LENGTH).some(near), `at ${x} of ${at}`).toBe(true);
+      }
+      world.dispose();
+    }
+    expect(lit).toBeGreaterThan(2);
+  });
+
   it('lies in strokes in the flooded paddies before the windows, straight under them and within the water (#305)', () => {
     const { world, meshes } = lamps(NIGHT, 28_500, 71);
     const strokes = lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.strokes);
@@ -78,6 +98,10 @@ describe('the lamps’ light (#139)', () => {
       expect(l[5]! - l[4]!).toBeGreaterThan(1);
       expect(l[10]).toBeGreaterThanOrEqual(0);
       expect(l[10]).toBeLessThan(1);
+      // It is seen by one way at least, and the paddies are level.
+      expect(l[15]).toBeGreaterThan(0);
+      expect(l[15]).toBeLessThan(2 ** 24);
+      expect([l[1], l[11]]).toEqual([100, 0]);
     }
     // The dusk's own streaks go as they come.
     for (const l of lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.streak)) expect(l[11]).toBe(-1);

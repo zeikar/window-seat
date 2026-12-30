@@ -724,8 +724,9 @@ export const NIGHT: Palette = {
   cloudHaze: 0x244c82,
 
   fogDensity: 1.1,
-  hazeAway: 0x1a4280,
-  hazeSunward: 0x2e5a94,
+  // Darker than the sky low down, so that the farthest hill still stands before it.
+  hazeAway: 0x123468,
+  hazeSunward: 0x1c4678,
   // A little of it, low before each hill and over the far fields, so that one tells from the next.
   mist: 0.5,
   mistAway: 0x1c4680,
@@ -745,9 +746,9 @@ export const NIGHT: Palette = {
   treeBark: [0x0e1a30, 0x28405a],
   woodLight: [0x24405c, 0x0e1c38],
   caneLight: [0x2c5064, 0x1a3450, 0x0e2038],
-  ridge: [0x0b2442, 0x0e2e56, 0x133a6c, 0x1a4882],
-  ridgeSunward: [0x102c4a, 0x163a62, 0x1e4a7a, 0x2c5c92],
-  ridgeLit: [0x12344e, 0x184060, 0x1c4874, 0x265688],
+  ridge: [0x0b2442, 0x0e2e56, 0x133462, 0x163a70],
+  ridgeSunward: [0x102c4a, 0x163a62, 0x1a426e, 0x204a7a],
+  ridgeLit: [0x12344e, 0x184060, 0x1c4472, 0x1e4878],
   mountain: 0x0a2550,
   mountainSunward: 0x12305c,
   mountainLit: 0x0e2b58,
@@ -1231,8 +1232,12 @@ export type FireworkLight = keyof typeof FIREWORK_LIGHTS;
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 /** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
 export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
-/** What is left of that where the car is lit by its lamps alone (`cabinNight`, #305): its walls are the lighter for it, and the ghost no stronger. */
+/** In a tunnel, what is left of that where the car is lit by its lamps alone (`cabinNight`, #305): its walls are the lighter for it. */
 export const GLASS_REFLECTION_LAMPLIT = 0.4;
+/** Over an open view, how bright what is mirrored has to be then to be seen at all, and to be seen whole (luminance): the lit walls would lie over the land as boxes, and the lamps, the rails and the poles are what shines. */
+export const GLASS_REFLECTION_LAMPLIT_SHINES = [0.55, 1] as const;
+/** And how much of GLASS_REFLECTION_NIGHT_OPACITY that is seen at. */
+export const GLASS_REFLECTION_SHINING = 0.7;
 
 /**
  * The advertisements' inks (render/posters/sheets.ts): a table for each sheet, and `print`, what all of

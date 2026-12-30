@@ -561,7 +561,9 @@ void main() {
       }
     }
   }
-  float through = facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0;
+  // With no sun, as in the dark hours but for another train's lamps, nothing is asked of the way to it.
+  bool lights = uCabinSunColor.r > 0.0;
+  float through = lights && facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0;
   if (uPostCabin.y > 0.0 && uCabinSun.z < 0.0 && through > 0.0) through *= cabinPost(at, uCabinSun);
   // By a great tree it comes through its leaves, or those of one behind the rider.
   if (uLeafCabin.y > 0.0 && through > 0.0) through *= leafLight(at.x, at.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, at.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
@@ -608,10 +610,16 @@ void main() {
       light = mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${CABIN.night.cloth.map(f).join(', ')}), uCabinNight); // palette-guard: not a colour
       lamplit = uPileSunlit * (uCabinNight * ${f(CABIN.night.onPile)} * pool * reach * min(open * ${f(1 / CABIN.lamp)}, 1.0));
     } else {
-      // On the wall it falls from under the ceiling, wide and soft, and is spent by the bench.
+      // On the wall it falls from under the ceiling, wide and soft, strongest under the rack and spent by the bench.
       float fall = clamp((vCabin.y - ${f(CABIN.night.wallM[0])}) * ${f(1 / (CABIN.night.wallM[1] - CABIN.night.wallM[0]))}, 0.0, 1.0);
       float pool = cabinPool((vCabin.x + 0.4 * (vCabin.y - ${f(CABIN.night.wallM[1])})) * ${f(1 / CABIN.night.pitchM)} + 0.5);
-      light *= mix(1.0, mix(${f(CABIN.night.wall[0])}, ${f(CABIN.night.wall[1])}, pool * mix(0.45, 1.0, fall)), uCabinNight);
+      float lies = mix(${f(CABIN.night.wall[0])}, ${f(CABIN.night.wall[1])}, pool) * mix(${f(CABIN.night.low)}, 1.0, fall * fall * (3.0 - 2.0 * fall));
+      // The window's frame and the posters', which stand a finger proud of it, are smooth: along them it gathers in gleams between darker lengths.
+      if (abs(vCabin.z + ${f(CARRIAGE_WALL_LATERAL - 0.012)}) < 0.006) {
+        float gleam = cabinPool((vCabin.x + vCabin.y) * ${f(1 / CABIN.night.frameM)} + 0.2);
+        lies *= mix(${f(CABIN.night.frame[0])}, ${f(CABIN.night.frame[1])}, gleam * gleam);
+      }
+      light *= mix(1.0, lies, uCabinNight);
     }
   }
   // A low sun fills the car on the side it comes in.
@@ -634,20 +642,23 @@ void main() {
     if (uCabinNight > 0.0 && uMetalness > 0.5) {
       // By night the ceiling's lamps lie on steel in bands of gold: along a rail where one hangs over it, and down a pole again and again, on the side turned to them.
       float upright = step(min(abs(vCabin.x - uCabinPoles.x), abs(vCabin.x - uCabinPoles.y)), 0.03) * step(abs(vCabin.z - uCabinPoles.z), 0.03);
-      float bands = mix(cabinPool(vCabin.x * ${f(1 / CABIN.night.pitchM)} + 0.5), cabinPool(vCabin.y * ${f(1 / CABIN.night.poleM)} + 0.31 * floor(vCabin.x) + 0.2), upright);
-      float side = mix(smoothstep(0.1, 0.8, n.y + 0.45 * n.z), smoothstep(-0.2, 0.5, n.x) * smoothstep(1.0, 0.5, n.x), upright);
-      color = mix(color, color * ${f(CABIN.night.steel[0])} + uCabinCeiling * (${f(CABIN.night.steel[1])} * bands * side), uCabinNight);
+      float bands = cabinPool(mix(vCabin.x * ${f(1 / CABIN.night.pitchM)} + 0.5, vCabin.y * ${f(1 / CABIN.night.poleM)} + 0.31 * floor(vCabin.x) + 0.2, upright));
+      float side = mix(smoothstep(0.1, 0.8, 0.8 * n.y + 0.75 * n.z), smoothstep(-0.2, 0.5, n.x) * smoothstep(1.0, 0.5, n.x), upright);
+      // Bright and narrow in the middle, and a warm brown between.
+      color = mix(color, mix(color, dot(color, vec3(0.2126, 0.7152, 0.0722)) * uCabinCeiling, 0.6) * ${f(CABIN.night.steel[0])} + uCabinCeiling * (${f(CABIN.night.steel[1])} * bands * bands * side), uCabinNight); // palette-guard: not a colour
     }
     // The sun's glint: flat and hard-edged on a surface that steps its highlight.
-    float a = uRoughness * uRoughness;
-    vec3 h = normalize(uCabinSun + v);
-    float ndl = clamp(dot(n, uCabinSun), 0.0, 1.0);
-    float lobe = SURFACE_PI * ggxD(clamp(dot(n, h), 0.0, 1.0), a) * smithV(ndl, max(ndv, 1e-4), a) * ndl;
-    if (uStepped > 0.5) {
-      float edge = max(fwidth(lobe), ${f(STEPPED_HIGHLIGHT.edge)});
-      lobe = smoothstep(${f(STEPPED_HIGHLIGHT.at)} - edge, ${f(STEPPED_HIGHLIGHT.at)} + edge, lobe) * ${f(STEPPED_HIGHLIGHT.level)};
+    if (lights) {
+      float a = uRoughness * uRoughness;
+      vec3 h = normalize(uCabinSun + v);
+      float ndl = clamp(dot(n, uCabinSun), 0.0, 1.0);
+      float lobe = SURFACE_PI * ggxD(clamp(dot(n, h), 0.0, 1.0), a) * smithV(ndl, max(ndv, 1e-4), a) * ndl;
+      if (uStepped > 0.5) {
+        float edge = max(fwidth(lobe), ${f(STEPPED_HIGHLIGHT.edge)});
+        lobe = smoothstep(${f(STEPPED_HIGHLIGHT.at)} - edge, ${f(STEPPED_HIGHLIGHT.at)} + edge, lobe) * ${f(STEPPED_HIGHLIGHT.level)};
+      }
+      color += schlickFresnel(f0, 1.0, clamp(dot(v, h), 0.0, 1.0)) * lobe * sun;
     }
-    color += schlickFresnel(f0, 1.0, clamp(dot(v, h), 0.0, 1.0)) * lobe * sun;
   }
   // Along the sea the sun off the water wavers over the wall's top, the rack and the rail: over all that has a colour, metal too.
   if (uSeaCabin.x > 0.0 && uPile < 0.5) color += base * uCabinSunColor * uSeaCast * (${f(SEA_LIGHT.level)} * uCabinPassed.y * seaLight(vCabin.x, vCabin.y, vCabin.z, uSeaCabin));

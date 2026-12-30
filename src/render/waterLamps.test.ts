@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { CAMERA_HEIGHT, CHUNK_LENGTH } from '../config';
-import { farVillageFrom } from '../world/farVillages';
+import { farVillageAt, farVillageFrom } from '../world/farVillages';
 import { generateChunk, paddyShade } from '../world/generate';
 import { landUseAt, landUseIn } from '../world/landuse';
-import { channelEdges, riverValley, waterHeight } from '../world/river';
+import { channelEdges, RIVER_ROWS, riverRow, riverValley, waterHeight } from '../world/river';
 import { featuresIn } from '../world/line';
-import { hidden, litWindows, strokeSpan, WATER_LAMP, watersIn, watersUnder } from './waterLamps';
+import { ALL_WAYS, edgeScreen, farTreeScreen, houseScreens, litWindows, mirroredLevel, openWays, strokeSpan, treeScreen, WATER_LAMP, watersIn, watersUnder, WAYS } from './waterLamps';
 import { riceGrowth } from './vegetation/riceRows';
 
 describe('the water a lamp stands over (#305)', () => {
   it('is flooded paddy, never a full field, a levee, a track or dry land', () => {
     let seen = 0;
     for (const seed of [7, 42, 71]) {
-      for (const w of watersIn(seed, 0, 6000).filter((w) => w.level === 0)) {
+      for (const w of watersIn(seed, 0, 6000).filter((w) => w.level === 0 && w.far === 0)) {
         seen++;
         for (let k = 0; k <= 10; k++) {
           for (const lateral of [w.lateral0, (w.lateral0 + w.lateral1) / 2, w.lateral1]) {
@@ -37,18 +37,31 @@ describe('the water a lamp stands over (#305)', () => {
     }
   });
 
-  it('is a river between its banks, at its own height', () => {
-    const bridge = featuresIn(42, 12_600, 13_000).find((f) => f.kind === 'bridge')!;
-    const valley = riverValley(42, bridge);
-    const river = watersIn(42, bridge.start, bridge.end).filter((w) => w.level !== 0);
-    expect(river.length).toBeGreaterThan(8);
-    for (const w of river) {
-      const middle = (w.lateral0 + w.lateral1) / 2;
-      const [e0, e1] = channelEdges(valley, middle);
-      expect(w.x0).toBeGreaterThan(e0);
-      expect(w.x1).toBeLessThan(e1);
-      expect(w.level).toBe(waterHeight(valley, middle));
+  it('is a river between its banks, as high at both ends of each row as its water is drawn', () => {
+    let weirs = 0;
+    for (const [seed, from, to] of [[42, 12_600, 13_000], [42, 26_000, 26_300], [7, 19_700, 20_000]] as const) {
+      const bridge = featuresIn(seed, from, to).find((f) => f.kind === 'bridge')!;
+      const valley = riverValley(seed, bridge);
+      const drawn = RIVER_ROWS.map((_, r) => riverRow(valley, r));
+      const river = watersIn(seed, bridge.start, bridge.end).filter((w) => w.level !== 0 || w.far !== 0);
+      expect(river.length).toBeGreaterThan(8);
+      for (const w of river) {
+        for (const [lateral, height] of [[w.lateral0, w.level], [w.lateral1, w.far]] as const) {
+          // On a row of the river's own grid, between which its water is flat.
+          expect(drawn).toContain(lateral);
+          expect(height).toBe(waterHeight(valley, lateral));
+          const [e0, e1] = channelEdges(valley, lateral);
+          expect(w.x0).toBeGreaterThan(e0);
+          expect(w.x1).toBeLessThan(e1);
+        }
+        // None of it is a fall.
+        expect(w.far - w.level).toBeLessThan(WATER_LAMP.steep * (w.lateral1 - w.lateral0) + 1e-9);
+      }
+      if (!valley.weir) continue;
+      weirs++;
+      expect(river.some((w) => w.lateral1 === valley.weir!.lateral)).toBe(false);
     }
+    expect(weirs).toBeGreaterThan(0);
   });
 });
 
@@ -67,18 +80,74 @@ describe('a lamp’s stroke', () => {
   });
 
   it('finds the waters it falls on, and none behind the lamp, too near the train or too far aside', () => {
-    const water = (x0: number, x1: number, lateral0: number, lateral1: number) => ({ x0, x1, lateral0, lateral1, level: 0, share: 1 });
+    const water = (x0: number, x1: number, lateral0: number, lateral1: number) => ({ x0, x1, lateral0, lateral1, level: 0, far: 0, share: 1 });
     const before = water(60, 140, 50, 90);
     const all = [before, water(60, 140, 125, 150), water(60, 140, 20, 24), water(300, 380, 50, 90)];
     expect(watersUnder(lamp, all, CAMERA_HEIGHT)).toEqual([before]);
   });
 
-  it('is not there for a window behind another house', () => {
-    const house = { x: 100, lateral: 90, halfX: 6, halfLateral: 4, height: 6 };
-    expect(hidden(lamp, [house])).toBe(true);
-    expect(hidden({ ...lamp, x: 120 }, [house])).toBe(false);
-    expect(hidden({ ...lamp, lateral: 88 }, [house])).toBe(false);
-    expect(hidden({ ...lamp, y: 5.5 }, [house])).toBe(false);
+  it('is none where all its water together shows only a dash of it', () => {
+    const strip = { x0: 60, x1: 140, lateral0: 80, lateral1: 84, level: 0, far: 0, share: 1 };
+    expect(watersUnder(lamp, [strip], CAMERA_HEIGHT)).toEqual([]);
+    expect(watersUnder(lamp, [strip, { ...strip, lateral0: 50, lateral1: 78 }], CAMERA_HEIGHT)).toHaveLength(2);
+  });
+
+  it('is broken in all of a river as in the water it is mirrored in', () => {
+    const row = (lateral0: number, lateral1: number, level: number) => ({ x0: 60, x1: 140, lateral0, lateral1, level, far: level + 0.4, share: 1 });
+    const rows = [row(40, 60, -2), row(60, 85, -1.5), row(85, 110, -1)];
+    expect(mirroredLevel(lamp, rows, CAMERA_HEIGHT)).toBeCloseTo(-1.3, 6);
+    expect(mirroredLevel(lamp, [rows[0]!], CAMERA_HEIGHT)).toBeCloseTo(-1.8, 6);
+  });
+});
+
+/** The bit of the way whose tangent is nearest `way`: how far on along the line the train is past the lamp, for each metre that is out. */
+const seenBy = (ways: number, way: number): boolean => ((ways >> Math.round(way / WAYS.step + (WAYS.count - 1) / 2)) & 1) === 1;
+
+describe('the ways a lamp is seen by (#305)', () => {
+  const lamp = { x: 100, lateral: 120, y: 2 };
+  const eye = CAMERA_HEIGHT;
+  it('are all of them with nothing before it, and none behind a house, a tree’s crown, bushes or a hedge right before it', () => {
+    expect(openWays(lamp, [], eye)).toBe(ALL_WAYS);
+    const house = { x: 100, lateral: 112, halfX: 12, halfLateral: 4, height: 6 };
+    const oak = treeScreen({ kind: 'broadleaf', x: 100, lateral: 118, height: 6, crown: 4 })!;
+    const crowns = farTreeScreen({ kind: 'crowns', x: 101, lateral: 116, height: 9.6 });
+    const bush = farTreeScreen({ kind: 'bush', x: 99, lateral: 117, height: 4 });
+    const hedge = edgeScreen({ x0: 80, x1: 120, lateral0: 114, lateral1: 114.6, height: 2.6 });
+    for (const screens of [houseScreens(house), [oak], [crowns], [bush], [hedge]]) {
+      expect(openWays(lamp, screens, eye)).toBe(0);
+      // Behind the lamp, beside it, or under it, they hide nothing.
+      expect(openWays(lamp, screens.map((s) => ({ ...s, lateral: s.lateral + 20 })), eye)).toBe(ALL_WAYS);
+      expect(openWays(lamp, screens.map((s) => ({ ...s, x: s.x + 60 })), eye)).toBe(ALL_WAYS);
+      expect(openWays({ ...lamp, y: 9 }, screens, eye)).toBe(ALL_WAYS);
+    }
+    // Of a house its own windows see out, and under a tall tree's crown one sees in.
+    expect(openWays(lamp, houseScreens(house), eye, house)).toBe(ALL_WAYS);
+    expect(openWays(lamp, [treeScreen({ kind: 'cedar', x: 100, lateral: 118, height: 18, crown: 4 })!], eye)).toBe(ALL_WAYS);
+  });
+
+  it('go aslant past what stands farther before it', () => {
+    const tree = treeScreen({ kind: 'broadleaf', x: 100, lateral: 90, height: 7, crown: 5 })!;
+    const ways = openWays(lamp, [tree], eye);
+    expect(seenBy(ways, 0)).toBe(false);
+    // A metre along for each two out: fifteen metres aside of it where the tree stands.
+    expect(seenBy(ways, 0.5)).toBe(true);
+    expect(seenBy(ways, -0.5)).toBe(true);
+    const aside = openWays(lamp, [{ ...tree, x: 115 }], eye);
+    expect(seenBy(aside, 0)).toBe(true);
+    expect(seenBy(aside, 0.5)).toBe(false);
+    expect(seenBy(aside, -0.5)).toBe(true);
+  });
+
+  it('are none for the two windows of a far village behind its tree, and some for most of its others', () => {
+    // Seed 71 by 28.5 km: two windows of one house, a tree of 9.6 m right before it.
+    const village = farVillageAt(71, 28_600)!;
+    const screens = [...village.houses.flatMap(houseScreens), ...village.trees.map(farTreeScreen)];
+    const windows = village.houses.flatMap((house) => litWindows(house).map((w) => ({ x: w.x, lateral: -w.z, y: w.y, on: w.on, house })));
+    const open = windows.map((w) => openWays(w, screens, CAMERA_HEIGHT + 3, w.house));
+    const behind = windows.flatMap((w, i) => (w.lateral > 194 && w.lateral < 199 && (Math.abs(w.on - 0.47) < 0.01 || Math.abs(w.on - 0.55) < 0.01) ? [open[i]!] : []));
+    expect(behind.length).toBeGreaterThanOrEqual(2);
+    for (const ways of behind) expect(seenBy(ways, -0.26)).toBe(false);
+    expect(open.filter((ways) => ways > 0).length).toBeGreaterThan(0.4 * open.length);
   });
 });
 

@@ -1,7 +1,7 @@
 import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Vector4, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
-import { DUSK, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GOLDEN_HOUR, NIGHT } from '../palette';
+import { DUSK, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_REFLECTION_SHINING, GOLDEN_HOUR, NIGHT } from '../palette';
 import { nextFeature } from '../world/line';
 import { tunnelDarkness } from '../world/tunnel';
 import { getBakedTextures } from './bake';
@@ -144,16 +144,28 @@ describe('GlassReflection', () => {
     expect(reflection.mesh.visible).toBe(true);
   });
 
-  it('is fainter where the car is lit by its lamps alone, and as strong as ever at dusk and in a tunnel (#305)', () => {
+  it('is of what shines alone, and fainter, where the car is lit by its lamps alone; of all of it at dusk and in a tunnel (#305)', () => {
     const { reflection } = setup('baked');
+    const shines = (reflection.mesh.material as ShaderMaterial).uniforms.uShines!;
     reflection.update(0, DUSK.glassDark, DUSK.cabinNight);
     const dusk = reflection.opacity;
     reflection.update(0, DUSK.glassDark);
     expect(reflection.opacity).toBe(dusk);
+    expect(shines.value).toBe(0);
     reflection.update(0, NIGHT.glassDark, NIGHT.cabinNight);
-    expect(reflection.opacity).toBeCloseTo(NIGHT.glassDark ** 2 * GLASS_REFLECTION_NIGHT_OPACITY * GLASS_REFLECTION_LAMPLIT, 6);
+    expect(reflection.opacity).toBeCloseTo(NIGHT.glassDark ** 2 * GLASS_REFLECTION_NIGHT_OPACITY * GLASS_REFLECTION_SHINING, 6);
+    expect(shines.value).toBe(1);
     reflection.update(1, NIGHT.glassDark, NIGHT.cabinNight);
     expect(reflection.opacity).toBe(GLASS_REFLECTION_MAX_OPACITY);
+    expect(shines.value).toBe(0);
+    // Into the tunnel it passes from the one to the other without a step.
+    let before = [NIGHT.glassDark ** 2 * GLASS_REFLECTION_NIGHT_OPACITY * GLASS_REFLECTION_SHINING, 1];
+    for (let d = 0; d <= 1; d += 0.02) {
+      reflection.update(d, NIGHT.glassDark, NIGHT.cabinNight);
+      expect(Math.abs(reflection.opacity - before[0]!)).toBeLessThan(0.004);
+      expect(Math.abs((shines.value as number) - before[1]!)).toBeLessThan(0.05);
+      before = [reflection.opacity, shines.value as number];
+    }
   });
 
   it('covers the view once on Low’s canvas: the ghost lays down the glass’s tint, and the glass is drawn only without it', () => {
