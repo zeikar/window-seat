@@ -42,6 +42,7 @@ import {
   createLook,
   createOutline,
   createOutlineMaterial,
+  createSingle,
   createSurfaceMaterial,
   envBrdf,
   fresnel90,
@@ -85,6 +86,8 @@ import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
 import { WATER_GLSL } from './water/waterShading';
 import { createWatersideMaterial } from './watersideMaterial';
+import { Carriage } from './Carriage';
+import { World } from './World';
 import { createGroundMaterial } from './worldMaterials';
 import { labOf, linearToSrgb, mapRgb } from '../testing/color';
 
@@ -925,7 +928,7 @@ describe('sun shadows (#55)', () => {
     // A cast shadow on the water hides the sun's glints there too, on the sea as on a paddy.
     expect(normaliseGlsl(WATER_GLSL)).toContain(normaliseGlsl('* streak + 1.5000 * crest) * lit);'));
     expect(waterside).toContain(normaliseGlsl('body, uFinish, uMirror, sunLit * mirrors);'));
-    expect(ground).toContain(normaliseGlsl('uPaddyFinish, uPaddyMirror, sunLit);'));
+    expect(ground).toContain(normaliseGlsl('uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);'));
     // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);
@@ -1190,6 +1193,36 @@ describe('outlines', () => {
     expect(outlineWidthAt(7)).toBe(OUTLINE_WIDTH_PX);
     expect(outlineWidthAt(90)).toBeLessThan(outlineWidthAt(50));
     expect(outlineWidthAt(150)).toBe(0);
+  });
+
+  it('and the surfaces of the world are drawn as instances, one or many, and the carriage’s that have a like: no program of theirs is made twice', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const textures = getBakedTextures();
+    const world = new World(own, textures, { seed: 7 });
+    const carriage = new Carriage(own, textures, new PerspectiveCamera());
+    const plain: string[] = [];
+    for (const root of [world.object, carriage.object]) {
+      root.traverse((o) => {
+        if (o instanceof Mesh && !(o instanceof InstancedMesh) && /^surface/.test((o.material as ShaderMaterial).name)) plain.push(o.name);
+      });
+    }
+    // The moquette and the posters have a map, and nothing instanced in the carriage has one.
+    expect(plain).toEqual(['carriage-seat', 'carriage-posters']);
+    world.dispose();
+  });
+
+  it('stand in place as a single instance does, culled by their geometry’s own bounds however it is refilled', () => {
+    const geometry = new BoxGeometry(2, 2, 2);
+    const single = createSingle(geometry, createOutlineMaterial(look, ALBEDO.woodGrain[1]));
+    expect(single.count).toBe(1);
+    const at = new Matrix4();
+    single.getMatrixAt(0, at);
+    expect(at.equals(new Matrix4())).toBe(true);
+    expect(single.boundingSphere!.radius).toBeCloseTo(Math.sqrt(3), 6);
+    geometry.translate(5, 0, 0).scale(2, 2, 2);
+    geometry.computeBoundingSphere();
+    expect(single.boundingSphere).toEqual(geometry.boundingSphere);
+    expect(single.boundingSphere!.center.x).toBe(10);
   });
 
   it('compute that width in the vertex shader as the CPU mirror does, in the viewport the look shares', () => {
