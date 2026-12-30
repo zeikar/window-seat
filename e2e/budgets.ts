@@ -637,7 +637,8 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * before and after them they add 3 to 5 draws at the paddies and the interior close-up and none elsewhere; besides the grass and the trees at most
  * 2 918 triangles on Low and 4 096 from Medium up, both there; up to 118 of the trees'; and of the grass's, between the tracks' ruts, up
  * to 15 360 on High (the portal) and 77 076 on Ultra (the paddies), and none on Medium, whose allowance the paddies fill. No program,
- * texture or target, and every limit is as it was.
+ * texture or target, and every limit is as it was. At dusk the lamps' pools and halos come on top, which on Low would have gone over: the
+ * empty draw calls of rivers and coasts that are not there, some thirty a frame, went instead (render/watersideMaterial.ts, setDrawn).
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Readonly<Record<FirstViewName, PlaceCounts>>; readonly after: Readonly<Record<ReferenceViewName, PlaceCounts>> }>> = {
   low: {
