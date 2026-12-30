@@ -445,7 +445,7 @@ export const EDGES_PARAM = 'edges';
 /**
  * A low sun on an edge (palette.ts, edgeLight; render/post/edges.ts, inkSun): the inverse depth beyond it, over its own, for all of its light and for none;
  * how much an edge turned along the screen, and one turned up, takes of what the sun's direction there gives; how much of the line is the light's `own` colour, whatever it lies on; and in a hull (render/surface.ts),
- * between how squarely it is turned to the sun its ink becomes light, and how much wider it is there. The `band` down what is round begins where that has turned `from` of the way off the eye, and is so much of the light's.
+ * between how squarely it is turned to the sun, in the world and on the screen, its ink becomes light, and how much wider it is there. The `band` down what is round begins where that has turned `from` of the way off the eye, and is so much of the light's.
  * What comes `through` a blade before the sun, and what a `leaf` makes of that light (multipliers); and how far a tree's `crown` lies lighter on the sun's side and darker on the other.
  */
 export const EDGE_LIGHT = { open: [0.45, 0.8], side: 1.25, top: 3.4, own: 0.55, hull: [0.12, 0.22], wider: 0.7, band: { from: 0.5, share: 0.7 }, through: 0.55, leaf: [1.15, 1.1, 0.45], crown: 0.2 } as const;
