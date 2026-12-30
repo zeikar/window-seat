@@ -1,4 +1,4 @@
-import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type Mesh, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
@@ -101,6 +101,19 @@ describe('Sky', () => {
     expect(freed).toEqual([round.geometry]);
     for (const name of Object.keys(round.geometry.attributes)) expect(round.geometry.getAttribute(name), name).not.toBe(sky.clouds.geometry.getAttribute(name));
     expect(round.geometry.index === null || round.geometry.index !== sky.clouds.geometry.index).toBe(true);
+  });
+
+  it('is captured under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {
+    const lights = new Group();
+    const sky = new Sky(look, textures, { lights });
+    const scene = new Group().add(sky.object, lights);
+    const drawn: { children: Object3D[]; shadows: boolean }[] = [];
+    const shadowMap = { autoUpdate: true };
+    const renderer = { shadowMap, render: (root: Object3D) => drawn.push({ children: [...root.children], shadows: shadowMap.autoUpdate }) } as unknown as WebGLRenderer;
+    sky.capture(renderer, new PerspectiveCamera());
+    expect(drawn).toEqual([{ children: [sky.object, lights], shadows: false }]);
+    expect(shadowMap.autoUpdate).toBe(true);
+    expect([sky.object.parent, lights.parent]).toEqual([scene, scene]);
   });
 
   it('sinks towers and banks clear of the sun, as the field reckons it, and cuts no hole: only what is thin fades', () => {
