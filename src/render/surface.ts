@@ -733,7 +733,9 @@ void main() {
     // Grown land drinks it, as the open fields' grass does.
     color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
     if (up > 0.0 && !land) {
-      color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
+      // Water stands only where it is level: none on a roof's slope.
+      float pool = puddles(linePlace(vWorld), wet) * smoothstep(0.96, 0.99, n.y);
+      color = wetPools(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet, pool);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
     }
   }

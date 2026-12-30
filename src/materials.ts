@@ -890,22 +890,26 @@ export const GAP_SKY = {
 
 /**
  * Wet things (#190, render/rain/wet.ts), by how wet they are (0–1), each its share at the wettest:
- * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps, times `grass` for grass; `upright`: how wet what stands upright is
+ * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps, times `grass` for grass; `leaves`: how much lighter the
+ *   lit sides of leaves shine; `upright`: how wet what stands upright is
  *   against what lies open to the sky;
- * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it; `patchM`: how broad the puddles lie (m);
+ * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it, of that
+ *   `seen` so much from straight above; `patchM`: how broad the puddles lie (m);
  * - `ring`: how plainly the drops' rings show on water, and `splash` on wet ground, out to `splashM`;
  *   `ringM`: a ring's cell at `ringAt` metres out, twice as wide twice as far; `rate`: how many fall in each a second.
  */
 export const WET = {
   dark: 0.36,
   rich: 0.3,
-  grass: -1.6,
+  grass: 0.6,
+  leaves: 0.14,
   upright: 0.45,
   sheen: 0.45,
-  puddle: 0.85,
+  puddle: 0.9,
+  seen: 0.34,
   patchM: 2.6,
   ring: 0.5,
-  splash: 0.55,
+  splash: 0.8,
   splashM: 30,
   ringM: 0.5,
   ringAt: 8,

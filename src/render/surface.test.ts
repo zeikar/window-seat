@@ -845,7 +845,8 @@ void main() {
     float wet = uWet * mix(WET_UPRIGHT, 1.0, up) * rainOn(vWorld);
     color = land ? soaked(color, 0.5 * wet, WET_GRASS) : soaked(color, wet, 1.0 - up);
     if (up > 0.0 && !land) {
-      color = wetGround(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet);
+      float pool = puddles(linePlace(vWorld), wet) * smoothstep(0.96, 0.99, n.y);
+      color = wetPools(color, vWorld, ndv, up * clamp(1.25 - 0.5 * orm.g, 0.0, 1.0), wet, pool);
       if (uRain > 0.0 && -vWorld.z < WET_SPLASH_M) color *= 1.0 + WET_SPLASH * up * wet * rainRings(linePlace(vWorld));
     }
   }

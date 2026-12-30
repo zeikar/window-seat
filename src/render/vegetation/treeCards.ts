@@ -3,7 +3,8 @@ import {
 } from 'three';
 import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
-import { BLOSSOM, VERGE, YARD_CROP } from '../../palette';
+import { WET } from '../../materials';
+import { BLOSSOM, RAIN_BLOOMS, VERGE, YARD_CROP } from '../../palette';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { WAYSIDE_KINDS, type WaysidePlant } from '../../world/wayside';
@@ -163,6 +164,8 @@ uniform vec3 uCaneLight[3];
 // The verge's plants: their leaves against the trees' greens, and their flowers' two paints.
 uniform vec3 uPlantLeaves[PLANTS];
 uniform vec3 uPlantBlooms[2 * PLANTS];
+// The hydrangeas' in the rain, from blue to pink.
+uniform vec3 uRainBlooms[3];
 varying vec3 vWood[2];
 flat varying vec4 vGreens[4];
 flat varying vec4 vKey;
@@ -273,6 +276,12 @@ void main() {
       float day = dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
       tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * day, 1.0));
       vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
+      // In the rain the hydrangeas stand in full colour, no two bushes the same and none of one alone (#304).
+      if (plant == HYDRANGEA && uOvercast > 0.0) {
+        float turn = 2.0 * fract(7.31 * a.w + 0.35 * at.x + 0.15 * at.y);
+        turn = 1.0 - abs(turn - 1.0);
+        bloom = mix(bloom, turn < 0.5 ? mix(uRainBlooms[0], uRainBlooms[1], 2.0 * turn) : mix(uRainBlooms[1], uRainBlooms[2], 2.0 * turn - 1.0), uOvercast);
+      }
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
     }
@@ -281,6 +290,11 @@ void main() {
     vec3 g2 = uGreens[k + 2] * tone;
     vec3 g3 = uGreens[k + 3] * tone;
     vec3 g4 = uGreens[k + 4] * tone;
+    // Wet leaves shine where they lie open to the sky (#304).
+    if (uOvercast > 0.0 && ridge < 0.5) {
+      g3 *= 1.0 + ${f(WET.leaves * 0.4)} * uOvercast;
+      g4 *= 1.0 + ${f(WET.leaves)} * uOvercast;
+    }
     // The ridge's haze, how quiet its woods are, and how far they go over to its own paint.
     int layer = ridge > 0.5 ? int(b.w - 1.5) : 0;
     vec4 of = uRidges[layer];
@@ -366,8 +380,8 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const uTrees = atlas;
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
-    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uCaneLight: look.uniforms.uCaneLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRidges: { value: RIDGE_CROWNS.map(({ calm, blue }, i) => new Vector4(ridgeFogDepth(i), ridgeFootHeight(i), calm, blue)) }, uRidge: { value: look.uniforms.uRidge.value.slice(0, RIDGE_CROWNS.length) } },
-    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uCaneLight: look.uniforms.uCaneLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRainBlooms: { value: RAIN_BLOOMS.map((c) => new Color(c)) }, uRidges: { value: RIDGE_CROWNS.map(({ calm, blue }, i) => new Vector4(ridgeFogDepth(i), ridgeFootHeight(i), calm, blue)) }, uRidge: { value: look.uniforms.uRidge.value.slice(0, RIDGE_CROWNS.length) } },
+    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, HYDRANGEA: PLANTS.indexOf('hydrangea'), LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));

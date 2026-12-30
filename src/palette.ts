@@ -1917,6 +1917,9 @@ export const LAND = {
   ballast: [0x5e5148, 0x92867a],
 } as const;
 
+/** The hydrangeas' flowers in the rain, which is their season (#304): from blue by violet to pink, over a bush and from one to the next. */
+export const RAIN_BLOOMS = [0x6a9cff, 0xb28af4, 0xff9ad0] as const;
+
 /**
  * The verge's plants (world/verge.ts, #196): their leaves against the hour's own greens of the broadleaved
  * trees, and their flowers from one plant to another. The fence along it: its posts' paint by kind,
