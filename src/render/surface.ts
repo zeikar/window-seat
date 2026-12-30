@@ -1135,11 +1135,10 @@ void main() {
   vec4 along = projectionMatrix * viewMatrix * vec4(worldNormal, 0.0);
   vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;
   float len = length(towards);
-  if (len > 0.0) towards /= len;
   // The side a low sun lights: its line is light, not ink, and a little wider. It is turned to the sun, and
   // towards it on the screen too (as inkSun has it): a sign's back takes that light where no eye sees it.
   vec2 sunward = clamp((viewMatrix * vec4(uSunDir, 0.0)).xy * vec2(${EDGE_LIGHT.side.toFixed(2)}, ${EDGE_LIGHT.top.toFixed(2)}), -1.0, 1.0);
-  vSunSide = min(dot(worldNormal, uSunDir), dot(towards, sunward));
+  vSunSide = min(dot(worldNormal, uSunDir), dot(towards / max(len, 1e-6), sunward));
   width *= 1.0 + ${EDGE_LIGHT.wider.toFixed(2)} * uEdgeLight * uOutlineSun * smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, vSunSide);
   // A wire (createWireMaterial): its true half-width on screen, drawn no less than half a pixel of
   // the target, and half a pixel more for its soft edge. No wider: every pixel of it blends.
@@ -1151,7 +1150,7 @@ void main() {
     width = max(vWire.y, 0.5 * uWirePixel) + 0.5 * uWirePixel;
     vWire.x = sign(normal.y) * width;
   }
-  if (len > 0.0) clip.xy += towards * width * 2.0 / uOutlineViewport * clip.w;
+  if (len > 0.0) clip.xy += towards / len * width * 2.0 / uOutlineViewport * clip.w;
   // Its depth goes along the normal by the same width in the world, so a face at the back stays
   // behind what it touches.
   vec4 moved = clip + along * (width * 2.0 * clip.w / (uOutlineViewport.y * projectionMatrix[1][1]));
