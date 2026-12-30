@@ -9,7 +9,8 @@ import { openView, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchPr
 // The ink lines (#56), at one device px to the CSS px. At Medium, the depth edges
 // (render/post/edges.ts) against the same frame without them (the debug handle's setDepthEdges,
 // which leaves the hulls they stand in for hidden, so the two differ by the lines alone); and the
-// near pole's inverted hull, at Low and Medium, against the same frame without it.
+// near pole's inverted hull, at Low and Medium, against the same frame without it. The ink is read by
+// day, when it is ink all round; at the golden hour the side turned to the low sun is light (#303).
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -123,48 +124,52 @@ function clearRidges(distance: number): { at: [number, number, number]; depth: n
 test.describe('at 720p', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test('at Medium, a house’s silhouette is a line of 3 px or less, all but gone far down the hamlet', async ({ page }, testInfo) => {
-    const problems = watchProblems(page);
-    await freezeAt(page, HAMLET_VIEW, 'medium');
-    const { width, height, ink } = await inkOf(page, 'depth edges');
-    const ridges = clearRidges(HAMLET_VIEW);
-    const lines: { depth: number; px: number; peak: number }[] = [];
-    for (const { at, depth } of ridges) {
-      const p = await page.evaluate((q) => window.__windowSeat!.screenPoint(...q), at);
-      expect(p.hidden).toBe(false);
-      const x = Math.round(p.x * width);
-      const y = Math.round(p.y * height);
-      // Down across the ridge from the sky, from a metre above it: the first line met.
-      const metre = height / (2 * depth * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360));
-      const column = Array.from({ length: Math.ceil(2 * metre) }, (_, i) => ink[(y - Math.ceil(metre) + i) * width + x]!);
-      const from = column.findIndex((v) => v > 0.005);
-      const run = from < 0 ? [] : column.slice(from, column.findIndex((v, i) => i > from && v <= 0.005));
-      lines.push({ depth: Math.round(depth), px: run.length, peak: Math.max(0, ...run) });
-    }
-    const detail = JSON.stringify(lines);
-    await testInfo.attach('hamlet', { body: await page.screenshot({ path: testInfo.outputPath('hamlet.png') }), contentType: 'image/png' });
-    const near = lines.filter((l) => l.depth < 60);
-    const far = lines.filter((l) => l.depth > 125);
-    expect(near.length, detail).toBeGreaterThanOrEqual(1);
-    expect(far.length, detail).toBeGreaterThanOrEqual(2);
-    for (const l of lines) expect(l.px, detail).toBeLessThanOrEqual(3);
-    for (const l of near) {
-      expect(l.px, detail).toBeGreaterThanOrEqual(1);
-      expect(l.peak, detail).toBeGreaterThan(0.15);
-    }
-    // The lines are gone at EDGE_FADE_FAR_M (140 m): short of it, a hundredth or two of the colour.
-    for (const l of far) expect(l.peak, detail).toBeLessThan(0.03);
-    expect(problems).toEqual([]);
-  });
+  for (const hour of ['day', 'golden'] as const) {
+    test(`at Medium, a house’s silhouette is a line of 3 px or less, all but gone far down the hamlet, ${hour === 'day' ? 'ink by day' : 'its ridge no ink but light at the golden hour'}`, async ({ page }, testInfo) => {
+      const problems = watchProblems(page);
+      await freezeAt(page, HAMLET_VIEW, 'medium', `&time=${hour}`);
+      const { width, height, ink } = await inkOf(page, 'depth edges');
+      const ridges = clearRidges(HAMLET_VIEW);
+      const lines: { depth: number; px: number; peak: number; ink: number }[] = [];
+      for (const { at, depth } of ridges) {
+        const p = await page.evaluate((q) => window.__windowSeat!.screenPoint(...q), at);
+        expect(p.hidden).toBe(false);
+        const x = Math.round(p.x * width);
+        const y = Math.round(p.y * height);
+        // Down across the ridge from the sky, from a metre above it: the first line met.
+        const metre = height / (2 * depth * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360));
+        const column = Array.from({ length: Math.ceil(2 * metre) }, (_, i) => ink[(y - Math.ceil(metre) + i) * width + x]!);
+        const from = column.findIndex((v) => Math.abs(v) > 0.005);
+        const run = from < 0 ? [] : column.slice(from, column.findIndex((v, i) => i > from && Math.abs(v) <= 0.005));
+        lines.push({ depth: Math.round(depth), px: run.length, peak: Math.max(0, ...run.map((v) => (hour === 'day' ? v : Math.abs(v)))), ink: Math.max(0, ...run) });
+      }
+      const detail = JSON.stringify(lines);
+      await testInfo.attach('hamlet', { body: await page.screenshot({ path: testInfo.outputPath('hamlet.png') }), contentType: 'image/png' });
+      const near = lines.filter((l) => l.depth < 60);
+      const far = lines.filter((l) => l.depth > 125);
+      expect(near.length, detail).toBeGreaterThanOrEqual(1);
+      expect(far.length, detail).toBeGreaterThanOrEqual(2);
+      for (const l of lines) expect(l.px, detail).toBeLessThanOrEqual(3);
+      for (const l of near) {
+        expect(l.px, detail).toBeGreaterThanOrEqual(1);
+        if (hour === 'day') expect(l.peak, detail).toBeGreaterThan(0.15);
+        else expect(l.ink, detail).toBeLessThan(0.1);
+      }
+      // The lines are gone at EDGE_FADE_FAR_M (140 m): short of it, a hundredth or two of the colour.
+      // A line of light stands out more from what it lies on than the ink does.
+      for (const l of far) expect(l.peak, detail).toBeLessThan(hour === 'day' ? 0.03 : 0.06);
+      expect(problems).toEqual([]);
+    });
+  }
 
-  for (const preset of ['low', 'medium'] as const) {
-    test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each`, async ({ page }) => {
+  for (const [preset, hour] of [['low', 'day'], ['medium', 'day'], ['low', 'golden'], ['medium', 'golden']] as const) {
+    test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each, ${hour === 'day' ? 'ink by day' : 'light on the low sun’s at the golden hour'}`, async ({ page }) => {
       const problems = watchProblems(page);
       // A pole in the open pane left of the first grab pole, against the sky. Without the ambient
       // occlusion, which takes 2% off the pole beside its hull, about what counts as a line here.
       const across = 12 + CAMERA_ACROSS_AISLE;
       const pole = polePosition(SEED, 11);
-      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, '&ao=0');
+      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, `&ao=0&time=${hour}`);
       const { width, height, ink } = await inkOf(page, 'pole outlines');
       const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(5));
       const at = poles.find((p) => Math.abs(p.x - 0.25) < 0.05);
@@ -179,7 +184,9 @@ test.describe('at 720p', () => {
       for (const side of [left, right]) {
         expect(side.length, detail).toBeGreaterThanOrEqual(1);
         expect(side.length, detail).toBeLessThanOrEqual(3);
-        expect(Math.max(...side.map((i) => row[i]!)), detail).toBeGreaterThan(0.1);
+        // The sun stands off frame right: the edge there takes nothing from what is behind it.
+        if (hour === 'golden' && side === right) expect(Math.max(...side.map((i) => row[i]!)), detail).toBeLessThan(0);
+        else expect(Math.max(...side.map((i) => row[i]!)), detail).toBeGreaterThan(0.1);
       }
       expect(problems).toEqual([]);
     });
