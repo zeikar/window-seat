@@ -42,7 +42,7 @@ export interface Glow {
   x: number;
   y: number;
   z: number;
-  /** Its half width and half length or height (m). */
+  /** Its half width and half length or height (m); for strokes, 2 breaks them twice as fine. */
   w: number;
   h: number;
   strength: number;
@@ -52,8 +52,8 @@ export interface Glow {
   ground?: number;
   /** For strokes, how this one is torn (0–1): below a half in one strand, from there in two, a window's panes. */
   torn?: number;
-  /** There by night alone, and not yet at dusk. */
-  late?: boolean;
+  /** There by night alone and not yet at dusk, or at dusk and no more by night. */
+  only?: 'night' | 'dusk' | null;
 }
 
 /**
@@ -84,7 +84,7 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + GLOW_STRENGTH] = g.strength;
   out[o + 9] = g.ground ?? 0;
   out[o + 10] = g.torn ?? 0;
-  out[o + 11] = g.late ? 1 : 0;
+  out[o + 11] = g.only === 'night' ? 1 : g.only === 'dusk' ? -1 : 0;
   out[o + 12] = g.x;
   out[o + 13] = g.y;
   out[o + 14] = g.z;
@@ -132,7 +132,7 @@ void main() {
   float power = on * uLampPool * instanceMatrix[2].x;
   // As dusk ends: the lamps are what one sees the ground by, and still water draws them out in strokes.
   float night = smoothstep(${NIGHT_FROM[0].toFixed(2)}, ${NIGHT_FROM[1].toFixed(2)}, uLampsOn);
-  if (instanceMatrix[2].w > 0.5) power *= night;
+  if (instanceMatrix[2].w != 0.0) power *= instanceMatrix[2].w > 0.0 ? night : 1.0 - night;
   // Its pools are wider then, and stronger in their middle.
   if (shape < 1.5) {
     power *= 1.0 + ${f(NIGHT_POOL.stronger)} * night;
@@ -169,8 +169,6 @@ void main() {
     local = vec3(p.x, ground + 0.03, p.y);
     power *= night / wide;
   } else if (shape < 4.5 || shape > 5.5) {
-    // The dusk's streak in a paddy passes over into the night's strokes.
-    if (shape < 4.5) power *= 1.0 - night;
     // Mirrored in the water at the foot of the slot (y = 0), or in wet ground at its height: the point where the eye sees the lamp, drawn out towards the eye.
     vec2 to = eye.xz - at.xz;
     float ground = instanceMatrix[2].y;
@@ -200,7 +198,7 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
   if (shape > 9.5) {
     // Its square is laid out on screen, not on the water: its uv undoes the perspective.
-    vShape += 0.9 * instanceMatrix[2].z;
+    vShape += 0.9 * instanceMatrix[2].z + step(1.5, instanceMatrix[0].y);
     vUv *= gl_Position.w;
   }
 }
@@ -256,14 +254,15 @@ void main() {
     } else if (vShape > 9.5) {
       // In still water: short upright strokes one under another, each a little aside of the last and torn off at its own width, closer and
       // fuller by the place it is mirrored at, fewer and thinner the farther down. They hang on the lamp, so they stand still with it.
-      float torn = (vShape - 10.0) * ${(1 / 0.9).toFixed(4)};
+      float fine = step(11.0, vShape);
+      float torn = (vShape - 10.0 - fine) * ${(1 / 0.9).toFixed(4)};
       float down = 0.5 - 0.5 * q.y;
       // A window's two panes, or one lamp: each strand torn its own way.
       float two = step(0.5, torn);
       float strand = two * step(0.0, q.x);
       float x = mix(q.x, (abs(q.x) - 0.44) * 2.0, two);
       // The ripples lean and bend a little across it.
-      float row = down * mix(12.0, 16.0, uWet) + 7.0 * torn + 3.37 * strand + (torn - 0.5) * 0.5 * x + 0.12 * x * x;
+      float row = down * mix(12.0, 16.0, uWet) * (1.0 + fine) + 7.0 * torn + 3.37 * strand + (torn - 0.5) * 0.5 * x + 0.12 * x * x;
       float n = floor(row);
       vec3 h = fract(sin((n + 31.0 * torn) * vec3(12.9898, 78.233, 39.425)) * 43758.5453); // palette-guard: not a colour
       x -= (0.35 + 0.9 * down) * (h.x - 0.5);

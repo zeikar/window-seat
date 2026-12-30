@@ -2,9 +2,11 @@ import { DynamicDrawUsage, InstancedMesh, type Object3D } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, FIREWORKS, SEA_LIFT_M, VIEW_HALF_WIDTH_TAN } from '../config';
 import { hash01 } from '../sim/random';
 import { shoreLateral } from '../world/coast';
+import { trackRise } from '../world/rise';
 import { SHELLS, showNear, shownUnder, volley, volleysAt, type FireworkShow, type Shell } from '../world/fireworks';
 import { capGlow, createGlowMaterial, createGlowSquare, GLOW, HALO_BLENDING, writeGlow, type Glow } from './lampGlow';
 import type { Look } from './surface';
+import { strokeSpan, watersIn, type Water } from './waterLamps';
 
 /*
  * The fireworks (world/fireworks.ts) as light alone, in the lamps' one program (render/lampGlow.ts): a star and its tail
@@ -25,6 +27,10 @@ const AROUND = Math.PI * (3 - Math.sqrt(5));
  * seen all down it, not where a pond would mirror it, which is close by the train.
  */
 const PATH = { atM: 420, halfM: 330, offShoreM: 14 } as const;
+/** A flooded paddy by the train mirrors a shell itself (#305): in how many strands, each how wide and how far apart in its radii, how strong, and how far along the line paddies are looked for (m). */
+const PADDY = { strands: 3, wide: 0.075, apart: 0.5, strong: 0.11, asideM: 60 } as const;
+/** A show is looked for again after so many metres. */
+const LOOK_M = 100;
 
 interface Star {
   x: number;
@@ -48,10 +54,14 @@ export class Fireworks {
   private readonly head: Star = { x: 0, y: 0, z: 0 };
   private readonly tail: Star = { x: 0, y: 0, z: 0 };
   private readonly clip: [number, number, number, number] = [0, 0, 0, 0];
+  private readonly box: [number, number, number, number] = [0, 0, 0, 0];
   /** Where the sea is a shell's path may lie on, and whether there is any now. */
   private readonly water: [number, number, number, number] = [-1e6, 1e6, 0, 0];
   private mirrored = false;
-  private readonly glow: { -readonly [K in keyof Glow]: Glow[K] } = { shape: GLOW.spark, light: 'gold', moment: -1, x: 0, y: 0, z: 0, w: 1, h: 1, strength: 1, clip: this.clip, ground: 0 };
+  /** The still water near enough to mirror what stands so high, and where the train is. */
+  private paddies: readonly Water[] = [];
+  private distance = 0;
+  private readonly glow: { -readonly [K in keyof Glow]: Glow[K] } = { shape: GLOW.spark, light: 'gold', moment: -1, x: 0, y: 0, z: 0, w: 1, h: 1, strength: 1, clip: this.clip, ground: 0, torn: 0 };
 
   constructor(look: Look, private readonly seed: number) {
     this.look = look;
@@ -79,9 +89,11 @@ export class Fireworks {
     mesh.visible = false;
     if (shown <= 0) return;
     // Which show is near changes seldom, and a look for it costs little: once in so many metres.
-    if (!(Math.abs(distance - this.lookedAt) < 100)) {
+    if (!(Math.abs(distance - this.lookedAt) < LOOK_M)) {
       this.lookedAt = distance;
       this.follow(showNear(this.seed, distance, REACH_M));
+      const reach = LOOK_M + PADDY.asideM;
+      this.paddies = this.show === null ? [] : watersIn(this.seed, distance - reach, distance + reach);
     }
     const { show } = this;
     if (show === null || Math.abs(show.x - distance) > 400 + (show.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN) return;
@@ -92,6 +104,7 @@ export class Fireworks {
       this.volleys = Array.from({ length: last - first + 1 }, (_, i) => volley(this.seed, show, first + i, this.calm));
     }
     this.count = 0;
+    this.distance = distance;
     // The sea between the train and the show, where the paths cross it.
     const shore = show.sea ? shoreLateral(this.seed, distance + (show.x - distance) * (PATH.atM / show.lateral)) : null;
     this.mirrored = shore !== null;
@@ -155,16 +168,21 @@ export class Fireworks {
     glow.strength = strength * 0.1 * flash;
     this.write();
     if (this.mirrored) {
-      glow.shape = GLOW.streak;
+      glow.shape = GLOW.dashes;
       glow.clip = this.water;
       // As high as a lamp whose mirror image lies there (GLOW_VERTEX).
       glow.y = SEA_LIFT_M + (CAMERA_HEIGHT - SEA_LIFT_M) * (show.lateral / PATH.atM - 1);
       glow.w = shell.radius * 0.3;
       glow.h = PATH.halfM;
       glow.ground = SEA_LIFT_M;
-      glow.strength = strength * 0.17 * left * shell.full;
+      glow.strength = strength * 0.42 * left * shell.full;
       this.write();
       glow.ground = 0;
+    }
+    if (this.paddies.length > 0) {
+      const wide = shell.radius * PADDY.apart * Math.min(3 * t, 1);
+      glow.light = shell.turnsTo !== shell.light && left < 0.52 ? shell.turnsTo : shell.light;
+      for (let k = 0; k < PADDY.strands; k++) this.mirror(shell, x + (k - (PADDY.strands - 1) / 2) * wide, -show.lateral, strength * PADDY.strong * left, (shell.turned + 0.37 * k) % 1);
     }
     glow.clip = clip;
 
@@ -213,6 +231,35 @@ export class Fireworks {
       const twinkle = this.calm || left > 0.4 ? 1 : 0.55 + 0.45 * Math.sin(38 * t + 40 * own);
       this.star(light, size, strength * burns * twinkle * (shell.kind === 'willow' ? 0.62 : 1));
     }
+  }
+
+  /** An open shell's light in the flooded paddies between it and the train, broken into strokes as a lamp's is. */
+  private mirror(shell: Shell, x: number, z: number, strength: number, torn: number): void {
+    const { glow, box } = this;
+    glow.shape = GLOW.strokes;
+    glow.x = x;
+    glow.y = shell.height;
+    glow.z = z;
+    glow.w = shell.radius * PADDY.wide;
+    glow.h = 2;
+    glow.torn = 0.49 * torn;
+    const eye = CAMERA_HEIGHT + trackRise(this.seed, this.distance);
+    for (const p of this.paddies) {
+      const [far, near] = strokeSpan({ lateral: -z, y: shell.height }, p.level, eye);
+      const [l0, l1] = [Math.max(near, p.lateral0), Math.min(far, p.lateral1)];
+      const [x0, x1] = [p.x0 - this.distance, p.x1 - this.distance];
+      const [a, b] = [(x * l0) / -z, (x * l1) / -z];
+      if (l1 <= l0 || Math.max(a, b) + 2 < x0 || Math.min(a, b) - 2 > x1) continue;
+      box[0] = x0;
+      box[1] = x1;
+      box[2] = -p.lateral1;
+      box[3] = -p.lateral0;
+      glow.clip = box;
+      glow.ground = p.level;
+      glow.strength = strength * p.share;
+      this.write();
+    }
+    glow.ground = glow.torn = 0;
   }
 
   /** The star at `head` with its tail back to `tail`. */

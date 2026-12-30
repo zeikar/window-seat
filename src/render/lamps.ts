@@ -88,14 +88,14 @@ class GlowWriter {
   /** Which of them swell and sink with a lighthouse's turn, and how strong each is at its height. */
   readonly turning: { i: number; strength: number }[] = [];
   constructor(readonly mesh: InstancedMesh, readonly room: number) {}
-  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0, torn = 0, late = false): void {
+  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0, torn = 0, only: Glow['only'] = null): void {
     if (this.count >= this.room) return;
-    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground, torn, late });
+    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground, torn, only });
     if (shape !== GLOW.wet) this.dry = this.count;
   }
   /** A light that is there by night alone. */
   late(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number): void {
-    this.add(shape, light, moment, x, y, z, w, h, strength, null, 0, 0, true);
+    this.add(shape, light, moment, x, y, z, w, h, strength, null, 0, 0, 'night');
   }
   /** Start again, empty. */
   clear(): void {
@@ -185,7 +185,8 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     // The house's own windows are drawn out each for itself.
     if (light !== 'window' || -z > FAR_LIGHTS_M[0]) inWater.push({ light, on: moment, x, y, z, w: 0.6 * w });
     const water = paddyBefore(chunk, x, z, y);
-    if (water) halos.add(GLOW.streak, light, moment, x, y, z, w, 5 + 0.08 * -z, strength, water);
+    // The dusk's streak passes over into the night's strokes.
+    if (water) halos.add(GLOW.streak, light, moment, x, y, z, w, 5 + 0.08 * -z, strength, water, 0, 0, 'dusk');
     const road = water ? null : roadBefore(chunk, x, z, y);
     if (road) wet.push(() => halos.add(GLOW.wet, light, moment, x, y, z, 1.4 * w, 3 + 0.06 * -z, strength, road));
   };
