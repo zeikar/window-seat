@@ -398,7 +398,7 @@ export const GOLDEN_HOUR: Palette = {
   caneLight: [0xf0c468, 0xa8944c, 0x3c6448],
   treeCool: [0.86, 0.95, 1.06],
   treeWarm: [1.12, 1.03, 0.86],
-  ridge: [0x34605e, 0x4a7098, 0x6488b8, 0x8ca4cc],
+  ridge: [0x34605e, 0x4a7098, 0x7096c2, 0x90a8d0],
   ridgeSunward: [0xb87c48, 0xd08c5c, 0xe8a070, 0xf8b880],
   ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
   mountain: 0x587cb4,

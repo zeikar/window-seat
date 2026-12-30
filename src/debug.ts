@@ -555,6 +555,7 @@ export function installDebugHandle(
     },
     setHazeVisible(visible: boolean) {
       look.uniforms.uFogMax.value = visible ? look.palette.fogMax : 0;
+      look.uniforms.uMist.value.x = visible ? look.palette.mist : 0;
       engine.redraw();
     },
     setLandInWater(visible: boolean) {
