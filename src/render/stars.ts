@@ -46,6 +46,9 @@ float skyNoise(vec2 p) {
 // along it torn, a dust of the faintest stars in it. Seen well away from the moon and lost in the air over the
 // hills. All of it is soft but the dust, whose points are the stars' own, so nothing in it is finer than a pixel.
 vec3 milkyWay(vec3 dir) {
+  vec3 p = dir * 210.0;
+  // Before any way out: a derivative is not defined after one.
+  float wide = length(fwidth(p));
   float across = dot(dir, vec3(-0.4838, 0.8654, 0.1306)); // palette-guard: not a colour
   if (abs(across) > 0.13 || dir.y < 0.03) return vec3(0.0);
   float along = dot(dir, vec3(0.8737, 0.4862, 0.0152)); // palette-guard: not a colour
@@ -59,8 +62,6 @@ vec3 milkyWay(vec3 dir) {
   band *= 1.0 - 0.6 * rift * smoothstep(0.3, 0.6, broad);
   band *= smoothstep(0.03, 0.2, dir.y) * smoothstep(0.98, 0.9, dot(dir, uSunDir));
   vec3 light = mix(vec3(0.05, 0.075, 0.15), vec3(0.24, 0.23, 0.3), band * torn) * band; // palette-guard: not a colour
-  vec3 p = dir * 210.0;
-  float wide = length(fwidth(p));
   float held = starHeld(floor(p));
   if (held > 1.0 - 0.5 * band) {
     vec3 s = starIn(dir, p, wide, held, 1.0);
