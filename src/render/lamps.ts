@@ -1,5 +1,5 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import { COAST_PART_SIZE, type CoastPartKind, harbourLights } from '../world/coastFeatures';
@@ -245,6 +245,17 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     halos.add(GLOW.halo, 'street', 0.12, x, p.y + 2.5, z + 0.2, 1.7, 1.7, 1);
     pools.add(GLOW.wall, 'street', 0.12, x, p.y + 1.5, z - 0.35, 4.6, 1.9, 0.7);
     pools.add(GLOW.pool, 'street', 0.12, x, p.y + OVER_M, z, 5.5, 3.2, 0.7);
+  }
+
+  // A small flame in the stone lanterns of a shrine's grove, before the steps into its dark.
+  for (const { parts } of chunk.middle.groves) {
+    for (const q of parts) {
+      if (q.kind !== 'lantern') continue;
+      const [on, y, z] = [0.1 + 0.1 * hash01(chunk.seed, Math.round(chunk.start + q.x), SALT_FAR + 1), q.y + FIELD_GROVE.lantern.lightM, -q.lateral + 0.3];
+      halos.add(GLOW.halo, 'window', on, q.x, y, z, 1.3, 1.3, 0.9);
+      pools.add(GLOW.pool, 'window', on, q.x, q.y + OVER_M, z + 0.5, 3.4, 2.6, 0.55);
+      pools.add(GLOW.wall, 'window', on, q.x, 0.8, -q.lateral - 0.95, 2.6, 1.3, 0.3);
+    }
   }
 
   // The headlamps of the cars that wait at the crossings, and their light on the road before them.

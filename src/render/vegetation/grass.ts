@@ -53,7 +53,7 @@ import { updateWaves, waveOffset, Wind, WIND_WAVES_GLSL } from './wind';
 // out in tongues down a valley's sides and under the forest's and the groves' first trees along the
 // railway (config.ts, GRASS_CREEP_M): the grass before them ends on no line. No clump is nearer
 // than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's lanes,
-// farm tracks and ditches hold none either: they lie between the parcels.
+// ditches hold none either, and the farm tracks only what stands between their ruts: they lie between the parcels.
 //
 // Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
 // none past the range, fading over its last share): a clump is kept when its hash is under the
@@ -293,6 +293,9 @@ function riceLateral(l0: number, l1: number, t: number): number {
   return (l0 ** k + (l1 ** k - l0 ** k) * t) ** (1 / k);
 }
 
+/** Where grass stands across a farm track, as shares of its width: its near edge, the middle between its ruts, its far edge. */
+const TRACK_GRASS = [[0, 0.08], [0.41, 0.59], [0.92, 1]] as const;
+
 /**
  * A slot's grass for a chunk on a preset: its cover regions, near first, each a grid holding at
  * least the density at its near edge (the shader thins the rest), and the village's house
@@ -383,6 +386,14 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
         add(leveeDraft(Math.max(x0, e), Math.min(x1, e + wx), strip.lateral0 + wl, Math.min(strip.lateral1 - wl, range), true, settings));
       }
     }
+  }
+
+  // A farm track that runs away from the line has its grass standing between its ruts and in from its edges (#302;
+  // the ground paints the rest of it: render/worldMaterials.ts, trackEarth).
+  for (const r of chunk.middle.roads) {
+    if (r.kind !== 'track' || r.axis !== 'across' || r.x0 < 0 || r.x1 > chunk.length) continue;
+    const wide = r.x1 - r.x0;
+    for (const [a, b] of TRACK_GRASS) add(gridDraft(r.x0 + a * wide, r.x0 + b * wide, Math.max(r.lateral0, MIDDLE_BAND_MIN), Math.min(r.lateral1, range), GRASS_KIND.grass, settings));
   }
 
   // Near first, so the farthest are what the table's room leaves out.

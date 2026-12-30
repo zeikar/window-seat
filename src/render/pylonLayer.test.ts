@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { hash01 } from '../sim/random';
-import { inView, MAX_PYLONS } from './pylonLayer';
+import { inView, MAX_POLE_LINES, MAX_PYLONS, POLE_LINE_PIECES, POLE_LINE_VERTICES, RibbonWriter, writePoleLine } from './pylonLayer';
 import { pylonsIn } from '../world/pylons';
+import { poleLinesIn } from '../world/trackPoles';
 
 describe('the power lines’ mesh', () => {
   it('has room for the towers of any far chunk', () => {
@@ -28,5 +29,23 @@ describe('the power lines’ mesh', () => {
     expect(seen).toBeGreaterThan(500);
     expect(hidden).toBeGreaterThan(500);
     expect(inView(905, 200, 1080, 330, slope)).toBe(false);
+  });
+
+  it('has room for every line of wooden poles of a far chunk, each with all its wires (#302)', () => {
+    let most = 0;
+    for (let s = 0; s < 20; s++) {
+      for (let f = 0; f < 20; f++) {
+        const lines = poleLinesIn(s * 7919 + 3, f * 1600, (f + 1) * 1600);
+        most = Math.max(most, lines.length);
+        for (const line of lines) {
+          const w = new RibbonWriter(new Float32Array(9000), new Float32Array(9000), new Uint16Array(9000));
+          writePoleLine(w, line, f * 1600);
+          expect(w.vertices).toBeLessThanOrEqual(POLE_LINE_VERTICES);
+          expect(w.indices).toBeLessThanOrEqual(POLE_LINE_PIECES * 12);
+        }
+      }
+    }
+    expect(most).toBeGreaterThan(2);
+    expect(most).toBeLessThanOrEqual(MAX_POLE_LINES);
   });
 });

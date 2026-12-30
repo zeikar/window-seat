@@ -2242,7 +2242,7 @@ export const RIDGE_SKY_LIFT = 1;
  * hills of its own size, its foot in the haze of its own valley, so the haze parts each layer
  * from the one in front of it.
  */
-export const RIDGE_FOOT_HAZE_M = 200;
+export const RIDGE_FOOT_HAZE_M = 175;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 /**
  * A mountain (#272; world/mountains.ts) stands clear of the haze the plain's ridges lie in: between the first two heights
@@ -3339,11 +3339,12 @@ export const MAX_TREE_CARDS = { flat: 1680, crowns: 240 } as const;
  * The wooded ridges' crowns (render/vegetation/ridgeCrowns.ts), for each ridge layer that has them,
  * the nearest first: the metres along the line a card, and between two rows towards the line; the
  * most rows; a card's height from the scrub to the old stands (m), how long a stand is (m), and how far its
- * light and shade draw together (0–1), so a wood quietens with distance.
+ * light and shade draw together (0–1), so a wood quietens with distance; and how far its greens go over to the ridge's own paint
+ * (0–1; palette.ts, ridge), which is bluer, so the hills go from green to blue in clear steps (#302).
  */
-export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number; readonly calm: number }[] = [
-  { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15 },
-  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.45 },
+export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number; readonly calm: number; readonly blue: number }[] = [
+  { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15, blue: 0.1 },
+  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.45, blue: 0.5 },
 ];
 /**
  * The rows of treetops laid over the wooded ridges' slopes between and below their cards
@@ -3356,7 +3357,7 @@ export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
  * `alongM`), and without this much of their foot, where the slope shows the same woods.
  */
 export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 146, over 300 seeds the bay of seed 114 near 51 200 m. */
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 146, over 300 seeds the bay of seed 114 near 51 200 m; or a village's trees (world/farVillages.ts), a hundred and more, which never stand by a bay. */
 export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
@@ -3406,6 +3407,8 @@ export const LANDUSE_SNAP_M = 40;
  * earth, its sides little more than a step out of the grass.
  */
 export const LANDUSE_TRACK_WIDTH_M = 3;
+/** Its two wheel ruts: how far off its middle each lies, and half its width, as shares of its own width. */
+export const TRACK_RUTS = { at: 0.27, half: 0.125 } as const;
 export const LANDUSE_TRACK_TOP_M = 0.06;
 /**
  * Where a cross track starts across the line (m): it runs in over the near band's grass to just
@@ -3561,6 +3564,72 @@ export const PYLON = {
   wireSegments: 6,
   /** Past this far out (m) its towers and wires are drawn plainer. */
   plainM: 420,
+} as const;
+
+/**
+ * Wooden power poles beside some of the farm tracks that run out between fields (#302; world/trackPoles.ts): this share of
+ * them, never two running. The first stands `firstM` from the line, beyond the railway's own poles and wires, with a stay; the others
+ * follow about `spacingM` apart, `strayM` at most off it, `besideM` off the track's edge, out over the plain to a village there or
+ * into the woods at the hills' foot (`woodsM`), where those stand at least `hideM` high. A pole carries a cross arm, `armM` to either side and
+ * `armDownM` below its top, and a wire on each insulator there, `wiresM` from its middle, that sags by `sag` of its span.
+ */
+export const TRACK_POLES = {
+  share: 0.8,
+  firstM: 18.5,
+  spacingM: 28,
+  strayM: 1.6,
+  besideM: 0.38,
+  woodsM: 292,
+  hideM: 7,
+  heightM: [7.3, 8.1],
+  armM: 0.78,
+  armDownM: 0.42,
+  wiresM: [-0.68, 0.2, 0.68],
+  insulatorM: 0.17,
+  radiusM: [0.14, 0.095],
+  wireRadiusM: 0.012,
+  sag: 0.024,
+  stayM: 3.6,
+} as const;
+/**
+ * A shrine's grove out in the fields (#302; world/fieldGrove.ts): one at most in a segment of the line (LINE_SEGMENT_M), in this share
+ * of those with room, `lengthM` long at the end of a block's middle row, at least `leastDepthM` deep. Its old trees
+ * stand on a rise behind a wall of stone, `riseM` high, `apronM` in from its front, their tops `treeM` up.
+ */
+export const FIELD_GROVE = {
+  share: 0.85,
+  lengthM: [42, 50],
+  /** Clear of a station, a tunnel and a bridge, and of its segment's ends (m). */
+  clearM: 260,
+  endM: 330,
+  leastDepthM: 33,
+  apronM: 5.6,
+  riseM: [1.1, 1.5],
+  edgeM: 1.4,
+  pathM: 2,
+  treeM: [16, 22.5],
+  gateScale: 1.6,
+  hallScale: 1.35,
+  lantern: { height: 1.9, width: 0.86, lightM: 1.42 },
+  steps: { width: 3, runM: 0.36 },
+} as const;
+/**
+ * A village at the foot of the woods, beyond the middle band (#302; world/farVillages.ts): one at most in a far slot's length of the
+ * line, in this share of those that are fields there, `lengthM` long. Its houses stand in rows, the first from `nearM` out, the others `rowM` behind,
+ * about `pitchM` apart along each, with trees behind and between them, and a flowering one here and there.
+ */
+export const FAR_VILLAGE = {
+  share: 0.8,
+  lengthM: [240, 430],
+  nearM: [186, 212],
+  rowM: 15,
+  rows: 3,
+  pitchM: 15.5,
+  filled: [0.8, 0.72, 0.55],
+  scale: [1, 1.24],
+  beltM: [8, 12.5],
+  bushM: [2.4, 4.4],
+  blossomM: [2.8, 4.4],
 } as const;
 
 /**

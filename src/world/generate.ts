@@ -43,6 +43,8 @@ import type { Prop } from './props';
 import { cuttingsIn, generateCuttingPlants, type Cutting } from './cutting';
 import { generateRiverside, type RiverPart } from './riverside';
 import { generateBridgeParts, generateRivers, landSpans, type BridgePart, type RiverValley } from './river';
+import { generateGroves, type GroveScene } from './fieldGrove';
+import { generateTrackPoles, type FieldPole } from './trackPoles';
 import { generateShrines, type ShrinePart } from './shrine';
 import { stationProps, stationTrees, type StationProp } from './stations';
 import { trackRise } from './rise';
@@ -273,6 +275,10 @@ export interface ChunkDescription {
     yardPlants: Tree[];
     /** The gates and halls of the hamlets' shrine groves (world/shrine.ts). */
     shrines: ShrinePart[];
+    /** The shrines' groves out in the fields: each one's walled rise and what stands there but its leaves, which are among `trees` (world/fieldGrove.ts). */
+    groves: GroveScene[];
+    /** The wooden power poles beside its farm tracks (world/trackPoles.ts). */
+    trackPoles: FieldPole[];
     /** The hill over every tunnel whose flanks reach into the chunk (world/tunnel.ts). */
     tunnelHills: TunnelHill[];
     /** The trees on it that the train can see (world/hillWoods.ts). */
@@ -482,6 +488,14 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
       for (const box of cutByLand([p.farm.yard], p.x0, p.x1, p.lateral0, p.lateral1)) strip(p, box, p.kind);
       continue;
     }
+    if (p.sacred) {
+      // A shrine's grove in the fields: rough grass before it with the path through, and the wood's floor under its trees.
+      const { apron, path } = p.sacred;
+      for (const box of path) strip(p, box, 'yard');
+      for (const box of cutByLand(path, apron.x0, apron.x1, apron.lateral0, apron.lateral1)) strip(p, box, 'farm');
+      strip(p, { ...p, lateral0: apron.lateral1 }, p.kind);
+      continue;
+    }
     if (!p.lot) {
       strip(p, p, p.kind);
       continue;
@@ -624,6 +638,8 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       hamletEdges,
       ...generateYards(s, start, end, hamletEdges),
       shrines: generateShrines(s, start, end),
+      groves: generateGroves(s, start, end),
+      trackPoles: generateTrackPoles(s, start, end),
       tunnelHills: generateTunnelHills(s, start, length),
       hillTrees: generateHillWoods(s, start, length),
       roads: land.roads,

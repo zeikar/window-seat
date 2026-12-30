@@ -35,6 +35,7 @@ import { doorX, houseLook, houseRidge, laundrySpots, type HouseLook, type HouseS
 import { landUseIn, lotCharacter, overlapsAny, parcelRow, type LandBox, type LandParcel } from './landuse';
 import type { LineFeature } from './line';
 import { plotContent, propBox, type Prop } from './props';
+import { groveTrees } from './fieldGrove';
 import { shrineTrees } from './shrine';
 import { tunnelHillReach } from './tunnel';
 
@@ -236,6 +237,7 @@ export function generateVillage(seed: number, start: number, end: number): Villa
       keep(all.farmThings, out.farmThings);
     }
     if (p.shrine) keep(shrineTrees(seed, p, p.shrine), out.trees);
+    if (p.sacred) keep(groveTrees(seed, p, p.sacred), out.trees);
     if (p.plot) {
       const own = plotContent(seed, p, p.plot);
       keep(own.props, out.props);

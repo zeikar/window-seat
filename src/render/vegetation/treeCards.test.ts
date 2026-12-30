@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { BAY_LOOKS, coastFeaturesIn } from '../../world/coastFeatures';
+import { farVillageFrom } from '../../world/farVillages';
 import type { Tree } from '../../world/forests';
 import { generateChunk, generateChunkRidges } from '../../world/generate';
 import { nextStop } from '../../world/line';
@@ -275,15 +276,23 @@ describe('the ridges\' crowns (#136)', () => {
   it('stand on their hill and draw nothing below its foot', () => {
     crowns.build(far(7, 0));
     const a = crowns.object.instanceMatrix.array;
+    // A village beyond the fields (#302) has its trees first, before the hills.
+    const village = farVillageFrom(7, 0)!.trees.length;
+    expect(village).toBeGreaterThan(20);
     for (let i = 0; i < crowns.object.count; i++) {
       expect(a[i * 16 + 1]! + a[i * 16 + 5]!).toBeGreaterThan(0);
-      expect(a[i * 16 + 2]).toBeLessThan(-200);
+      expect(a[i * 16 + 2]).toBeLessThan(i < village ? -150 : -200);
     }
   });
 
   it('sink away with their hill towards the sea', () => {
     const inland = far(7, 0);
     crowns.build({ ...inland, chunks: inland.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => 0) })) })) });
+    // The village before it stays.
+    expect(crowns.object.count).toBe(farVillageFrom(7, 0)!.trees.length);
+    const plain = far(7, FAR_CHUNK_SPAN);
+    expect(farVillageFrom(7, plain.start)).toBeNull();
+    crowns.build({ ...plain, chunks: plain.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => 0) })) })) });
     expect(crowns.object.count).toBe(0);
     expect(crowns.object.visible).toBe(false);
   });

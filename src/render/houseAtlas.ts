@@ -77,6 +77,11 @@ const PAINT = {
   mortar: VILLAGE.mortar[1],
   footing: VILLAGE.footing[1],
   tin: VILLAGE.tinBlue[1],
+  pole: VILLAGE.pole[1],
+  poleDark: VILLAGE.pole[0],
+  oldWoodDeep: VILLAGE.oldWood[0],
+  oldWoodShade: VILLAGE.oldWood[1],
+  oldWood: VILLAGE.oldWood[2],
 } as const satisfies Record<string, number>;
 export type HousePaint = keyof typeof PAINT;
 const PAINT_NAMES = Object.keys(PAINT) as HousePaint[];
