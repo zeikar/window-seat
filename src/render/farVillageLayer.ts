@@ -47,7 +47,8 @@ export function createFarVillageGeometry(): { geometry: BufferGeometry; writer: 
 export const farVillageLayer: LayerKind<FarChunk> = {
   name: 'far-villages',
   setup({ look, textures }) {
-    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, ink: 'solid', glow: WINDOW_GLOW, lamps: { kinds: HOUSE_LAMPS } });
+    // No ink: they stand past where the depth edges fade out (EDGE_FADE_FAR_M).
+    const material = createSurfaceMaterial(look, 'kawara', { map: textures.kawara, glow: WINDOW_GLOW, lamps: { kinds: HOUSE_LAMPS } });
     return {
       create(): FeatureLayer<FarChunk> {
         const object = new Group();

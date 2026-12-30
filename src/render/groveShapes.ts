@@ -5,6 +5,7 @@ import { TRACK_POLE_M } from '../world/trackPoles';
 import { BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV, type KawaraBand } from './bake';
 import type { EdgeWriter } from './hamletEdges';
 import { housePaint } from './houseAtlas';
+import { NO_INK_U } from './surface';
 import { bar, block, ShapeBuilder } from './villages';
 
 /*
@@ -129,7 +130,7 @@ const MAKE: Readonly<Record<GroveShapeKind, () => BufferGeometry>> = { toriiSton
 export const GROVE_SHAPE_KINDS = Object.keys(MAKE) as GroveShapeKind[];
 export const groveShape = (kind: GroveShapeKind): BufferGeometry => MAKE[kind]();
 
-/** A wooden pole with its cross arm, a brace either side, and an insulator under each wire. */
+/** A wooden pole with its cross arm, a brace either side, and an insulator under each wire. No line round it, as round no pole: a few pixels across, it would swallow the rest. */
 function trackPole(): BufferGeometry {
   const { armM, armDownM, wiresM, insulatorM, radiusM } = TRACK_POLES;
   const b = new ShapeBuilder();
@@ -146,7 +147,10 @@ function trackPole(): BufferGeometry {
     limb(b, [x, arm, 0.13], [x, arm + insulatorM * 0.45, 0.13], 0.075, 0.075, 6, 'plaster');
     limb(b, [x, arm + insulatorM * 0.45, 0.13], [x, arm + insulatorM + 0.03, 0.13], 0.055, 0.035, 6, 'plaster');
   }
-  return b.geometry();
+  const g = b.geometry();
+  const uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + NO_INK_U);
+  return g;
 }
 
 const [BLOCKS_V0, BLOCKS_V1] = kawaraBandV('blocks');

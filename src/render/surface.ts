@@ -133,6 +133,11 @@ export const LAMP_MOMENTS = 32;
 export const LAMP_EARLY = 4;
 const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
 const LAMP_U = 64;
+/**
+ * Added to `u`, a surface's vertex takes no ink where its material has some: a thing too thin for a line round it,
+ * in the mesh of others that have one. A whole number, so the map's repeat reads the same texel; far past any repeat of its own.
+ */
+export const NO_INK_U = 1024;
 
 /** The moments before the evening's, as {@link lampU} takes them: from −1 up to 0, which is the evening's first. */
 export const EARLY = -1;
@@ -729,7 +734,7 @@ void main() {
   #endif
 
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * step(vUv.x, ${NO_INK_U / 2}.0) * (1.0 + gl_FragCoord.w));
   #ifdef TONE_MAPPING
     // Drawn straight to the canvas (Low), which no final pass reads: the page would show through (#143).
     gl_FragColor.a = 1.0;
