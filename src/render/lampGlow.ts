@@ -27,8 +27,8 @@ type Light = LampLight | FireworkLight;
 const LIGHTS: Readonly<Record<Light, number>> = { ...LAMP_LIGHTS, ...FIREWORK_LIGHTS };
 const COLOURS = Object.keys(LIGHTS) as Light[];
 const TAG = 16;
-/** The hour's lampsOn over which the lamps' night comes: none of it at dusk. */
-const NIGHT_FROM = [0.45, 0.7] as const;
+/** The hour's lampsOn over which the lamps' night comes: none of it at dusk, nor at a rainy one, whose lamps are on early. */
+const NIGHT_FROM = [0.75, 0.95] as const;
 /** By night a pool is this much stronger and wider than at dusk. */
 const NIGHT_POOL = { stronger: 0.15, wider: 0.25 } as const;
 const f = (x: number): string => x.toFixed(3);
