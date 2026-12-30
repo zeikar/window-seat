@@ -34,7 +34,7 @@ for (const quality of ['low', 'medium'] as const) {
     const problems = watchProblems(page);
     await page.goto(`./?seed=7&freeze=500&quality=${quality}`);
     await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
-    // The trees out of view, which the first forty frames or so would paint.
+    // The trees out of view, which the ride's first frames would paint, one each.
     await page.evaluate(() => window.__windowSeat!.paintTrees());
     await postersPrinted(page);
     await waitFrames(page, 2);
@@ -45,9 +45,12 @@ for (const quality of ['low', 'medium'] as const) {
     // The trees in view are there with the first frame, and the others are painted over the next, as
     // at the start: till then a few edges in view, next to one of theirs in the atlas, are off by 1 in 255.
     await waitFrames(page, 2);
-    // By its own painting alone: paintTrees would hide one that never came. Those forty frames are waited for in two halves, for a slow machine.
-    await waitFrames(page, 20);
-    await waitFrames(page, 20);
+    // They were lost with the context, and come back one a frame by themselves; the rest of them at once, not to wait for sixty frames and more.
+    const left = await page.evaluate(() => window.__windowSeat!.treesLeft);
+    expect(left).toBeGreaterThan(10);
+    await waitFrames(page, 3);
+    expect(await page.evaluate(() => window.__windowSeat!.treesLeft)).toBeLessThanOrEqual(left - 3);
+    await page.evaluate(() => window.__windowSeat!.paintTrees());
     await expect.poll(() => digest(page), { message: 'outside', ...RENDER_WAIT }).toBe(outside);
     expect(await page.evaluate(() => window.__windowSeat!.memory)).toMatchObject({ programs, textures });
 

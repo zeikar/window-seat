@@ -368,6 +368,8 @@ export interface DebugHandle {
    * each may shift the edge of one in view, its neighbour in the atlas, by a level.
    */
   paintTrees(): void;
+  /** How many of the trees' pictures are still to come. */
+  readonly treesLeft: number;
   /**
    * The line's next feature of a kind for this seed (world/line.ts, nextFeature): the first that
    * starts at or after `from` (m), as plain data (world distances), or null when none comes
@@ -914,6 +916,9 @@ export function installDebugHandle(
         }
       }
       return out;
+    },
+    get treesLeft() {
+      return treePainter(look).unpainted;
     },
     paintTrees() {
       const painter = treePainter(look);
