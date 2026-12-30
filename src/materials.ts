@@ -872,7 +872,17 @@ export const RAIN_STREAK = {
   shutter: 1 / 36,
   fall: 9,
   blown: 20,
-  skyward: 0.6,
+  skyward: 0.4,
+} as const;
+
+/**
+ * The break in the rain's cloud as the sky has it (#304, render/Sky.ts; where it stands is config.ts's RAIN_GAP), in the view's tangents: `half`: how far to either side of its middle it is
+ * drawn at all, `down` how far under the horizon and `over` how many of its half heights up; `tilt`: how far it slants; `masses`: how often the painted masses its edge is
+ * torn after come round in the view, `from` which place in them on, and `torn` how deep; `least`: how much of it there is as it opens, `comes` over how much of that it comes out; `edge`, `bright`: how far in its edge is
+ * whole and its light full; `about`, `lit`: how far the cloud round it is lit, and how much; `levels`: the light at the edge and within; `shafts`: how much the shafts hide of the sky.
+ */
+export const GAP_SKY = {
+  half: 0.5, down: -0.02, over: 3.4, tilt: 0.2, masses: [0.55, 5.8], from: 0.21, torn: 2.3, least: -0.5, comes: 0.25, edge: 0.35, bright: 1.5, about: 1.3, lit: 0.4, levels: [0.9, 1.35], shafts: 0.6,
 } as const;
 
 /**

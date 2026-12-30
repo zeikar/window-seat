@@ -548,9 +548,10 @@ export interface RainLane extends CloudLane {
   readonly comes: readonly [number, number];
 }
 export const RAIN_LANES: readonly RainLane[] = [
-  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5], salt: 5 },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5], salt: 6 },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4], salt: 7 },
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [3.5, 5.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.62], comes: [0.2, 0.5], salt: 5 },
+  { kind: 'tower', pitchDeg: 45, jitterDeg: 10, share: 1, scale: [0.9, 1.3], footDeg: [6, 8.5], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.25, 0.5], comes: [0.1, 0.5], salt: 6 },
+  { kind: 'tower', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [1, 1.5], footDeg: [9.5, 12], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.1, 0.35], comes: [0, 0.4], salt: 7 },
+  { kind: 'wisp', pitchDeg: 24, jitterDeg: 8, share: 0.8, scale: [1.2, 2], footDeg: [4.5, 9], driftDegPerKm: 4.4, windDegPerMin: 3, haze: 0, opacity: 1, tone: [0.45, 0.75], comes: [0.2, 0.5], salt: 9 },
 ];
 /** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
 export const RAIN_STRETCH = 1.8;
@@ -2298,6 +2299,30 @@ export const RIDGE_FOOT_HEIGHT = 0.5;
  * before the near one, whose trees stand in the plain, `climb` of what it is beyond `fromM`. Along the line it comes round every `wrapM`.
  */
 export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [60, 340], waverM: 26, fieldShare: 0.5, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13 } } as const;
+/**
+ * A shower's mist (#304; render/atmosphere/rainAir.ts), in the place of those banks: shreds that hang in the woods between one ridge and the next and climb
+ * them in tongues, leaning by `lean` cells over the bank's height. `full`: how high the bank stands on the whole, in its own heights (`ridge` times an evening's before a ridge, at least
+ * `leastM`; `fieldTopM` over the fields), `broad`, `torn` and `fine` how far its top strays from that at three sizes, `soft` how soft its edge is. The broadest is `cellM` near by
+ * and before the far ridges (m), a whole part of LAND_MIST.wrapM.
+ */
+export const RAIN_MIST = { full: 0.62, broad: 2.1, torn: 0.85, fine: 0.35, soft: 0.95, lean: 0.35, cellM: [80, 200], farM: 700, ridge: 2.1, leastM: 8, fieldTopM: 12, fieldFromM: [130, 330], fieldShare: 0.6 } as const;
+/**
+ * Where the cloud breaks open (#304; render/atmosphere/rainAir.ts, render/Sky.ts), in the view: tangents across from the window's middle and up over
+ * the horizon. Its middle stands `at`, right of the middle, clear of the window's upper edge and near enough to show in an upright phone's window;
+ * `half` its half width and height; and as the `slit` it is by dusk (Palette.gapSlit), low over the hills.
+ * - `shafts`: how far they lean and spread as they fall, each beam's middle, half width (in the gap's own) and strength, how far under the
+ *   gap they are there and over which height they end, how strong they are, and from how far off a thing stands behind them (m);
+ * - `land`: the lit patch's half width, and by how much its edge is torn, from where to where (m), how strong it is, and how much of it lies on everything;
+ * - `path`: the half width of its light on the water, far off and close by, how `full` it is against the waves, and how strong.
+ */
+export const RAIN_GAP = {
+  at: [0.36, 0.158],
+  half: [0.22, 0.045],
+  slit: { at: [0.33, 0.085], half: [0.26, 0.016] },
+  shafts: { lean: 0.62, spread: 1.6, beams: [[-0.88, 0.2, 0.55], [-0.48, 0.22, 1], [-0.06, 0.14, 0.6], [0.3, 0.26, 1], [0.8, 0.17, 0.6]], from: [-0.01, 0.05], to: [-0.03, 0.05], level: 0.75, beforeM: [210, 620] },
+  land: { half: [0.05, 0.26], torn: 0.035, fromM: [30, 130], toM: [380, 900], level: 2.3, breath: 0.15 },
+  path: { half: [0.1, 0.22], full: 0.08, level: 0.8 },
+} as const;
 /**
  * A mountain (#272; world/mountains.ts) stands clear of the haze the plain's ridges lie in: between the first two heights
  * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth. There it has the hour's own

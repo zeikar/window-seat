@@ -212,6 +212,7 @@ const engine = new Engine({
     day.update(dt, engine.ride.distance, engine.ride.speed);
     hour.overcast(weather.overcast, weather.switching);
     hour.update();
+    look.uniforms.uGap.value.x = weather.opening;
     // The other train first: the carriage's light follows it.
     meeting.update(engine.ride, motion.reduced);
     world.otherTrain.front = meeting.front;

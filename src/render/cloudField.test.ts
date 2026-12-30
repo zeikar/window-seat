@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, SUN_DISC_RADIUS_DEG } from '../config';
 import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY } from '../palette';
-import { CLOUD_PLACE_SIZE, CloudField, isSoft } from './cloudField';
+import { CLOUD_PLACE_SIZE, CloudField, GAP_LANE, isSoft } from './cloudField';
 import { CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
 
 type Cloud = ReturnType<CloudField['clouds']>[number];
@@ -262,6 +262,22 @@ describe('the clouds’ places', () => {
         }
       }
     }
+  });
+
+  it('have the gap drawn after them all while the sky breaks open, and only then (#304)', () => {
+    const field = new CloudField(7);
+    field.closing = true;
+    field.look(0, 40, -16, 16, field.move(500, 0));
+    const [n, places] = [field.inView, field.view.places.slice()];
+    field.opening = true;
+    expect(field.look(0, 40, -16, 16, false)).toBe(true);
+    expect(field.inView).toBe(n + 1);
+    expect(field.view.places[n * CLOUD_PLACE_SIZE + 3]).toBe(GAP_LANE);
+    expect(field.view.places.subarray(0, n * CLOUD_PLACE_SIZE)).toEqual(places.subarray(0, n * CLOUD_PLACE_SIZE));
+    expect(field.look(0, 40, -16, 16, false)).toBe(false);
+    field.opening = false;
+    expect(field.look(0, 40, -16, 16, false)).toBe(true);
+    expect(field.inView).toBe(n);
   });
 
   it('are written over in place: a move makes no new arrays, and says when a place changed', () => {

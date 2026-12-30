@@ -25,6 +25,7 @@ import {
   RICE,
   RIDGE_CLEAR,
   LAND_MIST,
+  RAIN_MIST,
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
@@ -790,7 +791,10 @@ vec3 ridgeWood(vec3 color, vec3 paint, float share) {
 }
 
 vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
-  vec3 dir = normalize(world - cameraPosition);
+  vec3 ray = world - cameraPosition;
+  float dist = length(ray);
+  vec3 dir = ray / dist;
+  if (uGap.x > 0.0) color = gapOnLand(color, ray, dist);
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
   float through = exp(-(fog.x + foot));
   float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
@@ -800,8 +804,12 @@ vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
   if (uMist.x > 0.0) {
     float depth = -world.z;
     float top = max(1.0, min((depth - ${LAND_MIST.ridge.fromM.toFixed(1)}) * ${LAND_MIST.ridge.climb.toFixed(4)}, depth * ${LAND_MIST.ridge.rise.toFixed(4)}));
-    color = mix(color, mistLight(sunward), uMist.x * mistBank(world.x, height / top));
+    float lies = uOvercast < 1.0 ? (1.0 - uOvercast) * mistBank(world.x, height / top) : 0.0;
+    // In a shower it climbs them in shreds.
+    if (uOvercast > 0.0) lies += uOvercast * mistShreds(world.x, height / max(${RAIN_MIST.ridge.toFixed(2)} * top, ${RAIN_MIST.leastM.toFixed(1)}), depth < ${RAIN_MIST.farM.toFixed(1)} ? ${RAIN_MIST.cellM[0].toFixed(1)} : ${RAIN_MIST.cellM[1].toFixed(1)});
+    color = mix(color, mistLight(sunward), uMist.x * lies);
   }
+  if (uGap.x > 0.0) color = gapInAir(color, ray, dist);
   return color;
 }
 `;

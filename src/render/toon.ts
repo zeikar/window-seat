@@ -48,6 +48,10 @@ export interface LookUniforms {
   /** The low mist (render/atmosphere/aerial.ts, mistBank): how much of it there is at its thickest, and the place on the land at the origin (m, within LAND_MIST.wrapM); and its light, away from the sun and towards it. */
   uMist: IUniform<Vector2>;
   uMistSky: IUniform<Color[]>;
+  /** The break in a shower's cloud (#304; render/atmosphere/rainAir.ts): how far it is open now, how much of a slit it is at the hour and how strong its light; that light; and what the lit land gains by it. */
+  uGap: IUniform<Vector3>;
+  uGapLight: IUniform<Color>;
+  uGapLand: IUniform<Color>;
   uRamp: IUniform<Texture>;
   uGroundHaze: IUniform<Color>;
   uSkyAway: IUniform<Color[]>;
@@ -239,6 +243,9 @@ export function createLook(palette: Palette): Look {
     uFogMax: { value: 0 },
     uMist: { value: new Vector2() },
     uMistSky: { value: [new Color(), new Color()] },
+    uGap: { value: new Vector3() },
+    uGapLight: color(),
+    uGapLand: color(),
     uRamp: { value: ramp },
     uGroundHaze: color(),
     uSkyAway: colors(palette.skyAway),
@@ -332,6 +339,10 @@ function writeAerial(u: LookUniforms, palette: Palette): void {
   u.uMist.value.x = palette.mist;
   u.uMistSky.value[0]!.set(palette.mistAway);
   u.uMistSky.value[1]!.set(palette.mistSunward);
+  u.uGap.value.y = palette.gapSlit;
+  u.uGap.value.z = palette.gapLevel;
+  u.uGapLight.value.set(palette.gapLight);
+  u.uGapLand.value.set(palette.gapLand);
 }
 
 const setColors = (target: IUniform<Color[]>, list: readonly number[]): void => {
@@ -462,6 +473,7 @@ uniform vec3 uRampLevels;
 uniform float uRimIntensity;
 uniform float uEdgeLight;
 uniform float uSpecularIntensity;
+uniform float uOvercast;
 `;
 
 /**

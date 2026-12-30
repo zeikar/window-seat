@@ -40,7 +40,9 @@ import {
 } from '../config';
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
-import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, SKY_LANES } from './cloudField';
+import { GAP_SKY } from '../materials';
+import { GAP_GLSL } from './atmosphere/rainAir';
+import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, GAP_LANE, SKY_LANES } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { STARS_GLSL } from './stars';
@@ -141,6 +143,9 @@ void main() {
 
 const LANES = SKY_LANES.length;
 
+/** Where the gap in the rain's cloud takes its torn edges from: the inside of one tower's painting (its left, bottom, width and height in the atlas). */
+const GAP_TILE = ((t) => [(t.x + 0.16 * t.width) / CLOUD_ATLAS_WIDTH, (t.y + 0.12 * t.height) / CLOUD_ATLAS_HEIGHT, (0.66 * t.width) / CLOUD_ATLAS_WIDTH, (0.5 * t.height) / CLOUD_ATLAS_HEIGHT])(CLOUD_TILES[4]!);
+
 /** GLSL's smoothstep between two constants, without its division. */
 const eased = (from: number, to: number, x: string): string => `eased((${x} - ${glsl(from)}) * ${glsl(1 / (to - from))})`;
 const glsl = (x: number): string => {
@@ -160,7 +165,6 @@ attribute vec4 aTile;
 attribute vec4 aLook;
 uniform float uSlid[${LANES}];
 uniform float uDiscOut;
-uniform float uOvercast;
 // How low and how high each tile's cloud reaches at each edge of the strip (trimClouds).
 uniform vec2 uTrim[${CLOUD_TILES.length * (CLOUD_COLUMNS + 1)}];
 varying vec2 vUv;
@@ -172,7 +176,18 @@ varying vec3 vAir;
 varying vec3 vBurn;
 varying vec3 vThin;
 
+${GAP_GLSL}
+
 void main() {
+  if (aPlace.w < ${glsl(GAP_LANE + 0.5)}) {
+    // The break in the rain's cloud (#304), and what falls from it before the sky: a piece of the view that stays where the window shows it. vUv is the place in it.
+    vec4 gap = gapPlace(uGap.y);
+    vUv = gap.xy + vec2((uv.x - 0.5) * ${glsl(2 * GAP_SKY.half)}, mix(${glsl(GAP_SKY.down)}, gap.w * ${glsl(GAP_SKY.over)}, uv.y) - (1.0 - uv.y) * gap.y);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(normalize(vec3(vUv, -1.0)) * ${CLOUD_DISTANCE_M.toFixed(1)}, 1.0);
+    gl_Position.z = gl_Position.w * 0.999999;
+    vLook = vec3(0.0, 0.0, 4.0); // palette-guard: not a colour
+    return;
+  }
   int tile = int(aLook.z);
   // The lanes that close the sky over (#189): there are none under a clear one, and behind a closed one none of its own.
   bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)};
@@ -250,11 +265,53 @@ varying vec3 vLook;
 varying vec3 vAir;
 varying vec3 vBurn;
 varying vec3 vThin;
+${GAP_GLSL}
+
+// Where a pixel of the gap lies from its middle, level with its slant.
+vec2 fromGap() {
+  vec2 off = vUv - gapPlace(uGap.y).xy;
+  off.y -= ${glsl(GAP_SKY.tilt)} * off.x;
+  return off;
+}
+
+// Its edges are torn after the painted masses of one great tower, over and over, each way round in turn.
+vec2 tornAfter(vec2 off) {
+  vec2 round = abs(fract(off * vec2(${GAP_SKY.masses.map(glsl).join(', ')}) + ${glsl(GAP_SKY.from)}) * 2.0 - 1.0);
+  return vec2(${GAP_TILE.map(glsl).slice(0, 2).join(', ')}) + vec2(${GAP_TILE.map(glsl).slice(2).join(', ')}) * round;
+}
+
+// The gap: brightest within, its edges lit; and its shafts before the sky under it.
+void paintGap(float mass) {
+  vec2 off = fromGap();
+  float broad = 0.5 + 0.3 * sin(9.0 * off.x + 24.0 * off.y + 0.6) + 0.2 * sin(19.0 * off.x - 43.0 * off.y);
+  float body = mix(${glsl(GAP_SKY.least)}, 1.0, uGap.x) - length(off / gapPlace(uGap.y).zw) + ${glsl(GAP_SKY.torn)} * (mix(mass, broad, 0.3) - 0.42);
+  float open = smoothstep(0.0, ${glsl(GAP_SKY.edge)}, body);
+  float within = smoothstep(${glsl(GAP_SKY.edge)}, ${glsl(GAP_SKY.bright)}, body);
+  float lit = smoothstep(${glsl(-GAP_SKY.about)}, 0.1, body);
+  float shafts = gapShafts(vUv) * ${glsl(GAP_SKY.shafts)};
+  float strong = uGap.z * smoothstep(0.0, ${glsl(GAP_SKY.comes)}, uGap.x);
+  float gapped = strong * max(open, ${glsl(GAP_SKY.lit)} * lit);
+  float cover = 1.0 - (1.0 - gapped) * (1.0 - strong * shafts);
+  if (cover < 0.003) discard;
+  vec3 color = uGapLight * mix(${glsl(GAP_SKY.levels[0])}, ${glsl(GAP_SKY.levels[1])}, within);
+  color = mix(mix(uCloudTop, uGapLight, 0.4), color, clamp(open + shafts, 0.0, 1.0));
+  gl_FragColor = vec4(color, cover);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
 
 void main() {
+  bool gap = vLook.z > 3.0;
   // The masses (render/cloudPaint.ts): the light under a high sun and a low one, the shade's
   // depth, and how far inside the outline.
-  vec4 t = texture2D(uClouds, vUv);
+  vec4 t = texture2D(uClouds, gap ? tornAfter(fromGap()) : vUv);
+  // One light, between the two the masses were painted under, and only then cut into shade, its
+  // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
+  float painted = mix(t.g, t.r, uCloudSun);
+  if (gap) {
+    paintGap(painted);
+    return;
+  }
   float cover = t.a;
   if (vLook.z < 0.5) {
     // Cut crisply, a pixel wide, at the outline; a wisp keeps its soft edge.
@@ -267,18 +324,16 @@ void main() {
   bool rain = vLook.z > 1.5;
   if (rain) {
     // All soft, its foot too: one mass passes into the next.
-    cover = eased(1.25 * t.a - 0.12) * eased(0.4 * vUp.y);
+    cover = eased(1.25 * t.a - 0.12) * eased(0.4 * vUp.y + 0.8 * (painted - 0.5));
   }
   // None below the horizon, where the haze ends.
   cover *= vLook.y * ${eased(-0.6, 0.4, 'vUp.x')};
   if (cover > 0.002) {
-    // One light, between the two the masses were painted under, and only then cut into shade, its
-    // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
-    float light = mix(t.g, t.r, uCloudSun) * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
+    float light = painted * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
     vec3 color;
     if (rain) {
       // Large and soft: how light it is as a whole, and the painted light only stirs that.
-      float tone = vLook.z - 2.0 + 0.34 * (light - 0.6);
+      float tone = vLook.z - 2.0 + 0.6 * (light - 0.45);
       color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.35, 'tone')});
       color = mix(color, uCloudEdge, ${eased(0.25, 0.55, 'tone')});
       color = mix(color, uCloudLit, ${eased(0.45, 0.75, 'tone')});
@@ -351,6 +406,8 @@ export class Sky {
   private readonly discOut: IUniform<number>;
   /** How far the sky is closed over (the look's, shared). */
   private readonly overcast: IUniform<number>;
+  /** The break in that (the look's, shared). */
+  private readonly gap: IUniform<Vector3>;
   private readonly shadows: IUniform<Vector2>;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
@@ -358,6 +415,7 @@ export class Sky {
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
     this.discOut = look.uniforms.uDiscOut;
     this.overcast = look.uniforms.uOvercast;
+    this.gap = look.uniforms.uGap;
     this.shadows = look.uniforms.uCloudAt;
 
     const domeMaterial = new ShaderMaterial({
@@ -502,6 +560,7 @@ export class Sky {
     this.time += dt;
     this.shadows.value.x = (distance + CLOUD_SHADOW.windMps * this.time) % CLOUD_SHADOW.wrapM;
     this.field.closing = this.overcast.value > 0;
+    this.field.opening = this.gap.value.x > 0;
     const rewritten = this.field.move(distance, this.time);
     if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
     // The view's angles, from the projection: a corner of it reaches farther round than its side.

@@ -1,5 +1,5 @@
 import { type IUniform, type ShaderMaterial, type Texture, Vector2, Vector4 } from 'three';
-import { WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
+import { RAIN_GAP, WATER_FAR_M, WATER_NEAR_M, WAVE_FINE, WAVES } from '../../config';
 import { CLOUD_IN_WATER, STILL_WATER, SURFACES, WATER_GLINT, WATER_PAINT, WATERS, type WaterKey } from '../../materials';
 import { WAVE_LAYER } from '../bakeMaps';
 import { ENV_MAP_GLSL, skyLightUniforms } from '../light/ibl';
@@ -97,7 +97,6 @@ vec3 waterPaint(vec3 dir, vec2 slope) {
 #ifdef CLOUD_WASH
 uniform float uStillPaint;
 uniform float uStars;
-uniform float uOvercast;
 // How far the wind ruffles the water here (0-1): set before waterShade.
 float ruffled = 0.0;
 ${STARS_GLSL}
@@ -167,6 +166,8 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   }
   #endif
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
+  // Under a break in the rain's cloud its light lies on the water in a silver path.
+  if (uGap.x > 0.0) color += uGapLight * (${f(RAIN_GAP.path.level)} * gapPath(ray, slope.x + slope.y));
 
   // Towards the sun: GGX's denominator (small where a facet mirrors the sun) as a
   // hard-edged path, its waves steeper than the reflection's, so it breaks into streaks, and

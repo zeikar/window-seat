@@ -8,7 +8,7 @@ import {
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   CAMERA_HEIGHT,
-  LAND_MIST,
+  LAND_MIST, RAIN_MIST,
   RIDGE_CLEAR,
   RIDGE_FOG_STEPS,
   RIDGE_FOOT_HAZE_M,
@@ -398,13 +398,21 @@ vec3 atmosphereBlend(vec3 color, vec3 sky, vec3 through) {    // atmosphereBlend
 }
 vec3 applyAtmosphere(vec3 color, vec3 ray) {                  // applyAtmosphere
   float dist = length(ray);
+  if (uGap.x > 0.0) color = gapOnLand(color, ray, dist);      // a shower's own light and air (rainAir.ts), none in clear weather
   if (dist <= ${AERIAL_START_M.toFixed(4)}) return color;
   vec3 through = atmosphereThrough(ray.y, dist);
   float sunward = dot(ray.xz, uSunFlat) / dist;
   color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
   float up = (ray.y + ${CAMERA_HEIGHT.toFixed(4)}) * ${(1 / LAND_MIST.fieldTopM).toFixed(4)};   // the low mist: mistBank
-  if (uMist.x > 0.0 && dist > ${LAND_MIST.fieldFromM[0].toFixed(4)} && up < 2.0) {
-    float lies = uMist.x * ${LAND_MIST.fieldShare.toFixed(4)} * smoothstep(${LAND_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist + ${LAND_MIST.waverM.toFixed(4)} * sin(${((2 * Math.PI * 19) / LAND_MIST.wrapM).toFixed(6)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
+  if (uOvercast > 0.0) {
+    if (uMist.x > 0.0 && dist > ${RAIN_MIST.fieldFromM[0].toFixed(4)}) {
+      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${CAMERA_HEIGHT.toFixed(4)}, 0.0) * ${(1 / RAIN_MIST.fieldTopM).toFixed(4)}, ${RAIN_MIST.cellM[0].toFixed(4)});
+      color = mix(color, mistLight(sunward), uMist.x * ${RAIN_MIST.fieldShare.toFixed(4)} * uOvercast * smoothstep(${RAIN_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist) * shreds);
+    }
+    if (uGap.x > 0.0) color = gapInAir(color, ray, dist);
+  }
+  if (uMist.x > 0.0 && uOvercast < 1.0 && dist > ${LAND_MIST.fieldFromM[0].toFixed(4)} && up < 2.0) {
+    float lies = (1.0 - uOvercast) * uMist.x * ${LAND_MIST.fieldShare.toFixed(4)} * smoothstep(${LAND_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist + ${LAND_MIST.waverM.toFixed(4)} * sin(${((2 * Math.PI * 19) / LAND_MIST.wrapM).toFixed(6)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
     color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
   }
   return color;
@@ -441,8 +449,10 @@ describe('the evening’s low mist (#303)', () => {
     RIDGE_LAYERS.forEach(({ depth }, i) => expect(tops[i]! / depth).toBeLessThanOrEqual(LAND_MIST.ridge.rise));
   });
 
-  it('is there in the clear golden hour alone, and only far off', () => {
-    for (const hour of [SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
+  it('is there in the golden hour alone while it is clear, and only far off', () => {
+    for (const hour of [SUMMER_DAY, DUSK, NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
+    // The rainy hours have the shreds of a shower in its place (rainAir.ts, #304).
+    for (const hour of [RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBeGreaterThan(0.3);
     expect(createLook(GOLDEN_HOUR).uniforms.uMist.value.x).toBeGreaterThan(0.3);
     // It begins past the verge and the first rows, and so thinly that no front shows: under a tenth of it 100 m off.
     const [from, to] = LAND_MIST.fieldFromM;
