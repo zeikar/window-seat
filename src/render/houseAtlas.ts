@@ -77,10 +77,16 @@ const PAINT = {
   mortar: VILLAGE.mortar[1],
   footing: VILLAGE.footing[1],
   tin: VILLAGE.tinBlue[1],
+  pole: VILLAGE.pole[1],
+  poleDark: VILLAGE.pole[0],
+  oldWoodDeep: VILLAGE.oldWood[0],
+  oldWoodShade: VILLAGE.oldWood[1],
+  oldWood: VILLAGE.oldWood[2],
 } as const satisfies Record<string, number>;
 export type HousePaint = keyof typeof PAINT;
-const PAINT_NAMES = Object.keys(PAINT) as HousePaint[];
-const PAINT_PX = 8;
+export const PAINT_NAMES = Object.keys(PAINT) as HousePaint[];
+/** How wide each is (texels): the atlas's width holds 36 of them. */
+const PAINT_PX = 7;
 
 /**
  * The glazed and fitted cells: band, first column and row in it, and size (texels). A window's cell is

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { InstancedBufferGeometry, Matrix4, Mesh, type ShaderMaterial, Vector2, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CHUNK_LENGTH, GRASS, GRASS_CREEP_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, WIND } from '../../config';
+import { CHUNK_LENGTH, GRASS, GRASS_CREEP_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, TRACK_RUTS, WIND } from '../../config';
 import { ACTIVE_PALETTE } from '../../palette';
 import { generateChunk, type ChunkDescription } from '../../world/generate';
 import { footprints } from '../../world/gauge';
@@ -114,6 +114,7 @@ describe('the grass table and placement', () => {
     const fringes = { valley: 0, wood: 0 };
     let checked = 0;
     let beans = 0;
+    let between = 0;
     for (const settings of [MEDIUM, HIGH, ULTRA]) {
       for (const chunk of CHUNKS) {
         const table = grassTable(chunk, settings);
@@ -133,6 +134,13 @@ describe('the grass table and placement', () => {
           if (c.x < 0 || c.x > chunk.length) fail(c, 'out of the chunk');
           if (roads.some(([x0, x1]) => c.x > x0 && c.x < x1)) fail(c, 'on a road');
           const on = land.find((r) => c.x > r.x0 && c.x < r.x1 && c.lateral > r.lateral0 && c.lateral < r.lateral1);
+          if (on && on.kind === 'track' && on.axis === 'across' && c.kind === GRASS_KIND.grass) {
+            // Down a farm track that runs away from the line it stands between the ruts and at the edges (#302), never in a rut.
+            const across = Math.abs((c.x - on.x0) / (on.x1 - on.x0) - 0.5);
+            if (Math.abs(across - TRACK_RUTS.at) < TRACK_RUTS.half) fail(c, 'in a rut');
+            between++;
+            continue;
+          }
           if (on) fail(c, `on a ${on.kind}`);
           if (c.kind === GRASS_KIND.fringe) {
             // The fringe alone grows over those edges, and no farther than it may (#194).
@@ -200,6 +208,7 @@ describe('the grass table and placement', () => {
     expect(problems).toEqual([]);
     expect(checked).toBeGreaterThan(100_000);
     expect(beans).toBeGreaterThan(10_000);
+    expect(between).toBeGreaterThan(1000);
     expect(fringes.valley).toBeGreaterThan(500);
     expect(fringes.wood).toBeGreaterThan(500);
   }, 60_000);

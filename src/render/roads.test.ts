@@ -10,6 +10,7 @@ import {
   LANDUSE_TRACK_TOP_M,
   NEAR_GROUND_OUTER,
   POLE_RADIUS,
+  TRACK_RUTS,
 } from '../config';
 import { LAND } from '../palette';
 import { generateChunk, type ChunkDescription } from '../world/generate';
@@ -361,7 +362,7 @@ describe('what keeps off the lanes, farm tracks and ditches', () => {
     expect(trees).toBeGreaterThan(5000);
   }, 120_000);
 
-  it('no grass clump stands on one, over 200 seeds', () => {
+  it('no grass clump stands on one, but between the ruts and at the edges of a farm track away from the line (#302), over 200 seeds', () => {
     const problems: string[] = [];
     let clumps = 0;
     for (let s = 0; s < 200; s++) {
@@ -375,6 +376,7 @@ describe('what keeps off the lanes, farm tracks and ditches', () => {
         if (!c) continue;
         clumps++;
         const b = land.find((r) => c.x > r.x0 && c.x < r.x1 && c.lateral > r.lateral0 && c.lateral < r.lateral1);
+        if (b && b.kind === 'track' && b.axis === 'across' && Math.abs(Math.abs((c.x - b.x0) / (b.x1 - b.x0) - 0.5) - TRACK_RUTS.at) >= TRACK_RUTS.half) continue;
         if (b && problems.length < 20) problems.push(`seed ${seed} chunk ${chunk.index}: clump ${i} at ${c.x}, ${c.lateral} on ${JSON.stringify(b)}`);
       }
     }

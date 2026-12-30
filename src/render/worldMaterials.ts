@@ -35,6 +35,7 @@ import {
   WOOD_FLOOR,
   WAYSIDE_GROUND,
   WIND_WAVES,
+  TRACK_RUTS,
 } from '../config';
 import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
@@ -197,6 +198,18 @@ float band(float d, float w) {
   return 1.0 - smoothstep(w - aa, w + aa, abs(d));
 }
 
+// How bare a farm track is at a place across it (-0.5 to 0.5) and along it (m): two wheel ruts of trodden earth, their edges eaten
+// into by the grass between them and beside them, here more and there less (grain: the grass's own, 0 to 1). Their
+// width is no less than two pixels' of so narrow a thing, so that far off they pale into the grass and never crawl.
+float trackEarth(float across, float along, float grain) {
+  float side = across < 0.0 ? 0.0 : 2.1;
+  float wander = 0.016 * sin(0.8 * along + side) + 0.013 * sin(2.3 * along + 2.0 * side) + 0.01 * sin(5.9 * along - side);
+  float aa = max(fwidth(across), 0.012);
+  float off = abs(abs(across) - TRACK_RUT - 0.4 * wander);
+  float wide = TRACK_RUT_HALF + wander + 0.16 * (grain - 0.42);
+  return (1.0 - smoothstep(wide - aa, wide + aa, off)) * min(1.0, 0.24 / max(aa, 0.012));
+}
+
 // How well rows r (in rows) show: 1 close by, 0 where they are too narrow to draw.
 float rowsSeen(float r) {
   return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
@@ -242,8 +255,8 @@ float groundForm(vec2 clumps, float rows, float seen) {
   if (vKind < 3.5) {
     // A farm track: worn into two ruts either side of its crown. vShade says which way it runs.
     float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-    float rut = (abs(across) - 0.27) / 0.07;
-    float slope = sign(across) * (2.3 * rut * exp(-rut * rut) - 0.6 * smoothstep(0.0, 0.1, abs(across)) * (1.0 - smoothstep(0.1, 0.27, abs(across))));
+    float rut = (abs(across) - TRACK_RUT) / 0.1;
+    float slope = sign(across) * (2.3 * rut * exp(-rut * rut) - 0.6 * smoothstep(0.0, 0.1, abs(across)) * (1.0 - smoothstep(0.1, TRACK_RUT, abs(across))));
     return FORM_TRACK * landForm(vShade < 0.5 ? vec2(slope, 0.0) : vec2(0.0, slope)) + 0.5 * FORM_SOIL * landForm(clumps);
   }
   if (vKind < 6.5) return FORM_GRASS * landForm(clumps);
@@ -466,18 +479,19 @@ void main() {
       // A lane: the crossing road's asphalt, a little uneven.
       base = uAsphalt * (0.9 + 0.25 * grain);
     } else if (vKind < 3.5) {
-      // A farm track: dusty earth, a shade lighter along its crown, two worn wheel ruts, a thin
-      // line of grass down the middle, and its edges worn into the verge's grass (ragged with
-      // the grass's grain), so it lies in the field rather than on it. Its low sides are that
-      // grass too: no light rim.
+      // A farm track (#302): the field's own grass, and in it two ruts of pale trodden earth, the tread of
+      // wheels darker down their middles, dug earth showing where the grass gives out. The grass between them is a
+      // hand high and stands in the light; beside them it runs on into the verge's, so the track lies in
+      // the field rather than on it, with no edge of its own.
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
       vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
-      vec3 body = uTrack[1] * (0.94 + 0.12 * grain);
-      body = mix(body, uTrack[2], 0.4 * band(across, 0.16));
-      body = mix(body, uTrack[0], 0.45 * band(abs(across) - 0.27, 0.05));
-      body = mix(body, verge, (0.6 + 0.4 * grain) * band(across, 0.035));
-      float worn = smoothstep(0.36, 0.5, abs(across) + 0.06 * (grain - 0.5));
-      body = mix(body, verge, 0.85 * worn);
+      float earth = trackEarth(across, vLocal.y, grain);
+      vec3 body = mix(uTrack[1], uTrack[2], 0.6 * smoothstep(0.3, 0.6, grain)) * (0.95 + 0.1 * grain);
+      body = mix(body, uTrack[0], 0.3 * band(abs(across) - TRACK_RUT, 0.035));
+      vec3 middle = mix(verge, uGrassMid * uFieldTint[1] * 1.12, 0.7 * band(across, 0.09));
+      // Its grass lies dark along the ruts, in its own shade and that of the earth.
+      body = mix(body, middle, 1.0 - earth);
+      body = mix(body, mix(uTrack[0], verge, 0.55) * 0.82, 0.75 * earth * (1.0 - earth) * 4.0 * step(fwidth(across), 0.05));
       base = mix(verge * 0.85, body, top);
     } else if (vKind < 4.5) {
       // A ditch's concrete: its rims in the light, its walls darker.
@@ -493,9 +507,9 @@ void main() {
     } else {
       color = base * light + lift;
     }
-    // An ink line along a road's edges, about a pixel wide whatever the distance, in its own
+    // An ink line along a lane's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
-    if (vKind < 3.5 && top > 0.5) {
+    if (vKind < 2.5 && top > 0.5) {
       float e = min(vLocal.x, vSize.x - vLocal.x);
       color = mix(color, color * 0.55, inkLine(e));
     }
@@ -526,7 +540,7 @@ void main() {
     float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
     // The grass down a farm track's middle, along its edges and on its sides stays grass.
     float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-    if (vKind > 2.5 && vKind < 3.5) soil = n.y > 0.5 ? 1.0 - max(band(across, 0.035), smoothstep(0.36, 0.5, abs(across))) : 0.0;
+    if (vKind > 2.5 && vKind < 3.5) soil = n.y > 0.5 ? trackEarth(across, vLocal.y, 0.42) : 0.0;
     color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
     if ((bare || (vKind > 7.5 && vKind < 8.5) || ballast > 0.0) && n.y > 0.5) {
       float ndv = max(normalize(cameraPosition - vWorld).y, 0.0);
@@ -534,7 +548,7 @@ void main() {
       if (vKind > 2.5 && vKind < 3.5) {
         // A farm track's water stands in its wheel ruts; its packed earth hardly shines.
         float pool = rutPuddles(across, vLocal.y, wet);
-        gloss = mix(0.3, 1.0, pool);
+        gloss = mix(0.3 * soil, 1.0, pool);
         color = wetPools(color, vWorld, ndv, gloss, wet, pool);
       } else {
         color = wetGround(color, vWorld, ndv, gloss, wet);
@@ -599,6 +613,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       RUFFLES: `vec2(${STILL_WATER.ruffles.map((r) => r.toFixed(2)).join(', ')})`,
       FORM_LEVEE: LAND_FORM.levee.toFixed(3),
       FORM_TRACK: LAND_FORM.track.toFixed(3),
+      TRACK_RUT: TRACK_RUTS.at.toFixed(3),
+      TRACK_RUT_HALF: TRACK_RUTS.half.toFixed(3),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
@@ -664,6 +680,7 @@ uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
 uniform vec4 uWoods[WOODED];
+uniform float uRidgeBlue[WOODED];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform vec2 uRidgeCrest[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
@@ -678,6 +695,7 @@ flat varying vec4 vRelief;
 flat varying vec2 vFog;
 flat varying vec3 vClear;
 flat varying vec4 vWoods;
+flat varying float vBlue;
 flat varying vec3 vKey;
 varying vec2 vRows;
 varying float vAlong;
@@ -701,6 +719,7 @@ void main() {
   // stand along the strip, the texels a metre, and how far their light and shade draw together
   // (below 0: no woods); the place on it in treetops along and rows down, which wander; the cards' key.
   vWoods = layer < WOODED ? uWoods[layer] : vec4(-1.0);
+  vBlue = layer < WOODED ? uRidgeBlue[layer] : 0.0;
   float round = 6.28319 * position.x / STRIP_M;
   vRows = vec2(position.x / STRIP_M * vWoods.x, (aBelow + 1.6 * sin(23.0 * round + uRidgePhase[layer]) + 0.5 * sin(61.0 * round)) * vWoods.y);
   vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
@@ -729,6 +748,12 @@ void main() {
  * (RIDGE_SKY_LIFT). `fog` is the layer's depth and its haze's height; `dir` runs from the eye.
  */
 export const RIDGE_HAZE_GLSL = /* glsl */ `
+// A wood's colour gone over by a share to its ridge's paint, as light or as dark, or half so.
+vec3 ridgeWood(vec3 color, vec3 paint, float share) {
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+  return mix(color, paint * sqrt(dot(color, LUMA) / max(dot(paint, LUMA), 1e-4)), share);
+}
+
 vec3 ridgeHaze(vec3 color, vec3 dir, float height, vec2 fog) {
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
   float through = exp(-(fog.x + foot));
@@ -805,6 +830,7 @@ flat varying vec4 vRelief;
 flat varying vec2 vFog;
 flat varying vec3 vClear;
 flat varying vec4 vWoods;
+flat varying float vBlue;
 flat varying vec3 vKey;
 varying vec2 vRows;
 varying float vAlong;
@@ -849,7 +875,7 @@ void main() {
   #endif
   if (vWoods.x > 0.0) {
     float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);
-    color = treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w);
+    color = ridgeWood(treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue);
   }
 
   color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));
@@ -892,6 +918,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uWaves: { value: slopes },
       // The woods' greens of the hour, as the cards on their crests have them.
       ...treetopUniforms(look, look.uniforms.uWoodGreens),
+      uRidgeBlue: { value: RIDGE_CROWNS.map((c) => c.blue) },
       uWoods: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector4(Math.round(RIDGE_STRIP_M / (RIDGE_WOODS.heightM[i]! * 2)), 1 / (RIDGE_WOODS.heightM[i]! * RIDGE_WOODS.down), 1 / RIDGE_WOODS.heightM[i]!, calm)) },
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),
