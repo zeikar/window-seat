@@ -1,5 +1,5 @@
 import { Color, Float32BufferAttribute, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform } from 'three';
-import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_FLOOR_HEIGHT, CARRIAGE_WALL_LATERAL, LEAF_LIGHT, SEA_LIGHT, TRAIN_WINDOW_PITCH_M } from '../../config';
+import { BENCH_SEAT_WIDTH_M, CABIN_SUN, CARRIAGE_FLOOR_HEIGHT, CARRIAGE_WALL_LATERAL, LEAF_LIGHT, RAIN_GAP, SEA_LIGHT, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN, PILE, STEPPED_HIGHLIGHT } from '../../materials';
 import { CARRIAGE, LAMP_LIGHTS } from '../../palette';
 import { LEAF_LIGHT_GLSL } from './leafLight';
@@ -127,6 +127,10 @@ export function thrownSun(sun: Readonly<Vector3>, target: Vector3): Vector3 {
 const TRAIN_LAMPS_FROM = new Vector3(0, 0.36, -1).normalize();
 const TRAIN_LAMPS_ON_BENCH = new Vector3(0, 1.3, -1).normalize();
 
+/** Where the light of a break in the rain's cloud comes in from (#304): the gap's own place in the window, and as the bench is given it, lifted likewise. */
+const GAP_FROM = new Vector3(RAIN_GAP.at[0], RAIN_GAP.at[1], -1).normalize();
+const GAP_ON_BENCH = new Vector3(RAIN_GAP.at[0], CABIN.gap.lift, -1).normalize();
+
 /** The interior's light as uniforms, shared by all its materials. */
 export interface CabinUniforms {
   [name: string]: IUniform;
@@ -176,6 +180,7 @@ export class CabinLight {
   private readonly sunColor = new Color();
   private readonly sky = new Color();
   private readonly land = new Color();
+  private readonly gapLight = new Color();
   private readonly trainLight = new Color(LAMP_LIGHTS.train);
 
   constructor(look: Look, opening: CabinOpening) {
@@ -225,6 +230,7 @@ export class CabinLight {
       this.lamps.uSunColor.value.set(palette.cabinLit).multiplyScalar(palette.cabinLamp);
       this.lamps.uShadowTint.value.set(palette.cabinShade).multiplyScalar(palette.cabinLamp);
       this.lamps.uAmbient.value.set(palette.cabinAmbient).multiplyScalar(palette.cabinLamp);
+      this.gapLight.set(palette.gapLight).multiplyScalar(palette.gapLevel * CABIN.gap.level);
       u.uPileSunlit.value.set(palette.cabinPile);
       u.uPileGilt.value.set(palette.cabinGilt);
       this.sky.set(palette.cabinSky);
@@ -246,7 +252,19 @@ export class CabinLight {
     u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(level);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
-    this.pass(level * palette.cabinSunLevel, daylight);
+    this.pass(level * palette.cabinSunLevel + this.gapped(level * palette.cabinSunLevel, look.uGap.value.x * daylight), daylight);
+  }
+
+  /** The light through the break in the rain's cloud, by how far it is open: beside what the sun has at `level`, for as the sky clears it passes into that. Returns how strong it is. */
+  private gapped(level: number, open: number): number {
+    const light = open * this.look.palette.gapLevel * CABIN.gap.level;
+    if (light <= 0) return 0;
+    this.uniforms.uCabinSunColor.value.r += this.gapLight.r * open;
+    this.uniforms.uCabinSunColor.value.g += this.gapLight.g * open;
+    this.uniforms.uCabinSunColor.value.b += this.gapLight.b * open;
+    this.sun.lerp(GAP_FROM, light / (level + light)).normalize();
+    this.benchSun.lerp(GAP_ON_BENCH, light / (level + light)).normalize();
+    return light;
   }
 
   /** The other train's part: what it keeps of a sun ahead at `level`, and its lamps' light, from the way both come. */
@@ -393,6 +411,7 @@ uniform vec2 uCabinPassed;
 uniform vec4 uLeafCabin;
 uniform vec2 uSeaCabin;
 uniform float uCabinGlow;
+uniform vec3 uGap;
 uniform vec3 uCabinThrown;
 uniform vec3 uCabinPoles;
 uniform vec4 uPostCabin;
@@ -513,12 +532,20 @@ void main() {
     if (uCabinSun.z < 0.0 && n.z > 0.7 && vCabin.y > uCabinBack.z) {
       at = vec3(vCabin.x, uCabinBack.zw);
       facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
+      // Of the light through a break in the cloud the panes across the aisle throw some back on it, in the same patches.
+      if (uGap.x > 0.0) {
+        float high = vCabin.y - uCabinBack.z;
+        at = mix(at, vec3(vCabin.x - 0.5 * high, uCabinBack.z, uCabinBack.w + ${f(CABIN.gap.back.inM)}), min(2.0 * uGap.x, 1.0));
+        facing += groove * uGap.x * ${f(CABIN.gap.back.share)} * smoothstep(${f(CABIN.gap.back.fromM[0])}, ${f(CABIN.gap.back.fromM[1])}, high) * (1.0 - smoothstep(${f(CABIN.gap.back.toM[0])}, ${f(CABIN.gap.back.toM[1])}, high));
+      }
     }
   }
   float through = facing > 0.01 ? facing * cabinSunlight(at, uCabinSun) : 0.0;
   if (uPostCabin.y > 0.0 && uCabinSun.z < 0.0 && through > 0.0) through *= cabinPost(at, uCabinSun);
   // By a great tree it comes through its leaves, or those of one behind the rider.
   if (uLeafCabin.y > 0.0 && through > 0.0) through *= leafLight(at.x, at.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, at.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
+  // Through the break in a rain cloud it comes in soft patches.
+  if (uGap.x > 0.0 && through > 0.0) through *= mix(1.0, smoothstep(${f(CABIN.gap.patches[0])}, ${f(CABIN.gap.patches[1])}, 0.55 * sin(${f(CABIN.gap.along)} * (at.x + 0.6 * at.z)) + 0.45 * sin(${f(2.3 * CABIN.gap.along)} * at.x + 9.0 * at.z + 1.0)), min(2.0 * uGap.x, 1.0));
   vec3 pile = vec3(0.0);
   // Only a sun ahead shines across to the panes behind the rider. Where it passes over to behind the train there is none of it anyhow.
   float glow = uCabinSun.z < 0.0 ? uCabinGlow : 0.0;
