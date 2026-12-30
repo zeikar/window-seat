@@ -3,6 +3,7 @@ import { CAMERA_HEIGHT } from '../config';
 import { FIREWORK_LIGHTS, LAMP_LIGHTS, type FireworkLight, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
+import { WATER_LAMP } from './waterLamps';
 
 /*
  * The light a lamp casts, painted (#139): one program for every pool, halo and streak, the tunnel
@@ -19,13 +20,15 @@ import { surfaceEnvSpecular, type Look } from './surface';
  * streak are light itself, and are added.
  */
 
-/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain; a firework's star with its tail; a lit window far off, itself; and the dashes a lamp's light breaks into on the sea. */
-export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6, spark: 7, pane: 8, dashes: 9 } as const;
+/** The shapes of a lamp's light: on the ground, on a wall, round the lamp, down the water, the train's own through its windows, and on ground wet by the rain; a firework's star with its tail; a lit window far off, itself; the dashes a lamp's light breaks into on the sea; and the upright strokes it is drawn out in by still water. */
+export const GLOW = { pool: 1, wall: 2, halo: 3, streak: 4, train: 5, wet: 6, spark: 7, pane: 8, dashes: 9, strokes: 10 } as const;
 export type GlowShape = (typeof GLOW)[keyof typeof GLOW];
 type Light = LampLight | FireworkLight;
 const LIGHTS: Readonly<Record<Light, number>> = { ...LAMP_LIGHTS, ...FIREWORK_LIGHTS };
 const COLOURS = Object.keys(LIGHTS) as Light[];
 const TAG = 16;
+/** The hour's lampsOn over which the lamps' night comes: none of it at dusk. */
+const NIGHT_FROM = [0.45, 0.7] as const;
 
 export interface Glow {
   shape: GlowShape;
@@ -44,6 +47,8 @@ export interface Glow {
   clip: readonly [number, number, number, number] | null;
   /** How high the water or the wet ground lies it is mirrored in (m); 0 by default. */
   ground?: number;
+  /** For strokes, how this one is torn (0–1): below a half in one strand, from there in two, a window's panes. */
+  torn?: number;
 }
 
 /**
@@ -73,7 +78,8 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + 7] = c ? c[3] : 1e6;
   out[o + GLOW_STRENGTH] = g.strength;
   out[o + 9] = g.ground ?? 0;
-  out[o + 10] = out[o + 11] = 0;
+  out[o + 10] = g.torn ?? 0;
+  out[o + 11] = 0;
   out[o + 12] = g.x;
   out[o + 13] = g.y;
   out[o + 14] = g.z;
@@ -119,6 +125,8 @@ void main() {
   // A lamp not lit is no size at all: nothing of it is drawn.
   float on = moment < 0.0 ? 1.0 : smoothstep(moment, moment + 0.02, uLampsOn);
   float power = on * uLampPool * instanceMatrix[2].x;
+  // As dusk ends: the lamps are what one sees the ground by, and still water draws them out in strokes.
+  float night = smoothstep(${NIGHT_FROM[0].toFixed(2)}, ${NIGHT_FROM[1].toFixed(2)}, uLampsOn);
   if (shape > 5.5 && shape < 6.5) power *= uWet;
   vec3 at = instanceMatrix[3].xyz;
   // The eye, in the slot's frame (which mirrors the line: World.ts).
@@ -136,7 +144,22 @@ void main() {
     local = at + aside * (q.x * size.x) + axis * mix(reach, -size.x, uv.y);
     // Where along the ribbon the star itself is, for its round head.
     vUv.y = mix(-reach, size.x, uv.y) / size.x;
+  } else if (shape > 9.5) {
+    // On still water, straight under the lamp from the eye: from by its foot in to below the place it is mirrored at, as wide on screen as the lamp.
+    vec2 to = at.xz - eye.xz;
+    float ground = instanceMatrix[2].y;
+    float far = length(to);
+    float mirrored = (at.y - ground) / (eye.y - ground) + 1.0;
+    // On screen the way down goes by one over the distance.
+    float down = mix(1.0 + ${WATER_LAMP.from.toFixed(3)} * (mirrored - 1.0), mirrored * (1.0 + ${WATER_LAMP.reach.toFixed(3)} * (1.0 + ${WATER_LAMP.wet.toFixed(3)} * uWet)), 1.0 - uv.y);
+    // Never narrower than a pixel, and as much fainter for that.
+    float wide = max(1.0, 0.0016 * far / (projectionMatrix[0].x * size.x));
+    vec2 p = eye.xz + to / down + vec2(q.x * size.x * wide / down, 0.0);
+    local = vec3(p.x, ground + 0.03, p.y);
+    power *= night / wide;
   } else if (shape < 4.5 || shape > 5.5) {
+    // The dusk's streak in a paddy passes over into the night's strokes.
+    if (shape < 4.5) power *= 1.0 - night;
     // Mirrored in the water at the foot of the slot (y = 0), or in wet ground at its height: the point where the eye sees the lamp, drawn out towards the eye.
     vec2 to = eye.xz - at.xz;
     float ground = instanceMatrix[2].y;
@@ -161,12 +184,18 @@ void main() {
   vShape = shape;
   vClip = instanceMatrix[1];
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
+  if (shape > 9.5) {
+    // Its square is laid out on screen, not on the water: its uv undoes the perspective.
+    vShape += 0.9 * instanceMatrix[2].z;
+    vUv *= gl_Position.w;
+  }
 }
 `;
 
 const GLOW_FRAGMENT = /* glsl */ `
 uniform float uLampCap;
 uniform float uLampOver;
+uniform float uWet;
 varying vec2 vUv;
 varying vec2 vWall;
 flat varying vec3 vLight;
@@ -180,7 +209,7 @@ vec2 folds(vec2 p) {
 }
 
 void main() {
-  vec2 q = vUv * 2.0 - 1.0;
+  vec2 q = (vShape > 9.5 ? vUv * gl_FragCoord.w : vUv) * 2.0 - 1.0;
   float rr = dot(q, q);
   float level;
   if (vShape < 0.5) {
@@ -210,6 +239,31 @@ void main() {
       // Far out, where a pixel holds several, what they come to together.
       ripple = mix(ripple, 0.55, smoothstep(0.35, 1.0, fwidth(vWall.y) * 1.7));
       level = across * across * e * smoothstep(0.75 * abs(q.y), 0.75 * abs(q.y) + 0.35, ripple + 0.1);
+    } else if (vShape > 9.5) {
+      // In still water: short upright strokes one under another, each a little aside of the last and torn off at its own width, closer and
+      // fuller by the place it is mirrored at, fewer and thinner the farther down. They hang on the lamp, so they stand still with it.
+      float torn = (vShape - 10.0) * ${(1 / 0.9).toFixed(4)};
+      float down = 0.5 - 0.5 * q.y;
+      // A window's two panes, or one lamp: each strand torn its own way.
+      float two = step(0.5, torn);
+      float strand = two * step(0.0, q.x);
+      float x = mix(q.x, (abs(q.x) - 0.44) * 2.0, two);
+      // The ripples lean and bend a little across it.
+      float row = down * mix(12.0, 16.0, uWet) + 7.0 * torn + 3.37 * strand + (torn - 0.5) * 0.5 * x + 0.12 * x * x;
+      float n = floor(row);
+      vec3 h = fract(sin((n + 31.0 * torn) * vec3(12.9898, 78.233, 39.425)) * 43758.5453); // palette-guard: not a colour
+      x -= (0.35 + 0.9 * down) * (h.x - 0.5);
+      float wide = mix(0.7, 0.3, down) * (0.45 + 0.85 * h.y);
+      float soft = clamp(fwidth(q.x) * mix(1.0, 2.0, two), 0.25, 0.9);
+      float body = 1.0 - smoothstep(wide - 0.5 * soft, wide + 0.5 * soft, abs(x));
+      // The dark ripples between them, wider farther down; where a pixel holds a whole one, what they come to together.
+      float px = fwidth(row);
+      float gap = mix(0.12, 0.5, down) * (0.4 + 1.2 * h.z) * (1.0 + 0.4 * uWet);
+      // They taper to their ends.
+      float lit = smoothstep(gap - 0.2 - px, gap + 0.3 + px, 1.0 - abs(row - n - 0.5) * (2.0 + 0.5 * abs(x)));
+      lit *= step(h.z, 1.1 - mix(0.35, 0.6, uWet) * down);
+      lit = mix(lit, 1.0 - gap, smoothstep(0.4, 1.0, px));
+      level = body * lit * smoothstep(0.0, 0.1, down) * (1.0 - down) * (1.2 - 0.6 * down) * (0.65 + 0.35 * h.x);
     } else if (vShape > 8.5) {
       // On the sea: level dashes, a row to every few metres and longer rows farther out, so that each keeps its height on screen; close together about the
       // place it is mirrored at, fewer and fainter away from it, up to the lamp's own foot.

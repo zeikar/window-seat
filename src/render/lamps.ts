@@ -3,9 +3,11 @@ import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLAT
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import { COAST_PART_SIZE, type CoastPartKind, harbourLights } from '../world/coastFeatures';
+import { farVillageAt } from '../world/farVillages';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { StationProp } from '../world/stations';
+import type { House } from '../world/villages';
 import { trackRise } from '../world/rise';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
@@ -15,6 +17,7 @@ import { LAMPS_CAST_FROM, type Look } from './surface';
 import { stationLampMoment, stationVendingMoment } from './stationMesh';
 import { headlamps } from './vehicleMesh';
 import { vendingMoment } from './villages';
+import { hidden, litWindows, watersIn, watersUnder } from './waterLamps';
 
 /*
  * The dark hours' lamps (#139): the street lamps themselves (world/lamps.ts), and the light every
@@ -23,7 +26,7 @@ import { vendingMoment } from './villages';
  */
 
 const MAX_POOLS = 128;
-const MAX_HALOS = 160;
+const MAX_HALOS = 640;
 const MAX_STREET = 32;
 /** Farther out than this (m) a street lamp is drawn by its light alone: its post is under a pixel wide. */
 const LAMP_SEEN_M = 90;
@@ -48,6 +51,7 @@ const SEA_PATH = 0.72;
 /** How far out the farmhouses' lights lie (m), before the first tree line. */
 const FAR_LIGHTS_M = [190, 270] as const;
 const SALT_FAR = 0xd401;
+const SALT_STROKE = 0xd441;
 /** How bright a lamp that lights a wall looks itself, a street lamp 1. */
 const WALL_LAMP = 0.8;
 /** How far off a lamp still looks half as bright as by the window (m). */
@@ -84,9 +88,9 @@ class GlowWriter {
   /** Which of them swell and sink with a lighthouse's turn, and how strong each is at its height. */
   readonly turning: { i: number; strength: number }[] = [];
   constructor(readonly mesh: InstancedMesh, readonly room: number) {}
-  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0): void {
+  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0, torn = 0): void {
     if (this.count >= this.room) return;
-    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground });
+    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground, torn });
     if (shape !== GLOW.wet) this.dry = this.count;
   }
   /** Start again, empty. */
@@ -139,8 +143,41 @@ function roadBefore(chunk: ChunkDescription, x: number, z: number, height: numbe
   return null;
 }
 
+/** How strong a lamp's strokes in the water are: a window's, and a bare lamp's. */
+const STROKE = { window: 0.95, lamp: 1 } as const;
+/** How far along the line of the chunk its lamps' water is looked for (m): past it a lamp is out of the window before its light is there. */
+const WATER_ASIDE_M = 200;
+
+/** Draw the chunk's lamps and lit windows out in the water before them (#305). */
+function writeStrokes(chunk: ChunkDescription, halos: GlowWriter, lamps: readonly { light: LampLight; on: number; x: number; y: number; z: number; w: number }[]): void {
+  const { seed, start } = chunk;
+  const waters = watersIn(seed, start - WATER_ASIDE_M, start + chunk.length + WATER_ASIDE_M);
+  if (waters.length === 0) return;
+  const far = farVillageAround(seed, start, chunk.length);
+  const put = (light: LampLight, on: number, x: number, y: number, z: number, w: number, strength: number, pair: boolean, houses: readonly House[]): void => {
+    const lamp = { x: start + x, lateral: -z, y, w };
+    if (hidden({ ...lamp, x }, houses)) return;
+    const own = hash01(seed, Math.round(10 * (start + x)), SALT_STROKE + Math.round(10 * y));
+    for (const s of watersUnder(lamp, waters, CAMERA_HEIGHT + trackRise(seed, start + x)))
+      halos.add(GLOW.strokes, light, on, x, y, z, w, 1, strength * s.share, [s.x0 - start, s.x1 - start, -s.lateral1, -s.lateral0], s.level, pair ? 0.5 + 0.49 * own : 0.49 * own);
+  };
+  for (const l of lamps) put(l.light, l.on, l.x, l.y, l.z, l.w, STROKE.lamp, false, chunk.middle.houses);
+  for (const houses of [chunk.middle.houses, far]) {
+    for (const h of houses) for (const w of litWindows(h)) put('window', w.on, w.x, w.y, w.z, w.w, STROKE.window, w.w > 0.7, houses);
+  }
+}
+
+/** The houses of the far villages that stand by this chunk, in its frame. */
+function farVillageAround(seed: number, start: number, length: number): House[] {
+  const village = farVillageAt(seed, start) ?? farVillageAt(seed, start + length);
+  return (village?.houses ?? []).filter((h) => h.x >= start && h.x < start + length).map((h) => ({ ...h, x: h.x - start }));
+}
+
 function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter): void {
+  const inWater: { light: LampLight; on: number; x: number; y: number; z: number; w: number }[] = [];
   const streak = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number): void => {
+    // The house's own windows are drawn out each for itself.
+    if (light !== 'window' || -z > FAR_LIGHTS_M[0]) inWater.push({ light, on: moment, x, y, z, w: 0.6 * w });
     const water = paddyBefore(chunk, x, z, y);
     if (water) halos.add(GLOW.streak, light, moment, x, y, z, w, 5 + 0.08 * -z, strength, water);
     const road = water ? null : roadBefore(chunk, x, z, y);
@@ -283,6 +320,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     }
   }
 
+  writeStrokes(chunk, halos, inWater);
   for (const write of wet) write();
 
   // The train's own light on the ground beside it, wherever that is ground.

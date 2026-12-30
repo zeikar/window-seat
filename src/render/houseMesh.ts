@@ -23,7 +23,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
-import { EARLY, lampU } from './surface';
+import { EARLY, lampOnAt, lampU } from './surface';
 import { YARD_SHAPES } from './yardThings';
 
 /*
@@ -137,11 +137,25 @@ export function frontMoment(look: House['look']): number | null {
   return first.length > 0 ? Math.min(...first) : null;
 }
 
+/** A window that lights up, as the train sees it: its middle (z = −lateral), its half width along the line and half height (m), and the `lampsOn` it comes on at. */
+export interface LitWindow {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly w: number;
+  readonly h: number;
+  readonly on: number;
+}
+/** How far a window has to be turned to the line for its light to be seen in the water before it. */
+const LIT_FACING = 0.4;
+
 /** Writes houses into a fixed-size geometry, dropping whole faces past its room. */
 export class HouseWriter {
   vertices = 0;
   /** Triangles written per part (HOUSE_PARTS). */
   readonly triangles = [0, 0, 0, 0];
+  /** Told of every window that lights up and looks out at the line (render/waterLamps.ts), whether there is room to write it or not. */
+  lit: ((window: LitWindow) => void) | null = null;
   private readonly parts: readonly Uint16Array[];
   // The house being written.
   private x = 0;
@@ -382,6 +396,14 @@ export class HouseWriter {
     }
     const half = size[0] / 2;
     const top = y + size[1];
+    if (this.lit && lamp !== null && PANES.has(cell)) {
+      const [nx, , nz] = SIDE_NORMALS[side]!;
+      const facing = -(this.swap ? nz : nx) * this.mirror * this.sin + (this.swap ? nx : nz) * this.cos;
+      const [cx, cy, cz] = onSide(b, side, a, y + size[1] / 2, out);
+      const hx = ((this.swap ? cz : cx) + this.ox) * this.mirror * this.scale;
+      const hz = ((this.swap ? cx : cz) + this.oz) * this.scale;
+      if (facing > LIT_FACING) this.lit({ x: this.x + hx * this.cos + hz * this.sin, y: cy * this.scale, z: this.z - hx * this.sin + hz * this.cos, w: half * this.scale * facing, h: (size[1] / 2) * this.scale, on: lampOnAt(u0)! });
+    }
     this.face(part, [onSide(b, side, a - half, y, out), onSide(b, side, a + half, y, out), onSide(b, side, a + half, top, out), onSide(b, side, a - half, top, out)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], SIDE_NORMALS[side]!);
   }
 
