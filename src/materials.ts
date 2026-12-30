@@ -536,12 +536,17 @@ export const WATER_PAINT = {
  *   and far off, between `thinM` (m out);
  * - `dash`: the crests whose slope towards the sun passes `none` to `full`, wherever one looks
  *   somewhat sunward, so there are a few with the sun outside the frame; and all round, `allRound` of
- *   them, once the sun stands `high` (the sine of its height, from and to).
+ *   them, once the sun stands `high` (the sine of its height, from and to). On `still` water a low sun's path reaches farther aside
+ *   than its glint (Palette.edgeLight, #303): level strokes, `rows` to a doubling as `glint`'s, from `from` to `full` of the way round to it, as much as
+ *   `open` of the water between them, thinner close by (`nearM`), torn by the waves (`broken`), and gone where they are finer than a pixel (`goneM`).
  */
 export const WATER_GLINT = {
   calmM: 220,
   path: { roughness: 0.35, waver: 34, thin: [0.8, 0.05], thinM: [12, 70], full: 0.03, none: 0.1, level: 5 },
-  dash: { none: 0.07, full: 0.12, level: 1.5, allRound: 0.6, high: [0.35, 0.6] },
+  dash: {
+    none: 0.07, full: 0.12, level: 1.5, allRound: 0.6, high: [0.35, 0.6],
+    still: { from: 0.35, full: 0.95, rows: 46, open: 0.42, broken: 9, level: 1.1, nearM: [2, 34], goneM: [70, 160] },
+  },
 } as const;
 
 /**
