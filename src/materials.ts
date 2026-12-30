@@ -624,7 +624,7 @@ export const CABIN = {
   wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16, cream: 0.8 },
   gold: { from: 0.66, share: 0.8 },
   gap: { changes: [0.1, 0.5, 0.75], level: 1.2, lift: 0.95, along: 5.2, patches: [-0.55, 0.6], back: { share: 0.4, gilded: 0.75, inM: 0.33, fromM: [0.02, 0.2], toM: [0.24, 0.42] } },
-  night: { pitchM: 1.5, pileM: 0.83, full: 0.04, none: 0.42, least: 0.35, slant: 0.9, onPile: 0.3, cloth: [0.55, 1.75, 1.3], wallM: [0.8, 2.1], wall: [1.25, 4.1], poleM: 0.42, steel: [0.75, 0.75] },
+  night: { pitchM: 1.5, pileM: 0.83, full: 0.04, none: 0.38, least: 0.35, slant: 0.9, onPile: 0.3, cloth: [0.55, 1.75, 1.3], wallM: [0.8, 2.1], wall: [1.25, 4.1], poleM: 0.42, steel: [0.75, 0.75] },
 } as const;
 
 /**

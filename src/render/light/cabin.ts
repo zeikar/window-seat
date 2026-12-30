@@ -488,8 +488,8 @@ float cabinPost(vec3 p, vec3 l) {
 float cabinPool(float along) {
   float k = floor(along);
   float own = fract(k * 0.618 + 0.37);
-  float off = abs(along - k - 0.5 - 0.12 * (own - 0.5));
-  return (1.0 - smoothstep(${f(CABIN.night.full)} * (0.6 + 0.8 * own), ${f(CABIN.night.none)} * (0.75 + 0.3 * own), off)) * mix(${f(CABIN.night.least)}, 1.0, fract(7.3 * own));
+  float lit = clamp((${f(CABIN.night.none)} - abs(along - k - 0.5 - 0.12 * (own - 0.5))) * (${f(1.15 / (CABIN.night.none - CABIN.night.full))} - ${f(0.3 / (CABIN.night.none - CABIN.night.full))} * own), 0.0, 1.0);
+  return lit * lit * (3.0 - 2.0 * lit) * (${f(CABIN.night.least)} + ${f(1 - CABIN.night.least)} * fract(7.3 * own));
 }
 
 // The room, as brushed metal at p mirrors it along r.
@@ -600,15 +600,16 @@ void main() {
     if (uPile > 0.5) {
       // The cloth keeps its own blue in the warm light, deep and clean between the pools; those lie slanting over the backs and on over the cushions' crowns.
       float up = max(vCabin.y - uCabinBack.z, 0.0);
-      float back = smoothstep(0.55, 0.85, n.z);
-      float pool = cabinPool((vCabin.x + ${f(CABIN.night.slant)} * up - 0.35 * (1.0 - back) * (vCabin.z - uCabinBack.y)) * ${f(1 / CABIN.night.pileM)} + 0.3);
+      float back = clamp(3.3 * n.z - 1.8, 0.0, 1.0);
+      float ahead = vCabin.z - uCabinBack.y;
+      float pool = cabinPool((vCabin.x + ${f(CABIN.night.slant)} * up - 0.35 * (1.0 - back) * ahead) * ${f(1 / CABIN.night.pileM)} + 0.3);
       // Up the back it is strongest high up, where it turns to the lamps; on a cushion towards the room, and gone down its front.
-      float reach = mix(smoothstep(0.02, 0.3, vCabin.z - uCabinBack.y) * smoothstep(0.1, 0.7, n.y), smoothstep(-0.02, 0.3, up), back);
+      float reach = clamp(mix(3.5 * ahead * (1.7 * n.y - 0.2), 3.1 * up + 0.06, back), 0.0, 1.0);
       light = mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${CABIN.night.cloth.map(f).join(', ')}), uCabinNight); // palette-guard: not a colour
       lamplit = uPileSunlit * (uCabinNight * ${f(CABIN.night.onPile)} * pool * reach * min(open * ${f(1 / CABIN.lamp)}, 1.0));
     } else {
       // On the wall it falls from under the ceiling, wide and soft, and is spent by the bench.
-      float fall = smoothstep(${f(CABIN.night.wallM[0])}, ${f(CABIN.night.wallM[1])}, vCabin.y);
+      float fall = clamp((vCabin.y - ${f(CABIN.night.wallM[0])}) * ${f(1 / (CABIN.night.wallM[1] - CABIN.night.wallM[0]))}, 0.0, 1.0);
       float pool = cabinPool((vCabin.x + 0.4 * (vCabin.y - ${f(CABIN.night.wallM[1])})) * ${f(1 / CABIN.night.pitchM)} + 0.5);
       light *= mix(1.0, mix(${f(CABIN.night.wall[0])}, ${f(CABIN.night.wall[1])}, pool * mix(0.45, 1.0, fall)), uCabinNight);
     }
