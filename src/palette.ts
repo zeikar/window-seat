@@ -298,6 +298,8 @@ export interface Palette {
   // The weather (#189).
   /** How far the sky is closed over by rain cloud: 0 at a clear hour, 1 at its rainy one, and only the way from the one to the other between (render/LiveHour.ts). */
   readonly cloudCover: number;
+  /** How far the small torn clouds are there (0–1; config.ts, CLOUD_LANES). */
+  readonly cloudTorn: number;
   /** How deep the clouds' shadows lie on the land (0–1; render/light/cloudShadows.ts): 0 where no sun casts any. */
   readonly cloudShadow: number;
 }
@@ -431,6 +433,7 @@ export const GOLDEN_HOUR: Palette = {
   glassDark: 0,
   paneSky: 0xffffff,
   cloudCover: 0,
+  cloudTorn: 1,
   cloudShadow: 0.7,
 };
 
@@ -534,6 +537,7 @@ export const SUMMER_DAY: Palette = {
   shadowLift: 0.025,
   gradeGamma: 0.02,
   gradeSaturation: 1.02,
+  cloudTorn: 0,
 };
 
 /**
@@ -640,6 +644,7 @@ export const DUSK: Palette = {
   gradeShadowStrength: 0.03,
   gradeHighlight: 0xffe0b0,
   gradeHighlightStrength: 0.06,
+  cloudTorn: 0,
 };
 
 /**
@@ -870,6 +875,7 @@ export const RAINY_GOLDEN: Palette = {
   gradeShadowStrength: 0.03,
   gradeHighlight: 0xffe0b0,
   gradeHighlightStrength: 0.06,
+  cloudTorn: 0,
 };
 
 /** Rain at dusk: a deep blue, wet and close, in which the lamps are strong. */

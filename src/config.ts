@@ -520,6 +520,10 @@ export interface CloudLane {
   /** How far the air in front washes it out, over what it does low down. */
   readonly haze: number;
   readonly opacity: number;
+  /** Whether the hour says how far its clouds are there (Palette.cloudTorn): small torn ones, cut crisper, their undersides lit from below (#303). */
+  readonly torn?: true;
+  /** What its draws are salted with, where that is not its place in the sky's lanes. */
+  readonly salt?: number;
 }
 
 /**
@@ -533,6 +537,7 @@ export const CLOUD_LANES: readonly CloudLane[] = [
   { kind: 'tower', pitchDeg: 60, jitterDeg: 10, share: 0.85, scale: [0.5, 0.95], huge: { share: 0.2, scale: [1.2, 1.45] }, footDeg: [0.6, 1.4], driftDegPerKm: 2.5, windDegPerMin: 0.25, haze: 0, opacity: 1 },
   { kind: 'bank', pitchDeg: 72, jitterDeg: 16, share: 0.6, scale: [0.7, 1.15], footDeg: [0, 0.8], driftDegPerKm: 2.9, windDegPerMin: 0.3, haze: 0.05, opacity: 1 },
   { kind: 'wisp', pitchDeg: 18, jitterDeg: 6, share: 0.85, scale: [1.2, 2.4], footDeg: [4.5, 12.5], driftDegPerKm: 3.4, windDegPerMin: 15, haze: 0, opacity: 0.95 },
+  { kind: 'wisp', pitchDeg: 10, jitterDeg: 4, share: 0.85, scale: [0.4, 0.95], footDeg: [6, 15], driftDegPerKm: 3, windDegPerMin: 4, haze: 0, opacity: 1, torn: true, salt: 8 },
 ];
 
 /** One lane of the cloud that closes the sky over (#189): large soft masses, one before the other. */
@@ -543,9 +548,9 @@ export interface RainLane extends CloudLane {
   readonly comes: readonly [number, number];
 }
 export const RAIN_LANES: readonly RainLane[] = [
-  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5] },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5] },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4] },
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5], salt: 5 },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5], salt: 6 },
+  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4], salt: 7 },
 ];
 /** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
 export const RAIN_STRETCH = 1.8;

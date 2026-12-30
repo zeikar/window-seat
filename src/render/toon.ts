@@ -54,6 +54,8 @@ export interface LookUniforms {
   uSkySunward: IUniform<Color[]>;
   uSkyGlow: IUniform<number>;
   uCloudSun: IUniform<number>;
+  /** How far the small torn clouds are there (config.ts, CLOUD_LANES). */
+  uCloudTorn: IUniform<number>;
   uCloudShade: IUniform<Color>;
   uCloudDeep: IUniform<Color>;
   uCloudEdge: IUniform<Color>;
@@ -239,6 +241,7 @@ export function createLook(palette: Palette): Look {
     uSkySunward: colors(palette.skySunward),
     uSkyGlow: { value: 0 },
     uCloudSun: { value: 0 },
+    uCloudTorn: { value: 0 },
     uCloudShade: color(),
     uCloudDeep: color(),
     uCloudEdge: color(),
@@ -351,6 +354,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   setColors(u.uSkySunward, palette.skySunward);
   u.uSkyGlow.value = palette.skyGlow;
   u.uCloudSun.value = palette.cloudSun;
+  u.uCloudTorn.value = palette.cloudTorn;
   u.uCloudShade.value.set(palette.cloudShade);
   u.uCloudDeep.value.set(palette.cloudDeep);
   u.uCloudEdge.value.set(palette.cloudEdge);
@@ -439,6 +443,7 @@ uniform sampler2D uRamp;
 uniform vec3 uGroundHaze;
 uniform float uSkyGlow;
 uniform float uCloudSun;
+uniform float uCloudTorn;
 uniform vec3 uCloudShade;
 uniform vec3 uCloudDeep;
 uniform vec3 uCloudEdge;

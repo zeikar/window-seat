@@ -87,7 +87,7 @@ class Lane {
   }
 
   private draw(k: number, what: number): number {
-    return hash01(this.seed, k, SALT + this.index * 16 + what);
+    return hash01(this.seed, k, SALT + (this.spec.salt ?? this.index) * 16 + what);
   }
 
   private between(range: readonly [number, number], k: number, what: number): number {
