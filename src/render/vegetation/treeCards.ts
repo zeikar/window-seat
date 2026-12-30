@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { BLOSSOM, VERGE, YARD_CROP } from '../../palette';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
@@ -168,7 +168,7 @@ flat varying vec4 vGreens[4];
 flat varying vec4 vKey;
 varying vec3 vKeep;
 varying vec3 vAir;
-varying float vHeight;
+varying vec2 vHeight;
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
 ${SHADOW_VERTEX_GLSL}
@@ -298,11 +298,13 @@ void main() {
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 1.0 : (plant >= 0 ? -0.6 : (c.y >= 1.0 ? c.z : 0.42)));
     // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
-    vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
-    vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), normalize(world.xyz - cameraPosition), local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
+    vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), world.xyz, local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
+    vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), world.xyz, local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
     vKeep = white - black;
     vAir = black;
-    vHeight = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
+    // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
+    vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
+    vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall.
     float past = c.y >= 1.0 && c.x > 0.0 ? c.x / max(abs(uSunDir.z), 0.2) : 1.2 + 0.55 * b.x;
     sunShadowVertex(world.xyz + uSunDir * past, modelMatrix[1].xyz, -mv.z);
@@ -319,7 +321,7 @@ flat varying vec4 vGreens[4];
 flat varying vec4 vKey;
 varying vec3 vKeep;
 varying vec3 vAir;
-varying float vHeight;
+varying vec2 vHeight;
 ${PICTURE_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 void main() {
@@ -340,9 +342,9 @@ void main() {
   vec2 xy = t.rg * 2.0 - 1.0;
   float turned = dot(vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0))), vKey.xyz);
   float sun = sunShadow();
-  float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun), 0.4, vGreens[3].a);
+  float light = mix(0.8 * turned + 0.75 * (t.b - 0.5) - 0.42 * (1.0 - sun) + vHeight.y, 0.4, vGreens[3].a);
   // The verge's go by close and fast: their masses are held nearer one another.
-  if (vKey.w < 0.0) light = mix(light, 0.42, 0.32);
+  if (vKey.w < 0.0) light = mix(light, 0.42, 0.32 - 0.22 * uEdgeLight);
   vec3 color = mix(vGreens[0].rgb, vGreens[1].rgb, smoothstep(0.2, 0.6, t.b));
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
@@ -351,7 +353,7 @@ void main() {
   bool inside = vKey.w > 0.0 && vKey.w < INSIDE_FOOT;
   if (!inside) color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), wood);
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
-  color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, vHeight));
+  color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, vHeight.x));
   // Inside a wood (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
   if (inside) color = mix(color, mix(vWood[0], vWood[1], t.r * t.r) * (0.5 + t.g), wood);
   color = color * vKeep + vAir;

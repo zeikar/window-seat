@@ -8,6 +8,7 @@ import {
   ATMOSPHERE_SKY_VIEW_LUT,
   ATMOSPHERE_VIEW_ALTITUDE_KM,
   CAMERA_HEIGHT,
+  LAND_MIST,
   RIDGE_CLEAR,
   RIDGE_FOG_STEPS,
   RIDGE_FOOT_HAZE_M,
@@ -32,10 +33,12 @@ import {
   atmosphereThrough,
   fogClimb,
   heightFogDensity,
+  mistBank,
   ridgeDepth,
   ridgeFogDepth,
   ridgeFootHeight,
   ridgeHead,
+  ridgeMistTop,
 } from './aerial';
 import { AERIAL_SKY_TERMS, AerialSkyFit, Atmosphere, atmosphereUniforms } from './luts';
 import {
@@ -145,13 +148,14 @@ describe('aerial perspective and height fog', () => {
       const [first, middle, last] = [30, 70, 120].map((dist) => fade(rise, dist)) as [number, number, number];
       const where = `${name}: ${[first, middle, last].map((x) => `${(100 * x).toFixed(1)}%`).join(', ')}`;
       // Crisp, not clear.
-      expect(first, where).toBeGreaterThan(0.02);
+      expect(first, where).toBeGreaterThan(0.01);
       expect(first, where).toBeLessThan(0.06);
-      // Each step at least seven percent of the way to the sky: seen as a step of depth.
-      expect(middle - first, where).toBeGreaterThan(0.07);
-      expect(last - middle, where).toBeGreaterThan(0.07);
-      // Never washed out: a house at 120 m keeps over two thirds of its own light.
-      expect(last, where).toBeLessThan(0.33);
+      // Each step some four percent of the way to the sky, seen as a step of depth, and no milky veil over the near land (#303):
+      // what is far steps back by its ridges and the mist between them.
+      expect(middle - first, where).toBeGreaterThan(0.035);
+      expect(last - middle, where).toBeGreaterThan(0.035);
+      // A house at 120 m keeps five sixths of its own light.
+      expect(last, where).toBeLessThan(0.17);
     }
     // On screen: the contrast between a lit wall and a shaded roof, as displayed (sRGB), falls
     // at each step, by at least a tenth of what it was in all.
@@ -396,9 +400,53 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {                  // applyAtmosphere
   float dist = length(ray);
   if (dist <= ${AERIAL_START_M.toFixed(4)}) return color;
   vec3 through = atmosphereThrough(ray.y, dist);
-  return atmosphereBlend(color, aerialSky(dot(ray.xz, uSunFlat) / dist, through.g), through);
+  float sunward = dot(ray.xz, uSunFlat) / dist;
+  color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
+  float up = (ray.y + ${CAMERA_HEIGHT.toFixed(4)}) * ${(1 / LAND_MIST.fieldTopM).toFixed(4)};   // the low mist: mistBank
+  if (uMist.x > 0.0 && dist > ${LAND_MIST.fieldFromM[0].toFixed(4)} && up < 2.0) {
+    float lies = uMist.x * ${LAND_MIST.fieldShare.toFixed(4)} * smoothstep(${LAND_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist);
+    color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
+  }
+  return color;
 }
 `;
+
+describe('the evening’s low mist (#303)', () => {
+  it('is the shader’s own function: whole at its foot, gone over its top, a thin sheet over it here and there, and it comes round with the land', () => {
+    const glsl = AERIAL_GLSL.slice(AERIAL_GLSL.indexOf('float mistBank'), AERIAL_GLSL.indexOf('vec3 mistLight'));
+    const smooth = (a: number, b: number, x: number): number => {
+      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      return t * t * (3 - 2 * t);
+    };
+    const run = new Function('x', 'up', 'uMist', 'sin', 'abs', 'max', 'smoothstep', glsl.slice(glsl.indexOf('{') + 1, glsl.lastIndexOf('}')).replaceAll('float ', 'let ')) as (...args: unknown[]) => number;
+    let sheets = 0;
+    for (let at = 0; at < LAND_MIST.wrapM; at += 30) {
+      for (let up = 0; up < 2.2; up += 0.1) {
+        const lies = mistBank(at, up);
+        expect(run(-at, up, { y: 0 }, Math.sin, Math.abs, Math.max, smooth)).toBeCloseTo(lies, 2);
+        expect(mistBank(at + LAND_MIST.wrapM, up)).toBeCloseTo(lies, 6);
+        expect(lies).toBeGreaterThanOrEqual(0);
+        expect(lies).toBeLessThanOrEqual(1);
+        if (up > 1.6 && lies > 0.1) sheets++;
+      }
+      expect(mistBank(at, -0.3)).toBeGreaterThan(0.75);
+      expect(mistBank(at, 2.2)).toBe(0);
+    }
+    expect(sheets).toBeGreaterThan(0);
+  });
+
+  it('lies before each ridge about as high in the view, higher before the farther one', () => {
+    const tops = RIDGE_LAYERS.map(({ depth }) => ridgeMistTop(depth));
+    for (let i = 1; i < tops.length; i++) expect(tops[i]).toBeGreaterThan(tops[i - 1]!);
+    RIDGE_LAYERS.forEach(({ depth }, i) => expect(tops[i]! / depth).toBeLessThanOrEqual(LAND_MIST.ridge.rise));
+  });
+
+  it('is there in the clear golden hour alone, and only far off', () => {
+    for (const hour of [SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
+    expect(createLook(GOLDEN_HOUR).uniforms.uMist.value.x).toBeGreaterThan(0.3);
+    expect(LAND_MIST.fieldFromM[0]).toBeGreaterThan(100);
+  });
+});
 
 describe('the shared chunk', () => {
   it('is the CPU mirror’s formulas', () => {
@@ -417,7 +465,7 @@ describe('the shared chunk', () => {
         createWatersideMaterial(look, textures, { water: 'river', surf: false }),
         'applyAtmosphereAt(color, vWorld)',
       ],
-      ['ridge', createRidgeMaterial(look, textures.waves), 'atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through))'],
+      ['ridge', createRidgeMaterial(look, textures.waves), 'atmosphereBlend(color, aerialSky(sunward, lift), vec3(through))'],
     ];
     for (const [name, material, call] of materials) {
       const glsl = normaliseGlsl(material.fragmentShader);

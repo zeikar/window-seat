@@ -23,6 +23,7 @@ import {
   LEVEE_WIDTH_M,
   RICE,
   RIDGE_CLEAR,
+  LAND_MIST,
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
@@ -776,7 +777,7 @@ void main() {
  * distance on screen, so the layers stay stepped apart, with the ground haze gathering at its
  * foot, thinning up its slopes. The light scattered in is the sky's in its azimuth, from the
  * horizon's at its foot (as the plain's before it) to the sky's it stands against
- * (RIDGE_SKY_LIFT). `fog` is the layer's depth and its haze's height; `dir` runs from the eye.
+ * (RIDGE_SKY_LIFT). `fog` is the layer's depth and its haze's height.
  */
 export const RIDGE_HAZE_GLSL = /* glsl */ `
 // A wood's colour gone over by a share to its ridge's paint, as light or as dark, or half so.
@@ -785,11 +786,20 @@ vec3 ridgeWood(vec3 color, vec3 paint, float share) {
   return mix(color, paint * sqrt(dot(color, LUMA) / max(dot(paint, LUMA), 1e-4)), share);
 }
 
-vec3 ridgeHaze(vec3 color, vec3 dir, float height, vec2 fog) {
+vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
+  vec3 dir = normalize(world - cameraPosition);
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
   float through = exp(-(fog.x + foot));
   float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
-  return atmosphereBlend(color, aerialSky(dot(dir.xz, uSunFlat), lift), vec3(through));
+  float sunward = dot(dir.xz, uSunFlat);
+  color = atmosphereBlend(color, aerialSky(sunward, lift), vec3(through));
+  // The evening's mist in the hollow before it: about as high in the view before each ridge (atmosphere/aerial.ts, ridgeMistTop).
+  if (uMist.x > 0.0) {
+    float depth = -world.z;
+    float top = max(1.0, min((depth - ${LAND_MIST.ridge.fromM.toFixed(1)}) * ${LAND_MIST.ridge.climb.toFixed(4)}, depth * ${LAND_MIST.ridge.rise.toFixed(4)}));
+    color = mix(color, mistLight(sunward), uMist.x * mistBank(world.x, height / top));
+  }
+  return color;
 }
 `;
 
@@ -909,7 +919,7 @@ void main() {
     color = ridgeWood(treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue);
   }
 
-  color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));
+  color = ridgeHaze(color, vWorld, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));
 
   // A thin warm rim along the crest, brightest towards the sun behind it: about two pixels. A mountain has
   // it right before the sun alone: anywhere else it would be a pale outline round a darker body.

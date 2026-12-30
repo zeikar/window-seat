@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import { AERIAL_START_M, CAMERA_HEIGHT, RIDGE_CLEAR, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
+import { AERIAL_START_M, CAMERA_HEIGHT, LAND_MIST, RIDGE_CLEAR, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
 import type { Look } from '../toon';
 import { AERIAL_SKY_TERMS, SUN_FLAT_GLSL } from './luts';
 import type { Rgb } from './skyRadiance';
@@ -33,6 +33,12 @@ import type { Rgb } from './skyRadiance';
 // shader's, for tests.
 
 const f = (x: number): string => x.toFixed(4);
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+/** Whole waves along the line in the round the mist's place comes in. */
+const wave = (waves: number): string => ((2 * Math.PI * waves) / LAND_MIST.wrapM).toFixed(6);
 /** 1/12, the climb's second-order term. */
 const CLIMB_K2 = '0.0833';
 
@@ -46,7 +52,7 @@ const CLIMB_K2 = '0.0833';
  *   (mirror {@link aerialSky}).
  * - `atmosphereBlend(color, sky, through)`: the two together (mirror {@link atmosphereBlend}).
  * - `applyAtmosphere(color, ray)`: all of it, for the world-space ray from the eye to the surface
- *   (mirror {@link applyAtmosphere}); `applyAtmosphereAt(color, world)` from a world position,
+ *   (mirror {@link applyAtmosphere}, with the hour's low mist: {@link mistBank}); `applyAtmosphereAt(color, world)` from a world position,
  *   `applyAtmosphereView(color, viewPos)` from a view-space one.
  */
 export const AERIAL_GLSL = /* glsl */ `
@@ -54,6 +60,22 @@ export const AERIAL_GLSL = /* glsl */ `
 #define AERIAL_PERSPECTIVE
 ${SUN_FLAT_GLSL}
 uniform vec3 uAerialSky[${AERIAL_SKY_TERMS}];
+uniform vec2 uMist;
+uniform vec3 uMistSky[2];
+// The evening's low mist: how much of it lies here (0–1), up in heights of its bank and x along the
+// line. Its top wavers with the land it lies on, and a thinner sheet hangs over it in places.
+float mistBank(float x, float up) {
+  float at = uMist.y - x;
+  float slow = sin(${wave(3)} * at) + sin(${wave(7)} * at + 1.3);
+  float quick = sin(${wave(17)} * at + slow);
+  up += 0.17 * slow + 0.1 * quick;
+  float sheet = smoothstep(0.03, 0.09, 0.15 + 0.04 * slow - abs(up - 1.3)) * smoothstep(-0.2, 0.9, quick - 0.4 * slow);
+  return max(1.0 - smoothstep(0.35, 1.0, up), ${f(LAND_MIST.sheet)} * sheet);
+}
+vec3 mistLight(float sunward) {
+  float s = max(sunward, 0.0);
+  return mix(uMistSky[0], uMistSky[1], s * s);
+}
 vec3 atmosphereThrough(float rise, float dist) {
   float d = max(dist - ${f(AERIAL_START_M)}, 0.0);
   // The haze's mean density along the ray over the eye's, (1 − exp(−k)) / k, as 1 / (1 + k/2 + k²/12).
@@ -74,7 +96,15 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {
   float dist = length(ray);
   if (dist <= ${f(AERIAL_START_M)}) return color;
   vec3 through = atmosphereThrough(ray.y, dist);
-  return atmosphereBlend(color, aerialSky(dot(ray.xz, uSunFlat) / dist, through.g), through);
+  float sunward = dot(ray.xz, uSunFlat) / dist;
+  color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
+  // Over the far fields, at the woods' foot. Its wave is worked out only where it lies.
+  float up = (ray.y + ${f(CAMERA_HEIGHT)}) * ${f(1 / LAND_MIST.fieldTopM)};
+  if (uMist.x > 0.0 && dist > ${f(LAND_MIST.fieldFromM[0])} && up < 2.0) {
+    float lies = uMist.x * ${f(LAND_MIST.fieldShare)} * smoothstep(${LAND_MIST.fieldFromM.map(f).join(', ')}, dist);
+    color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
+  }
+  return color;
 }
 vec3 applyAtmosphereAt(vec3 color, vec3 world) {
   return applyAtmosphere(color, world - cameraPosition);
@@ -154,6 +184,25 @@ export function applyAtmosphere(look: Look, fit: readonly Vector3[], color: Read
   }
   const through = atmosphereThrough(look, rise, dist, throughScratch);
   return atmosphereBlend(look, color, aerialSky(fit, sunward, through[1], skyScratch), through, out);
+}
+
+/**
+ * How much of the hour's low mist lies at a place `at` along the line (m; `uMist.y` less the world's x), `up` in heights
+ * of its bank (0–1): whole at its foot, its wavering top cut in a drawn edge, a thin sheet over it in places. It keeps to the
+ * land, still. Mirrors the shader's.
+ */
+export function mistBank(at: number, up: number): number {
+  const turn = (waves: number): number => ((2 * Math.PI * waves) / LAND_MIST.wrapM) * at;
+  const slow = Math.sin(turn(3)) + Math.sin(turn(7) + 1.3);
+  const quick = Math.sin(turn(17) + slow);
+  const y = up + 0.17 * slow + 0.1 * quick;
+  const sheet = smoothstep(0.03, 0.09, 0.15 + 0.04 * slow - Math.abs(y - 1.3)) * smoothstep(-0.2, 0.9, quick - 0.4 * slow);
+  return Math.max(1 - smoothstep(0.35, 1, y), LAND_MIST.sheet * sheet);
+}
+
+/** How high (m) the mist's bank lies before a ridge `depth` metres off: about as high in the view before each, so that it shows over the ridge before. Mirrors the ridge material's. */
+export function ridgeMistTop(depth: number): number {
+  return Math.max(Math.min((depth - LAND_MIST.ridge.fromM) * LAND_MIST.ridge.climb, depth * LAND_MIST.ridge.rise), 1);
 }
 
 /** The height fog's density (per m) at a height above the ground (m); the uniform's is the eye's. */

@@ -73,6 +73,11 @@ export interface Palette {
   readonly rampSoft: number;
   /** The sun-side rim's strength (×sun colour) on silhouettes turned to the sun (render/surface.ts). */
   readonly rimIntensity: number;
+  /**
+   * How strongly a low sun lights the side of things turned to it (0–1): a drawn line of gold along their edges, a clear band down what is
+   * round, and the light through thin leaves and blades (render/post/edges.ts, render/surface.ts, render/vegetation/).
+   */
+  readonly edgeLight: number;
   /** Scales the sun's specular highlight (GGX) on every surface: 1 is physical. */
   readonly specularIntensity: number;
 
@@ -128,6 +133,13 @@ export interface Palette {
    * silhouette never melts into the sky behind it.
    */
   readonly fogMax: number;
+  /**
+   * The low mist of an evening (render/atmosphere/aerial.ts, mistBank), in still banks between one ridge and the next and over
+   * the far fields: how much of it there is where it is thickest (0–1), and its light away from the sun and towards it.
+   */
+  readonly mist: number;
+  readonly mistAway: number;
+  readonly mistSunward: number;
 
   // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
   /**
@@ -291,36 +303,37 @@ export interface Palette {
 }
 
 export const GOLDEN_HOUR: Palette = {
-  skyAway: [0xfabc98, 0xe8b2ae, 0xa4b4dc, 0x5f93d8, 0x2f6cc6, 0x4a84e4],
-  skySunward: [0xffd778, 0xffc67a, 0xf6bd88, 0xa8b2cc, 0x4f8fd4, 0x6499ec],
+  skyAway: [0xfcbca0, 0xe8a8b0, 0xb0b0e4, 0x70a0e8, 0x2f6cc6, 0x4a84e8],
+  skySunward: [0xffdc6c, 0xffc860, 0xffb070, 0xf0a894, 0xa8a4d0, 0x5c90ea],
   groundHaze: 0x7b72a8,
 
   sunElevationDeg: 12,
   sunAzimuthDeg: 60,
-  sun: 0xffd48e,
+  sun: 0xffd282,
   sunDisc: 0xfff7e6,
   sunGlow: 0xffbf78,
   skyGlow: 0.8,
 
-  shadowTint: 0x7d8498,
+  shadowTint: 0x8a8a9e,
   ambient: 0x1c1e28,
   skyLightChroma: 0.17,
   ramp: [
     { from: 0, level: 0 },
-    { from: 0.15, level: 0.75 },
+    { from: 0.15, level: 0.86 },
     { from: 0.5, level: 1 },
   ],
   rampSoft: 0,
   rimIntensity: 1,
+  edgeLight: 1,
   specularIntensity: 1,
 
   cloudSun: 0,
-  cloudShade: 0xb498b4,
-  cloudDeep: 0x8c8cc2,
-  cloudEdge: 0xffa46c,
-  cloudLit: 0xffc98a,
-  cloudTop: 0xfff0c8,
-  cloudHaze: 0xffc08a,
+  cloudShade: 0x9c8cc4,
+  cloudDeep: 0x7480bc,
+  cloudEdge: 0xf4968c,
+  cloudLit: 0xffbc84,
+  cloudTop: 0xffe8b0,
+  cloudHaze: 0xffb488,
 
   exposure: 1,
 
@@ -329,11 +342,14 @@ export const GOLDEN_HOUR: Palette = {
   ozoneScale: 1,
   sunIntensity: 7,
 
-  fogDensity: 2.6,
-  hazeAway: 0x72a0f0,
-  hazeSunward: 0xffc868,
+  fogDensity: 1.35,
+  hazeAway: 0x7a98ea,
+  hazeSunward: 0xffc45c,
   fogFalloff: 0.06,
-  fogMax: 0.92,
+  fogMax: 0.93,
+  mist: 0.6,
+  mistAway: 0xb4a8dc,
+  mistSunward: 0xffcc8c,
 
   // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
   aoTint: 0x9094ac,
@@ -342,29 +358,29 @@ export const GOLDEN_HOUR: Palette = {
   bloomStrength: 0.25,
   shaftStrength: 0.6,
 
-  shadeColour: 0x3e58c8,
-  bounce: 0x908c38,
-  shadowLift: 0.025,
+  shadeColour: 0x5048b8,
+  bounce: 0xa8903c,
+  shadowLift: 0.012,
   grassTint: 0xffffff,
   sandTint: 0xffffff,
-  fieldTint: [0xd6e088, 0xf8e494, 0xfff0b8],
+  fieldTint: [0xdcf070, 0xf6f878, 0xfff890],
   // Darker at the root, sunlit yellow-green at the tip; the rice a cooler, bluer green.
-  grassBlade: [0x447a38, 0x9cb640, 0xf2dc64],
-  rice: [0x4c7f38, 0x6ea544, 0x93c255],
-  riceBlade: [0x34804a, 0x7ab844, 0xe4e464],
-  fieldSoil: 0x6b5530,
-  stubble: 0xd2be5a,
+  grassBlade: [0x2f7434, 0xa0c234, 0xf8ea58],
+  rice: [0x3c8a34, 0x98c83a, 0xcce04c],
+  riceBlade: [0x2c7e40, 0xa0d43c, 0xf6f25a],
+  fieldSoil: 0x7a6230,
+  stubble: 0xd8c850,
   track: [0x8f7c5e, 0xa59170, 0xad9978],
-  treeBroad: [0x27494f, 0x396a5c, 0x94a43c, 0xecb648, 0xffe698],
-  treeConifer: [0x20424d, 0x2f5a57, 0x788a3a, 0xd8a044, 0xffdc88],
-  treeWood: [0x2e5963, 0x3f7268, 0x949a3a, 0xeaba44, 0xffe488],
+  treeBroad: [0x173f48, 0x24614c, 0x6f9c30, 0xc8c83c, 0xfbee8c],
+  treeConifer: [0x143a46, 0x1f5548, 0x5a8234, 0xb4ac3c, 0xf4dc7c],
+  treeWood: [0x1f4f5c, 0x2c6a5c, 0x6f9238, 0xc4b83e, 0xf6e07c],
   treeBark: [0x4a3b48, 0xd08a5a],
   woodLight: [0xd89c58, 0x5a5244],
   caneLight: [0xf0c468, 0xa8944c, 0x3c6448],
   treeCool: [0.86, 0.95, 1.06],
   treeWarm: [1.12, 1.03, 0.86],
-  ridge: [0x3f6266, 0x587a9a, 0x6894ac, 0x8cb2bc],
-  ridgeSunward: [0xc08a4c, 0xd89a60, 0xf0ac70, 0xffc880],
+  ridge: [0x34605e, 0x4a7098, 0x6488b8, 0x8ca4cc],
+  ridgeSunward: [0xb87c48, 0xd08c5c, 0xe8a070, 0xf8b880],
   ridgeLit: [0x9c9450, 0x8c8c80, 0x9a9cb0, 0xa8b4cc],
   mountain: 0x587cb4,
   mountainSunward: 0xa67c9a,
@@ -397,14 +413,14 @@ export const GOLDEN_HOUR: Palette = {
   cabinWall: 0x8f909c,
   cabinFloor: 0x7a7270,
 
-  gradeLift: 0.03,
-  gradeGamma: 0.02,
+  gradeLift: 0.022,
+  gradeGamma: 0,
   gradeGain: 1,
-  gradeSaturation: 1.02,
-  gradeShadow: 0x5a4a9a,
-  gradeShadowStrength: 0.03,
-  gradeHighlight: 0xffe0b0,
-  gradeHighlightStrength: 0.06,
+  gradeSaturation: 1.08,
+  gradeShadow: 0x5448a8,
+  gradeShadowStrength: 0.02,
+  gradeHighlight: 0xffe0a0,
+  gradeHighlightStrength: 0.04,
 
   // The first few windows, and no lamp that casts light (render/surface.ts, LAMPS_CAST_FROM).
   lampsOn: 0.015,
@@ -511,6 +527,13 @@ export const SUMMER_DAY: Palette = {
   gradeHighlightStrength: 0.02,
 
   lampsOn: 0,
+  // A high sun has no bright side and mist to show, and the car its own plain tones (#303).
+  edgeLight: 0,
+  fogMax: 0.92,
+  mist: 0,
+  shadowLift: 0.025,
+  gradeGamma: 0.02,
+  gradeSaturation: 1.02,
 };
 
 /**
@@ -602,6 +625,21 @@ export const DUSK: Palette = {
   stars: 0.12,
   glassDark: 0.45,
   paneSky: 0x8a84c4,
+  // The sun is gone: no lit edges, no mist's bands, and the car and the grade as they were before them (#303).
+  ramp: [
+    { from: 0, level: 0 },
+    { from: 0.15, level: 0.75 },
+    { from: 0.5, level: 1 },
+  ],
+  edgeLight: 0,
+  fogMax: 0.92,
+  mist: 0,
+  shadowLift: 0.025,
+  gradeGamma: 0.02,
+  gradeSaturation: 1.02,
+  gradeShadowStrength: 0.03,
+  gradeHighlight: 0xffe0b0,
+  gradeHighlightStrength: 0.06,
 };
 
 /**
@@ -820,6 +858,18 @@ export const RAINY_GOLDEN: Palette = {
   lampsOn: 0.45,
   lampPool: 0.5,
   paneSky: 0xd8ccc0,
+  // No sun, so nothing of its low light (#303).
+  edgeLight: 0,
+  fogMax: 0.92,
+  mist: 0,
+  shadowLift: 0.025,
+  gradeLift: 0.03,
+  gradeGamma: 0.02,
+  gradeSaturation: 1.02,
+  gradeShadow: 0x5a4a9a,
+  gradeShadowStrength: 0.03,
+  gradeHighlight: 0xffe0b0,
+  gradeHighlightStrength: 0.06,
 };
 
 /** Rain at dusk: a deep blue, wet and close, in which the lamps are strong. */

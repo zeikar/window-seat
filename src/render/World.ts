@@ -9,6 +9,7 @@ import {
   FAR_PLAIN_OUTER,
   FENCE_POST_SPACING,
   KEEP_BEHIND_M,
+  LAND_MIST,
   MIDDLE_BAND_MAX,
   MIDDLE_BUILD_AHEAD_M,
   NEAR_BUILD_AHEAD_M,
@@ -196,6 +197,7 @@ export class World {
   /** The sun off the water in the carriage, which lies `still` under reduced motion. */
   readonly seaLight: SeaLight;
   private readonly cloudAt: Look['uniforms']['uCloudAt'];
+  private readonly mist: Look['uniforms']['uMist'];
   /** What layers see each frame, rewritten in place. */
   private readonly frame = { distance: 0, time: 0 };
 
@@ -216,6 +218,7 @@ export class World {
     this.leaves = new LeafLight(this.seed, look.uniforms.uLeafAt.value, look.uniforms.uLeafCabin.value);
     this.seaLight = new SeaLight(this.seed, look.uniforms.uSeaCabin.value);
     this.cloudAt = look.uniforms.uCloudAt;
+    this.mist = look.uniforms.uMist;
 
     const seed = this.seed;
     this.land = new LandMirror(seed);
@@ -320,6 +323,8 @@ export class World {
     this.mirrorLand(distance);
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    // The low mist keeps to the land.
+    this.mist.value.y = distance % LAND_MIST.wrapM;
     this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
     this.seaLight.update(distance, dt, this.cloudAt.value.y);
     this.birds.update(distance, this.frame.time);

@@ -13,7 +13,7 @@ import {
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { BloomPass, type BloomSettings, hasBloom } from './bloom';
-import { FinalPass, fullScreenTriangle, type LensSettings, NO_LENS } from './FinalPass';
+import { type EdgeSun, FinalPass, fullScreenTriangle, type LensSettings, NO_LENS } from './FinalPass';
 import { type AoSettings, GtaoPass, hasAo } from './gtao';
 import { hasShafts, type ShaftSettings, ShaftsPass } from './shafts';
 
@@ -90,6 +90,8 @@ export interface PostChainOptions {
   readonly edges?: boolean;
   /** The shadow tint that colours their ink, by reference (the look's `uShadowTint`). */
   readonly edgeShadowTint?: Color;
+  /** The low sun that lights the edges turned to it (the look's); none by default. */
+  readonly edgeSun?: EdgeSun;
   /** The lens effects in force; none by default. */
   readonly lens?: LensSettings;
   /** The grade's LUT (post/lut.ts), which the engine bakes and keeps; none by default. */
@@ -125,6 +127,7 @@ export class PostChain {
   private shaftsPass: ShaftsPass | null = null;
   private readonly shaftLook: ShaftLook | null;
   private readonly edgeShadowTint: Color | null;
+  private readonly edgeSun: EdgeSun | null;
   /** The full-screen triangle the AO pass compiles its programs on (never drawn, never uploaded). */
   private readonly compileGeometry = fullScreenTriangle();
 
@@ -158,6 +161,7 @@ export class PostChain {
     this.bloomStrength = options.bloomStrength ?? null;
     this.shaftLook = options.shaftLook ?? null;
     this.edgeShadowTint = options.edgeShadowTint ?? null;
+    this.edgeSun = options.edgeSun ?? null;
     this.setSize(width, height, pixelRatio);
     this.setAo(options.ao ?? null);
     this.setShafts(options.shafts ?? null);
@@ -210,7 +214,7 @@ export class PostChain {
    */
   setEdges(on: boolean): void {
     const depth = this.sceneTarget.depthTexture;
-    this.finalPass.setEdges(on && this.edgeShadowTint && depth ? { depth, camera: this.camera, shadowTint: this.edgeShadowTint } : null);
+    this.finalPass.setEdges(on && this.edgeShadowTint && depth ? { depth, camera: this.camera, shadowTint: this.edgeShadowTint, sun: this.edgeSun } : null);
   }
 
   /** The bloom pass, while the preset has bloom; null otherwise. */

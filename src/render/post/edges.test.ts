@@ -1,7 +1,7 @@
 import { AdditiveBlending, OneFactor, PerspectiveCamera, Vector3, ZeroFactor } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EDGE_CREASE_FROM_DEG, EDGE_CREASE_FULL_DEG, EDGE_FADE_FAR_M, EDGE_FADE_NEAR_M, OUTLINE_FADE_FAR_M } from '../../config';
-import { EDGES_GLSL, edgesParam, GLASS_BLENDING, INK_LEVELS, inkLens, REFLECTION_BLENDING } from './edges';
+import { EDGES_GLSL, edgesParam, GLASS_BLENDING, INK_LEVELS, inkLens, inkSun, REFLECTION_BLENDING } from './edges';
 
 describe('depth edges (#56)', () => {
   it('are turned off by ?edges=0 only', () => {
@@ -40,5 +40,24 @@ describe('depth edges (#56)', () => {
       expect(blending.blendDstAlpha).toBe(OneFactor);
       expect(blending.blending).not.toBe(AdditiveBlending);
     }
+  });
+});
+
+describe('the light a low sun draws along the edges (#303)', () => {
+  it('lies on the side the sun is on, as the camera is turned, no farther aside than one', () => {
+    const camera = new PerspectiveCamera(40, 1.6, 0.1, 100);
+    camera.updateMatrixWorld();
+    const sun = new Vector3(0.847, 0.208, -0.489);
+    const right = inkSun(camera, sun, new Vector3(0, 0, 1));
+    expect(right.x).toBe(1);
+    expect(right.y).toBeGreaterThan(0.5);
+    // Its strength is left as it was.
+    expect(right.z).toBe(1);
+    expect(inkSun(camera, new Vector3(-0.847, 0.208, -0.489), new Vector3()).x).toBe(-1);
+    // Rolled over, the view has it below.
+    camera.rotation.z = Math.PI;
+    camera.updateMatrixWorld();
+    expect(inkSun(camera, sun, new Vector3()).x).toBe(-1);
+    expect(inkSun(camera, sun, new Vector3()).y).toBeLessThan(-0.5);
   });
 });

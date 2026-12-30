@@ -45,6 +45,9 @@ export interface LookUniforms {
   uFogDensity: IUniform<number>;
   uFogFalloff: IUniform<number>;
   uFogMax: IUniform<number>;
+  /** The low mist (render/atmosphere/aerial.ts, mistBank): how much of it there is at its thickest, and the place on the land at the origin (m, within LAND_MIST.wrapM); and its light, away from the sun and towards it. */
+  uMist: IUniform<Vector2>;
+  uMistSky: IUniform<Color[]>;
   uRamp: IUniform<Texture>;
   uGroundHaze: IUniform<Color>;
   uSkyAway: IUniform<Color[]>;
@@ -100,6 +103,8 @@ export interface LookUniforms {
   /** The same for what has a light of its own (the carriage, a crossing's lamps), whatever the sky: a closed one takes the sun's off the others (Palette.cloudCover). */
   uOwnRampLevels: IUniform<Vector3>;
   uRimIntensity: IUniform<number>;
+  /** How strongly a low sun lights the side of things turned to it (Palette.edgeLight). */
+  uEdgeLight: IUniform<number>;
   uSpecularIntensity: IUniform<number>;
   /**
    * The view depth (m) where the sun's second shadow cascade takes over from the first
@@ -226,6 +231,8 @@ export function createLook(palette: Palette): Look {
     uFogDensity: { value: 0 },
     uFogFalloff: { value: 0 },
     uFogMax: { value: 0 },
+    uMist: { value: new Vector2() },
+    uMistSky: { value: [new Color(), new Color()] },
     uRamp: { value: ramp },
     uGroundHaze: color(),
     uSkyAway: colors(palette.skyAway),
@@ -270,6 +277,7 @@ export function createLook(palette: Palette): Look {
     uRampLevels: { value: new Vector3() },
     uOwnRampLevels: { value: new Vector3() },
     uRimIntensity: { value: 0 },
+    uEdgeLight: { value: 0 },
     uSpecularIntensity: { value: 0 },
     uSunCascadeSplit: { value: 1e30 },
     uLampsOn: { value: 0 },
@@ -312,6 +320,9 @@ function writeAerial(u: LookUniforms, palette: Palette): void {
   u.uFogDensity.value = (palette.fogDensity / 1000) * Math.exp(-palette.fogFalloff * CAMERA_HEIGHT);
   u.uFogFalloff.value = palette.fogFalloff;
   u.uFogMax.value = palette.fogMax;
+  u.uMist.value.x = palette.mist;
+  u.uMistSky.value[0]!.set(palette.mistAway);
+  u.uMistSky.value[1]!.set(palette.mistSunward);
 }
 
 const setColors = (target: IUniform<Color[]>, list: readonly number[]): void => {
@@ -392,6 +403,7 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uOwnRampLevels.value.set(shadow.level, mid.level, lit.level);
   u.uRampLevels.value.copy(u.uOwnRampLevels.value).multiplyScalar(1 - palette.cloudCover);
   u.uRimIntensity.value = palette.rimIntensity;
+  u.uEdgeLight.value = palette.edgeLight;
   u.uSpecularIntensity.value = palette.specularIntensity;
   u.uLampsOn.value = palette.lampsOn;
   u.uLampPool.value = palette.lampPool;
@@ -437,6 +449,7 @@ uniform vec2 uRampEdges;
 uniform float uRampSoft;
 uniform vec3 uRampLevels;
 uniform float uRimIntensity;
+uniform float uEdgeLight;
 uniform float uSpecularIntensity;
 `;
 

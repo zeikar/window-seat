@@ -18,8 +18,8 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { AO_FADE_M, AO_MAX_DISTANCE_M, LENS, OUTLINE_DARKEN } from '../../config';
-import { EDGES_GLSL, inkLens } from './edges';
+import { AO_FADE_M, AO_MAX_DISTANCE_M, EDGE_LIGHT, LENS, OUTLINE_DARKEN } from '../../config';
+import { EDGES_GLSL, inkLens, inkSun } from './edges';
 import { SOFT_TONE_MAPPING_GLSL } from './toneMapping';
 
 // The one final pass: the linear HDR image to the screen. On Ultra the image is read with a very
@@ -62,6 +62,7 @@ varying vec2 vUv;
 #endif
 #if defined(USE_AO) || defined(USE_EDGES)
   uniform highp sampler2D tDepth;
+  uniform vec3 uInkLight;
   uniform float cameraNear;
   uniform float cameraFar;
 #endif
@@ -142,7 +143,13 @@ void main() {
   #ifdef USE_EDGES
     // Ink darkens the colour it lies on, as the hulls do (surface.ts): never black. Under the shafts and
     // the bloom, whose light lies over the lines.
-    if (scene.a < 0.999) color *= mix(vec3(1.0), INK_DARKEN * (0.5 + 0.5 * uInkShadowTint), inkLine(1.0 - scene.a));
+    if (scene.a < 0.999) {
+      vec2 line = inkLine(1.0 - scene.a);
+      vec3 own = color;
+      color *= mix(vec3(1.0), INK_DARKEN * (0.5 + 0.5 * uInkShadowTint), line.x - line.y);
+      // Where a low sun lights the edge the line is its light, with some of the thing's own colour in it.
+      if (line.y > 0.0) color = mix(color, uInkLight * (EDGE_OWN + (1.0 - EDGE_OWN) * own / max(max(own.r, max(own.g, own.b)), 1e-3)), line.y);
+    }
   #endif
   #ifdef USE_SHAFTS
     if (uShaftStrength > 0.0) color += texture2D(tShafts, vUv).rgb * uShaftStrength;
@@ -216,6 +223,15 @@ export interface EdgeComposite {
   readonly camera: PerspectiveCamera;
   /** The shadow tint that colours the ink, by reference (the look's `uShadowTint`). */
   readonly shadowTint: Color;
+  /** The low sun that lights the edges turned to it, or null for none. */
+  readonly sun: EdgeSun | null;
+}
+
+/** A low sun on the edges: its direction and its colour, by reference (the look's `uSunDir` and `uSunColor`), and how strongly it lights them (its `uEdgeLight`). */
+export interface EdgeSun {
+  readonly direction: Readonly<Vector3>;
+  readonly color: Color;
+  readonly strength: { readonly value: number };
 }
 
 /** What the final pass adds the sun shafts from (see {@link FinalPass.setShafts}). */
@@ -272,6 +288,8 @@ export class FinalPass extends Pass {
         uAoStrength: { value: 0 },
         uInkShadowTint: { value: new Color() },
         uInkLens: { value: new Vector3() },
+        uInkSun: { value: new Vector3() },
+        uInkLight: { value: new Color() },
         cameraNear: { value: 0.1 },
         cameraFar: { value: 1 },
         // Bloom, with USE_BLOOM (setBloom); the shafts, with USE_SHAFTS (setShafts).
@@ -287,6 +305,7 @@ export class FinalPass extends Pass {
         AO_MAX_DISTANCE: AO_MAX_DISTANCE_M.toFixed(1),
         AO_FADE: AO_FADE_M.toFixed(1),
         INK_DARKEN: OUTLINE_DARKEN.toFixed(4),
+        EDGE_OWN: EDGE_LIGHT.own.toFixed(4),
         VIGNETTE_STRENGTH: LENS.vignette.strength.toFixed(4),
         VIGNETTE_START: LENS.vignette.start.toFixed(4),
         ABERRATION_PX: LENS.aberration.px.toFixed(4),
@@ -341,6 +360,7 @@ export class FinalPass extends Pass {
     if (edges === null && this.edges === null) return;
     this.edges = edges;
     this.material.uniforms.uInkShadowTint!.value = edges?.shadowTint ?? new Color();
+    this.material.uniforms.uInkLight!.value = edges?.sun?.color ?? new Color();
     // The depth is the chain's: let go of it, unless the AO reads it too.
     if (!edges && !this.ao) this.material.uniforms.tDepth!.value = null;
     this.toggle('USE_EDGES', edges !== null);
@@ -449,6 +469,8 @@ export class FinalPass extends Pass {
       uniforms.cameraNear!.value = this.edges.camera.near;
       uniforms.cameraFar!.value = this.edges.camera.far;
       (uniforms.uInkLens!.value as Vector3).set(...inkLens(this.edges.camera, readBuffer.width, readBuffer.height));
+      const { sun } = this.edges;
+      if (sun) inkSun(this.edges.camera, sun.direction, uniforms.uInkSun!.value as Vector3).z = sun.strength.value;
     }
     if (this.shafts) uniforms.uShaftStrength!.value = this.shafts.weight * this.shafts.strength;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);

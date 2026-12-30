@@ -11,7 +11,7 @@ import {
   Vector4,
   type IUniform,
 } from 'three';
-import { BLADE_SHAPES, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, POTATOES, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
+import { BLADE_SHAPES, EDGE_LIGHT, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, POTATOES, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, WIND, WIND_WAVES } from '../../config';
 import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN, RICE_TONES } from '../../materials';
 import { hash } from '../../sim/random';
 import { dryCrop } from '../../world/crops';
@@ -767,7 +767,9 @@ void main() {
   vec3 v = normalize(cameraPosition - vWorld);
   float power = rice ? uTranslucencyPower.y : uTranslucencyPower.x;
   float back = pow(clamp(dot(-v, uSunDir), 0.0, 1.0), power);
-  color += base * uSunColor * (back * look.w * t * shadow);
+  // A low sun shines through all that stand between it and the eye, and clears their green to yellow.
+  vec3 through = base * mix(vec3(1.0), vec3(${EDGE_LIGHT.leaf.map((v) => v.toFixed(2)).join(', ')}), uEdgeLight);
+  color += through * uSunColor * ((back * look.w + uEdgeLight * ${EDGE_LIGHT.through.toFixed(2)} * t * smoothstep(-0.2, 0.7, dot(-v, uSunDir))) * t * shadow);
 
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
   #include <tonemapping_fragment>

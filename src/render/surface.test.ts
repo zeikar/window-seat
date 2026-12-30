@@ -185,6 +185,23 @@ describe('surface shading (the CPU mirror)', () => {
     });
   }
 
+  it('draws a band of the low sun down the side of what turns away to it: in the golden hour alone, and never in a cast shadow (#303)', () => {
+    const grey = SAMPLE_BASES.grey!;
+    const side = new Vector3(1, 0, 0);
+    // Seen flat along its side; and one that faces the eye.
+    const grazing = new Vector3(0.3, 0, 1).normalize();
+    const at = (hour: Palette, view: Vector3, shadow = 1): number => {
+      const over = createLook(hour);
+      const plain = createLook({ ...hour, edgeLight: 0 });
+      const [a, b] = [over, plain].map((l) => shadeSurface(l, 'concrete', grey, { normal: side, view, light: new Vector3(0.95, 0.31, 0) }, { shadow }).color);
+      return luma(a!) / luma(b!);
+    };
+    expect(at(GOLDEN_HOUR, grazing)).toBeGreaterThan(1.2);
+    expect(at(GOLDEN_HOUR, side)).toBe(1);
+    expect(at(GOLDEN_HOUR, grazing, 0)).toBe(1);
+    for (const hour of [SUMMER_DAY, DUSK, NIGHT]) expect(at(hour, grazing)).toBe(1);
+  });
+
   it('shades a neutral surface warm in the light and cool in shadow, and keeps white in shadow near white', () => {
     const grey = SAMPLE_BASES.grey!;
     const lit = hueDeg(shadeSurface(look, 'concrete', grey, { normal: UP, view: HEAD_ON, light: lightAt(1) }).color);
@@ -804,6 +821,10 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+
+  // shadeSurface's band of a low sun (#303): none at the other hours.
+  float side = uEdgeLight * smoothstep(0.50, 0.55, 1.0 - ndv) * smoothstep(0.02, 0.1, nl) * shadow;
+  color = mix(color, uSunColor * mix(vec3(1.0), base, 0.45), side * 0.70);
 
   // Wet by the rain (render/rain/wet.ts): a term of its own the mirrors leave out, dry weather's 0.
   if (uWet > 0.0 && uEnvSky > 0.5) {

@@ -2,6 +2,7 @@ import { BackSide, Color, InstancedMesh, Mesh, NoBlending, ShaderMaterial, Vecto
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
+  EDGE_LIGHT,
   OUTLINE_DARKEN,
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
@@ -716,6 +717,9 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+  // A low sun's own drawn band, down the side of what turns away to it.
+  float side = uEdgeLight * smoothstep(${EDGE_LIGHT.band.from.toFixed(2)}, ${(EDGE_LIGHT.band.from + 0.05).toFixed(2)}, 1.0 - ndv) * smoothstep(0.02, 0.1, nl) * shadow;
+  color = mix(color, uSunColor * mix(vec3(1.0), base, 0.45), side * ${EDGE_LIGHT.band.share.toFixed(2)});
 
   // Wet by the rain (render/rain/wet.ts): what lies open to the sky most, and its puddles mirror it.
   if (uWet > 0.0 && uEnvSky > 0.5) {
@@ -1036,6 +1040,10 @@ export function shadeSurface(
     out.rim[c] = rim * sun[c] * (1 + (base[c] - 1) * 0.5);
   }
   out.color.copy(out.diffuse).add(out.specular).add(out.environment).add(out.rim);
+  // A low sun's band down the side of what turns away to it.
+  const { from, share } = EDGE_LIGHT.band;
+  const side = look.uniforms.uEdgeLight.value * smoothstep(from, from + 0.05, 1 - ndv) * smoothstep(0.02, 0.1, nl) * shadow * share;
+  for (const c of ['r', 'g', 'b'] as const) out.color[c] += (sun[c] * (1 + (base[c] - 1) * 0.45) - out.color[c]) * side;
   return out;
 }
 
@@ -1101,9 +1109,13 @@ uniform vec2 uOutlineViewport;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
 uniform float uWirePixel;
+uniform vec3 uSunDir;
+uniform float uEdgeLight;
+uniform float uOutlineSun;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
+varying float vSunSide;
 ${NORMAL_GLSL}
 
 void main() {
@@ -1118,6 +1130,9 @@ void main() {
   float dist = length((viewMatrix * world).xyz);
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
+  // The side a low sun lights: its line is light, not ink, and a little wider.
+  vSunSide = dot(worldNormal, uSunDir);
+  width *= 1.0 + ${EDGE_LIGHT.wider.toFixed(2)} * uEdgeLight * uOutlineSun * smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, vSunSide);
   vec4 clip = projectionMatrix * viewMatrix * world;
   // A wire (createWireMaterial): its true half-width on screen, drawn no less than half a pixel of
   // the target, and half a pixel more for its soft edge. No wider: every pixel of it blends.
@@ -1151,13 +1166,16 @@ uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
+varying float vSunSide;
 uniform vec3 uWireWood;
+uniform float uOutlineSun;
 ${AERIAL_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
   color = mix(color, uWireWood * (0.5 + 0.5 * uShadowTint), vWood);
+  color = mix(color, uSunColor, uEdgeLight * uOutlineSun * smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, vSunSide));
   float alpha = 1.0;
   if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
@@ -1233,6 +1251,8 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },
+      // What has a light of its own, or none of the sun's, keeps its ink.
+      uOutlineSun: { value: options.lightColors ? 0 : 1 },
       uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_PX },
       uOutlineViewport: registry.viewport,
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
@@ -1266,6 +1286,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
 export function createWireMaterial(look: Look, baseColor: number, wood = baseColor): ShaderMaterial {
   const material = createOutlineMaterial(look, baseColor);
   material.uniforms.uOutlineDarken!.value = 1;
+  material.uniforms.uOutlineSun!.value = 0;
   material.uniforms.uWirePixel = registryOf(look).targetPixel;
   material.uniforms.uWireWood!.value = new Color(wood);
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
