@@ -598,6 +598,10 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0
  * - `gold`: the band of it down steel, where that mirrors the way to the sun within this cosine, and how much of the sun's it is.
  *
  * `gap`: what falls in through a break in the rain's cloud (#304): `changes`: by how far closed a sky the sun's light begins to go and is gone, and the break's is whole; how strong, how steeply across the seats (up for each metre in), and in patches how close along them (rad a metre), soft between two heights of their waves; `back`: the share of it the panes across the aisle throw on the seats' backs, that much less of what gilds them, from and to how high up them (m), as it falls `inM` out on the seat.
+ *
+ * `night`: the ceiling's lamps as one sees them by night (palette.ts, cabinNight; #305), in soft pools `pitchM` apart along the car (`pileM` on the seats), each whole within `full` of that from its middle and
+ * gone by `none`, the weakest `least` as strong: on the seats, leaning by `slant` along for each metre up, `onPile` of the pile's own lamplit colour, over `cloth`, what the light between them
+ * does to the blue; on the wall between two heights (m), the light there out of a pool and in one; on steel, bands of the ceiling's gold, down a pole every `poleM`: how much of what it mirrors is left between them, and how strong they are.
  */
 export const CABIN = {
   lamp: 0.42,
@@ -620,6 +624,7 @@ export const CABIN = {
   wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16, cream: 0.8 },
   gold: { from: 0.66, share: 0.8 },
   gap: { changes: [0.1, 0.5, 0.75], level: 1.2, lift: 0.95, along: 5.2, patches: [-0.55, 0.6], back: { share: 0.4, gilded: 0.75, inM: 0.33, fromM: [0.02, 0.2], toM: [0.24, 0.42] } },
+  night: { pitchM: 1.5, pileM: 0.83, full: 0.04, none: 0.42, least: 0.35, slant: 0.9, onPile: 0.3, cloth: [0.55, 1.75, 1.3], wallM: [0.8, 2.1], wall: [1.0, 2.3], poleM: 0.42, steel: [0.75, 0.75] },
 } as const;
 
 /**

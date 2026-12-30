@@ -162,6 +162,8 @@ export interface CabinUniforms {
   uCabinPoles: IUniform<Vector3>;
   /** What the water casts back of the sun's light (seaLight.ts). */
   uSeaCast: IUniform<Color>;
+  /** How far the ceiling's lamps are what one sees by (Palette.cabinNight). */
+  uCabinNight: IUniform<number>;
 }
 
 /**
@@ -207,6 +209,7 @@ export class CabinLight {
       uCabinThrown: { value: new Vector3(0, 0, 1) },
       uCabinPoles: { value: new Vector3(...o.poles) },
       uSeaCast: { value: new Color(CARRIAGE.seaCast) },
+      uCabinNight: { value: 0 },
     };
     this.update(1);
   }
@@ -247,6 +250,7 @@ export class CabinLight {
     // From across the aisle one light falls in over all of it; from ahead the bench alone has it lifted.
     this.sun.copy(sun.z > 0 ? this.benchSun : sun);
     u.uCabinGlow.value = palette.cabinGlow;
+    u.uCabinNight.value = palette.cabinNight;
     thrownSun(sun, u.uCabinThrown.value);
     // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
@@ -425,6 +429,7 @@ uniform vec3 uCabinPoles;
 uniform vec4 uPostCabin;
 uniform float uLandCabin;
 uniform vec3 uSeaCast;
+uniform float uCabinNight;
 ${LEAF_LIGHT_GLSL}${SEA_LIGHT_GLSL}
 
 // The window's opening at a point of its plane, its edge soft by w: 1 inside.
@@ -477,6 +482,14 @@ ${CABIN.thrown.bars.map(([a, b, level]) => `  bars += ${f(level)} * smoothstep($
 float cabinPost(vec3 p, vec3 l) {
   float off = abs(p.x + l.x * (uPostCabin.w - p.z) / min(l.z, -0.05) - uPostCabin.x);
   return 1.0 - uPostCabin.y * (1.0 - smoothstep(0.3 * uPostCabin.z, uPostCabin.z, off));
+}
+
+// Where the ceiling's lamps shine by night: broad soft pools along the car, no two as wide or as strong.
+float cabinPool(float along) {
+  float k = floor(along);
+  float own = fract(k * 0.618 + 0.37);
+  float off = abs(along - k - 0.5 - 0.12 * (own - 0.5));
+  return (1.0 - smoothstep(${f(CABIN.night.full)} * (0.6 + 0.8 * own), ${f(CABIN.night.none)} * (0.75 + 0.3 * own), off)) * mix(${f(CABIN.night.least)}, 1.0, fract(7.3 * own));
 }
 
 // The room, as brushed metal at p mirrors it along r.
@@ -582,11 +595,29 @@ void main() {
   // The ceiling lights, through the ramp, and the sun.
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * open;
+  vec3 lamplit = vec3(0.0);
+  if (uCabinNight > 0.0 && uGloss < 0.5) {
+    if (uPile > 0.5) {
+      // The cloth keeps its own blue in the warm light, deep and clean between the pools; those lie slanting over the backs and on over the cushions' crowns.
+      float up = max(vCabin.y - uCabinBack.z, 0.0);
+      float back = smoothstep(0.55, 0.85, n.z);
+      float pool = cabinPool((vCabin.x + ${f(CABIN.night.slant)} * up - 0.35 * (1.0 - back) * (vCabin.z - uCabinBack.y)) * ${f(1 / CABIN.night.pileM)} + 0.3);
+      // Up the back it is strongest high up, where it turns to the lamps; on a cushion towards the room, and gone down its front.
+      float reach = mix(smoothstep(0.02, 0.3, vCabin.z - uCabinBack.y) * smoothstep(0.1, 0.7, n.y), smoothstep(-0.02, 0.3, up), back);
+      light = mix(light, dot(light, vec3(0.2126, 0.7152, 0.0722)) * vec3(${CABIN.night.cloth.map(f).join(', ')}), uCabinNight); // palette-guard: not a colour
+      lamplit = uPileSunlit * (uCabinNight * ${f(CABIN.night.onPile)} * pool * reach * min(open * ${f(1 / CABIN.lamp)}, 1.0));
+    } else {
+      // On the wall it falls from under the ceiling, wide and soft, and is spent by the bench.
+      float fall = smoothstep(${f(CABIN.night.wallM[0])}, ${f(CABIN.night.wallM[1])}, vCabin.y);
+      float pool = cabinPool((vCabin.x + 0.4 * (vCabin.y - ${f(CABIN.night.wallM[1])})) * ${f(1 / CABIN.night.pitchM)} + 0.5);
+      light *= mix(1.0, mix(${f(CABIN.night.wall[0])}, ${f(CABIN.night.wall[1])}, pool * mix(0.45, 1.0, fall)), uCabinNight);
+    }
+  }
   // A low sun fills the car on the side it comes in.
   float washed = ${f(CABIN.wash.even)} + ${f(CABIN.wash.turned)} * n.x * uCabinSun.x - ${f(CABIN.wash.along)} * vCabin.x * uCabinSun.x;
   if (uPile > 0.5) washed = 0.0;
   if (glow > 0.0) sun += mix(sunColor, vec3(dot(sunColor, vec3(${f(1 / 3)}))), ${f(CABIN.wash.cream)}) * (cabinPast(vCabin, uCabinSun) * glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
-  vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * sunColor;
+  vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * sunColor + lamplit;
   // The pile's tips, seen along them, in their own colour in the sun too: blue in its gold is a grey
   // near neutral, over the blue ground. The figure's light yarn glints gold.
   color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * mix(uPileSunlit * ${f(PILE.sunSheen)}, uPileGilt * ${f(PILE.gilt)}, yarn));
@@ -599,6 +630,13 @@ void main() {
     // And of a low sun a clear band of gold, down the side that mirrors the way to it.
     float gold = smoothstep(${f(CABIN.gold.from)}, ${f(CABIN.gold.from + 0.05)}, dot(reflect(-v, n), uCabinSun)) * min(through * 2.0, 1.0);
     color = max(color, sunColor * (${f(CABIN.gold.share)} * glow * gold * uMetalness));
+    if (uCabinNight > 0.0 && uMetalness > 0.5) {
+      // By night the ceiling's lamps lie on steel in bands of gold: along a rail where one hangs over it, and down a pole again and again, on the side turned to them.
+      float upright = step(min(abs(vCabin.x - uCabinPoles.x), abs(vCabin.x - uCabinPoles.y)), 0.03) * step(abs(vCabin.z - uCabinPoles.z), 0.03);
+      float bands = mix(cabinPool(vCabin.x * ${f(1 / CABIN.night.pitchM)} + 0.5), cabinPool(vCabin.y * ${f(1 / CABIN.night.poleM)} + 0.31 * floor(vCabin.x) + 0.2), upright);
+      float side = mix(smoothstep(0.1, 0.8, n.y + 0.45 * n.z), smoothstep(-0.2, 0.5, n.x) * smoothstep(1.0, 0.5, n.x), upright);
+      color = mix(color, color * ${f(CABIN.night.steel[0])} + uCabinCeiling * (${f(CABIN.night.steel[1])} * bands * side), uCabinNight);
+    }
     // The sun's glint: flat and hard-edged on a surface that steps its highlight.
     float a = uRoughness * uRoughness;
     vec3 h = normalize(uCabinSun + v);

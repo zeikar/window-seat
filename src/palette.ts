@@ -260,6 +260,8 @@ export interface Palette {
   readonly cabinSunLevel: number;
   /** How far a low sun fills the car (0–1; materials.ts, CABIN): thrown back on the seats' backs, warm on the side it comes from, a band of gold down the steel. */
   readonly cabinGlow: number;
+  /** How far the ceiling's lamps are what one sees by (0–1; materials.ts, CABIN.night): warm pools on the seats and the wall, bands of gold on the steel. */
+  readonly cabinNight: number;
   /** What the seat's pile scatters of that sun, and what the light yarn of its figure glints with. */
   readonly cabinPile: number;
   readonly cabinGilt: number;
@@ -424,6 +426,7 @@ export const GOLDEN_HOUR: Palette = {
   cabinSun: 0xffae54,
   cabinSunLevel: 1.75,
   cabinGlow: 1,
+  cabinNight: 0,
   // An amber: the cloth's own blue would turn the sun's gold a grey near neutral. The yarn greener than gold, for the low sun is redder.
   cabinPile: 0xcc9460,
   cabinGilt: 0xd8f0a4,
@@ -689,20 +692,20 @@ export const DUSK: Palette = {
  */
 export const NIGHT: Palette = {
   ...DUSK,
-  skyAway: [0x35568e, 0x2a4884, 0x1f3a78, 0x162e6a, 0x10245a, 0x0c1c4c],
-  skySunward: [0x4c6e98, 0x3a5e94, 0x294c88, 0x1c3b78, 0x142d64, 0x0f2452],
-  groundHaze: 0x1e2e58,
+  skyAway: [0x204e80, 0x18407a, 0x12346e, 0x0e2a62, 0x0a2154, 0x071844],
+  skySunward: [0x36668e, 0x26548a, 0x1a447e, 0x133670, 0x0d2a5e, 0x091e4a],
+  groundHaze: 0x16305c,
 
   sunElevationDeg: 6.2,
   sunAzimuthDeg: 21,
-  sun: 0x6c88bc,
+  sun: 0x5c8abc,
   sunDisc: 0xfff2d4,
   sunGlow: 0x7a9cd8,
   skyGlow: 0.3,
   sunIntensity: 0.06,
 
-  shadowTint: 0x303e6c,
-  ambient: 0x080c1a,
+  shadowTint: 0x24406c,
+  ambient: 0x050c18,
   // Low as the moon stands, the land's slopes and roofs still take its light.
   ramp: [
     { from: 0, level: 0 },
@@ -713,55 +716,67 @@ export const NIGHT: Palette = {
   specularIntensity: 1,
 
   cloudSun: 0,
-  cloudShade: 0x1e3670,
-  cloudDeep: 0x182c60,
-  cloudEdge: 0x26437e,
-  cloudLit: 0x2e4e8a,
-  cloudTop: 0x41649c,
-  cloudHaze: 0x2e4c86,
+  cloudShade: 0x16366c,
+  cloudDeep: 0x112a58,
+  cloudEdge: 0x1d4478,
+  cloudLit: 0x265286,
+  cloudTop: 0x3a6898,
+  cloudHaze: 0x244c82,
 
-  fogDensity: 1.8,
-  hazeAway: 0x26417c,
-  hazeSunward: 0x40629a,
+  fogDensity: 1.1,
+  hazeAway: 0x1a4280,
+  hazeSunward: 0x2e5a94,
+  // A little of it, low before each hill and over the far fields, so that one tells from the next.
+  mist: 0.5,
+  mistAway: 0x1c4680,
+  mistSunward: 0x2c5c92,
   gapLight: 0x8ea8d8,
   gapLand: 0x5c78b0,
   gapLevel: 0.28,
   gapSlit: 0,
   gapGild: 0,
 
-  shadeColour: 0x1c3070,
+  shadeColour: 0x103468,
   bounce: 0x0a1020,
-  grassTint: 0xa8b0c0,
-  treeBroad: [0x0c1c38, 0x122844, 0x1c3a52, 0x2e5464, 0x5a7c88],
-  treeConifer: [0x0a1836, 0x10243e, 0x18324c, 0x284a5c, 0x4e7080],
-  treeWood: [0x102040, 0x162c4c, 0x203c5a, 0x305468, 0x587a8a],
-  treeBark: [0x141a32, 0x30405c],
+  grassTint: 0x90b4b8,
+  treeBroad: [0x061a2e, 0x0a2a3e, 0x12404c, 0x225e58, 0x4c8678],
+  treeConifer: [0x05162c, 0x082438, 0x103646, 0x1c5052, 0x427470],
+  treeWood: [0x071c34, 0x0b2a44, 0x123c52, 0x20545e, 0x44787c],
+  treeBark: [0x0e1a30, 0x28405a],
   woodLight: [0x24405c, 0x0e1c38],
   caneLight: [0x2c5064, 0x1a3450, 0x0e2038],
-  ridge: [0x14264a, 0x1a3058, 0x223c6a, 0x2e4c80],
-  ridgeSunward: [0x1a2e52, 0x223c66, 0x2e4c7c, 0x406294],
-  ridgeLit: [0x1c3454, 0x243e64, 0x2c4a76, 0x385888],
-  mountain: 0x1a2f5c,
-  mountainSunward: 0x243d6a,
-  mountainLit: 0x203764,
+  ridge: [0x0b2442, 0x0e2e56, 0x133a6c, 0x1a4882],
+  ridgeSunward: [0x102c4a, 0x163a62, 0x1e4a7a, 0x2c5c92],
+  ridgeLit: [0x12344e, 0x184060, 0x1c4874, 0x265688],
+  mountain: 0x0a2550,
+  mountainSunward: 0x12305c,
+  mountainLit: 0x0e2b58,
 
-  waterAway: 0x1c3670,
-  waterAcross: 0x2a4a88,
-  waterSunward: 0x5a7cb0,
-  waterDeep: 0x122454,
+  waterAway: 0x163a70,
+  waterAcross: 0x204c88,
+  waterSunward: 0x4c7eb0,
+  waterDeep: 0x0c2650,
   paddyPaint: 0.4,
   seaTint: 0xe8ecf4,
   seaMid: 0x3a68b4,
   seaGlitter: 0.9,
 
-  cabinShade: 0x545e90,
-  cabinLamp: 0.55,
+  // The car's own lamps are what one sees by: a cream-gold on the walls, and gold in the steel.
+  cabinLit: 0xffcd90,
+  cabinShade: 0x7c6860,
+  cabinLamp: 0.8,
+  cabinNight: 1,
+  // The cloth's blue paled by a warm light, never a grey.
+  cabinPile: 0x6aa6b4,
   cabinSun: 0x8aa4d8,
   cabinSky: 0x2c4884,
   cabinLand: 0x202c50,
+  cabinCeiling: 0xffce8c,
+  cabinWall: 0x7c624e,
+  cabinFloor: 0x54444a,
 
-  gradeLift: 0.015,
-  gradeShadow: 0x24389a,
+  gradeLift: 0.008,
+  gradeShadow: 0x18409a,
   gradeHighlight: 0xffe8c8,
   gradeHighlightStrength: 0.03,
 
@@ -1215,7 +1230,7 @@ export type FireworkLight = keyof typeof FIREWORK_LIGHTS;
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 /** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
-export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
+export const GLASS_REFLECTION_NIGHT_OPACITY = 0.065;
 
 /**
  * The advertisements' inks (render/posters/sheets.ts): a table for each sheet, and `print`, what all of
