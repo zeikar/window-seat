@@ -10,6 +10,7 @@ import {
   WINDOW_HALF_WIDTH_M,
 } from '../src/config';
 import type { SimulatedState } from '../src/debug';
+import { nextFeature } from '../src/world/line';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
@@ -44,6 +45,8 @@ test('the debug handle finds the next feature of each kind and the biome mix for
   });
   const { crossing, tunnel, station, atStart } = layout;
   expect(crossing?.kind).toBe('crossing');
+  // The page's line is the generator's, which the tests may so ask themselves.
+  expect(crossing).toEqual(nextFeature(7, 'crossing', 0));
   expect(tunnel?.kind).toBe('tunnel');
   expect(station?.kind).toBe('station');
   // The opening: a crossing, then a tunnel, then the first stop, all within the opening stretch.
@@ -71,9 +74,7 @@ test('the debug handle finds the next feature of each kind and the biome mix for
 
 test('frozen at a crossing, the view draws and no near pole stands on the road', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  await page.goto('./?seed=7&freeze=0');
-  await ready(page);
-  const crossing = await page.evaluate(() => window.__windowSeat!.nextFeature('crossing', 0));
+  const crossing = nextFeature(7, 'crossing', 0);
   expect(crossing?.kind).toBe('crossing');
   const centre = (crossing!.start + crossing!.end) / 2;
 
