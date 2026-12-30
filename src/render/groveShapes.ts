@@ -112,7 +112,7 @@ function trunk(): BufferGeometry {
   limb(b, at(0, -0.03, 0), at(0.03, 0.05, 0), radius * 1.7, radius * 1.12, 9, wood);
   const up = (t: number): V3 => [0.03 + (fork[0] - 0.03) * t, (0.05 + 0.35 * t) * height, 0.05 * t];
   const thick = (t: number): number => radius * (1.12 - 0.32 * t);
-  for (const [t0, t1, paint] of [[0, 0.5, wood], [0.5, 0.72, shade], [0.72, 1, deep]] as const) limb(b, up(t0), up(t1), thick(t0), thick(t1), 9, paint);
+  for (const [t0, t1, paint] of [[0, 0.42, wood], [0.42, 0.68, shade], [0.68, 1, deep]] as const) limb(b, up(t0), up(t1), thick(t0), thick(t1), 9, paint);
   // Above the fork it draws in, so the boughs grow out of it and no cut end shows.
   limb(b, fork, at(0.3, 0.6, 0.02), radius * 0.8, radius * 0.3, 9, deep);
   for (const [x, y, z, r] of [[-1.7, 0.86, 0.4, 0.44], [2.1, 0.8, 0.5, 0.42], [0.5, 1, -0.5, 0.5], [-0.6, 0.72, 1.7, 0.32]] as const) {

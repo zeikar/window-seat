@@ -1882,7 +1882,7 @@ export const VILLAGE = {
   /** The poles beside the farm tracks: weathered, sun-bleached wood, and its darker fittings. */
   pole: [0x6f5642, 0xa88762],
   /** A shrine grove's old trunks: up in the shade of their leaves, under it, and at their feet. */
-  oldWood: [0x4a4036, 0x5d4b3c, 0x6f5642],
+  oldWood: [0x2e3a34, 0x4a4037, 0x6a5340],
   /** Window glass reflecting the sky: the dark room low in it, the sky, and the bright cloud high in it. */
   glass: [0x3f5670, 0x5f8ab4, 0xb6d4e8],
   windowFrame: 0xd6d0c2,
