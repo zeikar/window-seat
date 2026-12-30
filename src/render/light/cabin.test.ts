@@ -295,6 +295,21 @@ describe('CabinLight', () => {
     expect(Math.max(...seats)).toBeGreaterThan(0.8);
     cabin.update(0);
     expect(strength(cabin)).toBe(0);
+    // It is gone before the sun's comes, so that nothing sweeps over the seats from the one's side to the other's.
+    const clears = createLook(GOLDEN_HOUR);
+    clears.uniforms.uGap.value.x = 1;
+    const both = new CabinLight(clears, CABIN_OPENING);
+    const strengths: number[] = [];
+    for (let k = 0; k <= 100; k++) {
+      clears.uniforms.uOvercast.value = 1 - k / 100;
+      both.update(1);
+      strengths.push(strength(both));
+      expect(both.sun.equals(clears.uniforms.uSunDir.value)).toBe(k >= 50);
+      if (k > 0) expect(Math.abs(strengths[k]! - strengths[k - 1]!)).toBeLessThan(0.12);
+    }
+    expect(strengths[50]).toBeCloseTo(0, 6);
+    expect(strengths[0]).toBeGreaterThan(0.5);
+    expect(strengths[100]).toBeGreaterThan(0.5);
     // By night it is next to nothing, and with the sky closed the clear hours have what they had.
     const night = createLook(RAINY_NIGHT);
     night.uniforms.uGap.value.x = 1;

@@ -248,23 +248,25 @@ export class CabinLight {
     // Through this side's window or, from behind, through those across the aisle; none along the train.
     const up = smoothstep(0, Math.sin((CABIN_SUN.fadeBelowDeg * Math.PI) / 180), sun.y);
     const facing = smoothstep(CABIN_SUN.facing[0], CABIN_SUN.facing[1], Math.abs(sun.z));
-    const level = daylight * up * facing;
+    // Behind a sky more than half closed over there is none of it.
+    const level = daylight * up * facing * (1 - smoothstep(CABIN.gap.changes[0], CABIN.gap.changes[1], look.uOvercast.value));
     u.uCabinSunColor.value.copy(this.sunColor).multiplyScalar(level);
     u.uCabinSky.value.copy(this.sky).multiplyScalar(daylight);
     u.uCabinLand.value.copy(this.land).multiplyScalar(daylight);
-    this.pass(level * palette.cabinSunLevel + this.gapped(level * palette.cabinSunLevel, look.uGap.value.x * daylight), daylight);
+    this.pass(level * palette.cabinSunLevel + this.gapped(look.uGap.value.x * daylight), daylight);
   }
 
-  /** The light through the break in the rain's cloud, by how far it is open: beside what the sun has at `level`, for as the sky clears it passes into that. Returns how strong it is. */
-  private gapped(level: number, open: number): number {
-    const light = open * this.look.palette.gapLevel * CABIN.gap.level;
-    if (light <= 0) return 0;
-    this.uniforms.uCabinSunColor.value.r += this.gapLight.r * open;
-    this.uniforms.uCabinSunColor.value.g += this.gapLight.g * open;
-    this.uniforms.uCabinSunColor.value.b += this.gapLight.b * open;
-    this.sun.lerp(GAP_FROM, light / (level + light)).normalize();
-    this.benchSun.lerp(GAP_ON_BENCH, light / (level + light)).normalize();
-    return light;
+  /**
+   * The light through the break in the rain's cloud, by how far it is open. It comes from its own side, and no patch may sweep over
+   * the seats from there to the sun's: it is gone before the sky is half clear, and only then does the sun's come. Returns how strong it is.
+   */
+  private gapped(open: number): number {
+    const by = open * smoothstep(CABIN.gap.changes[1], CABIN.gap.changes[2], this.look.uniforms.uOvercast.value);
+    if (by <= 0) return 0;
+    this.uniforms.uCabinSunColor.value.copy(this.gapLight).multiplyScalar(by);
+    this.sun.copy(GAP_FROM);
+    this.benchSun.copy(GAP_ON_BENCH);
+    return by * this.look.palette.gapLevel * CABIN.gap.level;
   }
 
   /** The other train's part: what it keeps of a sun ahead at `level`, and its lamps' light, from the way both come. */
