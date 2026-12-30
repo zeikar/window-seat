@@ -35,8 +35,8 @@ describe('the shadow of a pole over the seats (#303)', () => {
     }
     const fast = postShade(CRUISE_SPEED);
     expect(fast.deep).toBe(POST_SHADE.deepFast);
-    // It takes a tenth of a second and more over any place.
-    expect((2 * fast.half) / CRUISE_SPEED).toBeGreaterThan(0.07);
+    // It takes about a tenth of a second over any place: six frames.
+    expect((2 * fast.half) / CRUISE_SPEED).toBeGreaterThan(0.095);
     expect(postShade(CRUISE_SPEED, true).deep).toBe(0);
   });
 

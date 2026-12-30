@@ -334,7 +334,7 @@ export const GOLDEN_HOUR: Palette = {
   cloudSun: 0,
   cloudShade: 0x9484c2,
   cloudDeep: 0x7480bc,
-  cloudEdge: 0xee8c88,
+  cloudEdge: 0xf8a274,
   cloudLit: 0xffbc84,
   cloudTop: 0xffedbc,
   cloudHaze: 0xffb488,

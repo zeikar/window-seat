@@ -18,6 +18,7 @@ import {
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { LeafLight } from './light/leafLight';
+import { LandShade } from './light/landShade';
 import { PostShade } from './light/postShade';
 import { SeaLight } from './light/seaLight';
 import { assertSeed } from '../sim/random';
@@ -199,6 +200,8 @@ export class World {
   readonly seaLight: SeaLight;
   /** The line's poles' shadows in the carriage. */
   readonly postShade: PostShade;
+  /** The land's shade in the carriage. */
+  private readonly landShade: LandShade;
   private readonly cloudAt: Look['uniforms']['uCloudAt'];
   private readonly mist: Look['uniforms']['uMist'];
   /** What layers see each frame, rewritten in place. */
@@ -221,6 +224,7 @@ export class World {
     this.leaves = new LeafLight(this.seed, look.uniforms.uLeafAt.value, look.uniforms.uLeafCabin.value);
     this.seaLight = new SeaLight(this.seed, look.uniforms.uSeaCabin.value);
     this.postShade = new PostShade(this.seed, look.uniforms.uPostCabin.value, look.uniforms.uSunDir.value);
+    this.landShade = new LandShade(look.uniforms.uLandCabin, look.uniforms.uSunDir.value);
     this.cloudAt = look.uniforms.uCloudAt;
     this.mist = look.uniforms.uMist;
 
@@ -262,6 +266,7 @@ export class World {
           const chunk = generateChunk(seed, k);
           slot.build(chunk);
           this.land.hold(chunk);
+          this.landShade.hold(chunk);
         },
         release: hide,
         place,
@@ -332,6 +337,7 @@ export class World {
     this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
     this.seaLight.update(distance, dt, this.cloudAt.value.y);
     this.postShade.update(distance, dt, this.density);
+    this.landShade.update(distance);
     this.birds.update(distance, this.frame.time);
     this.fireworks.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);

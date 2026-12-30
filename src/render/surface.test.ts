@@ -185,20 +185,30 @@ describe('surface shading (the CPU mirror)', () => {
     });
   }
 
-  it('draws a band of the low sun down the side of what turns away to it: in the golden hour alone, and never in a cast shadow (#303)', () => {
+  it('turns a hull to the low sun’s light by its side in the world, on what is round alone and in no cast shadow (#303)', () => {
+    const hull = createOutlineMaterial(createLook(GOLDEN_HOUR), ALBEDO.concrete[0]);
+    const glsl = normaliseGlsl(hull.fragmentShader);
+    // A flat face's normal is the same all over it.
+    expect(glsl).toContain(normaliseGlsl('float gold = uEdgeLight * uOutlineSun * step(1e-4, dot(fwidth(vNormalW), vec3(1.0)));'));
+    expect(glsl).toContain(normaliseGlsl('dot(normalize(vNormalW), uSunDir));'));
+    expect(glsl).toContain(normaliseGlsl('mix(color, uSunColor, gold * sunShadow())'));
+  });
+
+  it('draws a band of the low sun down the side of what is round: in the golden hour alone, never in a cast shadow, and never over a flat face (#303)', () => {
     const grey = SAMPLE_BASES.grey!;
     const side = new Vector3(1, 0, 0);
     // Seen flat along its side; and one that faces the eye.
     const grazing = new Vector3(0.3, 0, 1).normalize();
-    const at = (hour: Palette, view: Vector3, shadow = 1): number => {
+    const at = (hour: Palette, view: Vector3, shadow = 1, round = 1): number => {
       const over = createLook(hour);
       const plain = createLook({ ...hour, edgeLight: 0 });
-      const [a, b] = [over, plain].map((l) => shadeSurface(l, 'concrete', grey, { normal: side, view, light: new Vector3(0.95, 0.31, 0) }, { shadow }).color);
+      const [a, b] = [over, plain].map((l) => shadeSurface(l, 'concrete', grey, { normal: side, view, light: new Vector3(0.95, 0.31, 0) }, { shadow, round }).color);
       return luma(a!) / luma(b!);
     };
     expect(at(GOLDEN_HOUR, grazing)).toBeGreaterThan(1.2);
     expect(at(GOLDEN_HOUR, side)).toBe(1);
     expect(at(GOLDEN_HOUR, grazing, 0)).toBe(1);
+    expect(at(GOLDEN_HOUR, grazing, 1, 0)).toBe(1);
     for (const hour of [SUMMER_DAY, DUSK, NIGHT]) expect(at(hour, grazing)).toBe(1);
   });
 
@@ -756,6 +766,9 @@ void main() {
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
+  vec3 turn = n;                                      // options.round, from how fast the shape's own normal turns (1/m)
+  float bend = length(fwidth(turn)) / max(length(fwidth(vWorld)), 1e-6);
+  float round = smoothstep(0.50, 1.00, bend) * (1.0 - smoothstep(16.00, 24.00, bend));
   n = surfaceNormal(n);
   bool land = false;                                  // grown land in a map (#300) lies in the light of the fields about it
   float reached = 1.0;
@@ -823,7 +836,7 @@ void main() {
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
 
   // shadeSurface's band of a low sun (#303): none at the other hours.
-  float side = uEdgeLight * smoothstep(0.50, 0.55, 1.0 - ndv) * smoothstep(0.02, 0.1, nl) * shadow;
+  float side = uEdgeLight * round * smoothstep(0.50, 0.55, 1.0 - dot(turn, v)) * smoothstep(0.02, 0.1, dot(turn, l)) * shadow;
   color = mix(color, uSunColor * mix(vec3(1.0), base, 0.45), side * 0.70);
 
   // Wet by the rain (render/rain/wet.ts): a term of its own the mirrors leave out, dry weather's 0.

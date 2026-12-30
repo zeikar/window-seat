@@ -404,7 +404,7 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {                  // applyAtmosphere
   color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
   float up = (ray.y + ${CAMERA_HEIGHT.toFixed(4)}) * ${(1 / LAND_MIST.fieldTopM).toFixed(4)};   // the low mist: mistBank
   if (uMist.x > 0.0 && dist > ${LAND_MIST.fieldFromM[0].toFixed(4)} && up < 2.0) {
-    float lies = uMist.x * ${LAND_MIST.fieldShare.toFixed(4)} * smoothstep(${LAND_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist);
+    float lies = uMist.x * ${LAND_MIST.fieldShare.toFixed(4)} * smoothstep(${LAND_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist + ${LAND_MIST.waverM.toFixed(4)} * sin(${((2 * Math.PI * 19) / LAND_MIST.wrapM).toFixed(6)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
     color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
   }
   return color;
@@ -444,7 +444,11 @@ describe('the evening’s low mist (#303)', () => {
   it('is there in the clear golden hour alone, and only far off', () => {
     for (const hour of [SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
     expect(createLook(GOLDEN_HOUR).uniforms.uMist.value.x).toBeGreaterThan(0.3);
-    expect(LAND_MIST.fieldFromM[0]).toBeGreaterThan(100);
+    // It begins past the verge and the first rows, and so thinly that no front shows: under a tenth of it 100 m off.
+    const [from, to] = LAND_MIST.fieldFromM;
+    expect(from - LAND_MIST.waverM).toBeGreaterThan(30);
+    const t = (100 + LAND_MIST.waverM - from) / (to - from);
+    expect(LAND_MIST.fieldShare * t * t * (3 - 2 * t)).toBeLessThan(0.1);
   });
 });
 

@@ -444,11 +444,11 @@ export const OUTLINE_FADE_FAR_M = 150;
 export const EDGES_PARAM = 'edges';
 /**
  * A low sun on an edge (palette.ts, edgeLight; render/post/edges.ts, inkSun): the inverse depth beyond it, over its own, for all of its light and for none;
- * how much an edge turned along the screen, and one turned up, takes of what the sun's direction there gives; how much of the line is the light's `own` colour, whatever it lies on; and in a hull (render/surface.ts),
- * between how squarely it is turned to the sun, in the world and on the screen, its ink becomes light, and how much wider it is there. The `band` down what is round begins where that has turned `from` of the way off the eye, and is so much of the light's.
- * What comes `through` a blade before the sun, and what a `leaf` makes of that light (multipliers); and how far a tree's `crown` lies lighter on the sun's side and darker on the other.
+ * how much an edge turned along the screen, and one turned up, takes of what the sun's direction there gives; how much of the line is the light's `own` colour, whatever it lies on; and in the `hull` of what is round (render/surface.ts),
+ * between how squarely it is turned to the sun its ink becomes light. The `band` down what is `round` (how fast it turns, 1/m: none of it, and all; and, `thin`, all of it, and none again) begins where that has turned `from` of the way off the eye, and is so much of the light's.
+ * What comes `through` a blade before the sun, and what a `leaf` makes of that light (multipliers); and how far a tree's `crown` lies lighter on the sun's side and darker on the other. How much deeper the shade on open land (`landShade`) is.
  */
-export const EDGE_LIGHT = { open: [0.45, 0.8], side: 1.25, top: 3.4, own: 0.55, hull: [0.12, 0.22], wider: 0.7, band: { from: 0.5, share: 0.7 }, through: 0.55, leaf: [1.15, 1.1, 0.45], crown: 0.2 } as const;
+export const EDGE_LIGHT = { open: [0.45, 0.8], side: 1.25, top: 3.4, own: 0.55, hull: [0.12, 0.22], band: { round: [0.5, 1], thin: [16, 24], from: 0.5, share: 0.7 }, through: 0.55, leaf: [1.15, 1.1, 0.45], crown: 0.2, landShade: 0.24 } as const;
 /**
  * The depth edges' lines (#56, render/post/edges.ts) thin out between these view distances (m).
  * From close by, so that a row of houses behind another reads as paler, as in the haze, and not
@@ -571,6 +571,8 @@ export const CLOUD_FIRST_TOWER = { topDeg: [10.8, 13.6], spanDeg: 46, rightDeg: 
 export const CLOUD_FIRST_TOWER_ALONE = 4;
 /** The mixed light (render/cloudPaint.ts) at which the clouds' light sets in, is full, and is at its brightest: from, to. */
 export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
+/** At an hour with torn clouds (Palette.cloudTorn) that edge goes rosy on their undersides, and on a heap's up to so high over its foot (deg): so much of the shade's violet in it. */
+export const CLOUD_ROSE = { share: 0.3, upDeg: [0.5, 5] } as const;
 export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;
 export const CLOUD_LIGHT_TOP = [0.72, 1.06] as const;
 /** The air low over the horizon: how much of a cloud it washes out at the horizon, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
@@ -889,6 +891,13 @@ export const POLE_LATERAL = 12;
  * each m/s; how `deep` it lies then, and at `fastMps` and over.
  */
 export const POST_SHADE = { halfM: 0.24, widens: 0.035, deep: 0.75, deepFast: 0.28, fastMps: 14 } as const;
+/**
+ * How a wood, a cutting or a hill close by keeps a low sun out of the carriage (render/light/landShade.ts): heights are kept in cells `cellM` along the line and `rowM` out from it, `rows` of
+ * them from `fromM`, of trees `leastM` high and over; the ways to the sun are followed from `reachM` to either side of the window's middle, and what stands `clearM` over one keeps out all of it.
+ * It is a painter's shade: the sun is taken `lower` than it stands (its rise times this), so that a wood dark before the window is dark within too, where the true sun would just clear it.
+ * `deep`: how much of the light goes in full shade; `ways`: it is followed along the sun's bearing and along one so much of the way round to it, through the window's own end, where the rider sees what stands there. `leastZ`: a sun nearer the line than this (its direction's part across it) is not followed.
+ */
+export const LAND_SHADE = { cellM: 2, rowM: 4, rows: 12, fromM: 8, leastM: 5, reachM: 12, clearM: 2.5, deep: 0.8, lower: 0.55, ways: [1, 0.45], leastZ: 0.2 } as const;
 /**
  * Low, as line-side poles are, so that the pole's top, its crossarms and what hangs on it show
  * under the window's top edge (about 7 m up at the poles' distance).
@@ -2284,11 +2293,11 @@ export const RIDGE_FOOT_HAZE_M = 175;
 export const RIDGE_FOOT_HEIGHT = 0.5;
 /**
  * The low mist of an evening (palette.ts, mist; render/atmosphere/aerial.ts, mistBank): banks that keep to the land and never
- * move. Over the far fields it lies `fieldTopM` high, from `fieldFromM[0]` off and whole by the second, `fieldShare` as thick as
+ * move. Over the far fields it lies `fieldTopM` high, from `fieldFromM[0]` off and whole by the second, its front wandering by `waverM`, `fieldShare` as thick as
  * between the ridges; the thin sheet over a bank is `sheet` as thick as the bank. Before a ridge its top stands `rise` of the ridge's distance high, and
  * before the near one, whose trees stand in the plain, `climb` of what it is beyond `fromM`. Along the line it comes round every `wrapM`.
  */
-export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [110, 260], fieldShare: 0.62, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13 } } as const;
+export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [60, 340], waverM: 26, fieldShare: 0.5, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13 } } as const;
 /**
  * A mountain (#272; world/mountains.ts) stands clear of the haze the plain's ridges lie in: between the first two heights
  * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth. There it has the hour's own

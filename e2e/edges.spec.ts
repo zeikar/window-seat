@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, CRUISE_SPEED, MIDDLE_BAND_MAX } from '../src/config';
 import { generateChunk, polePosition } from '../src/world/generate';
 import { trackRise } from '../src/world/rise';
 import { REFERENCE_SEED as SEED } from './budgets';
@@ -53,6 +53,40 @@ async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', 
   await waitFrames(page, 2);
   await stopLoop(page);
 }
+
+/**
+ * The pixels a thing's hull makes lighter and golden, and how many of them lie `away` from the sun: with
+ * the thing itself close by on their right, where the golden hour's sun stands, and not on their left.
+ */
+async function goldOf(page: Page, name: 'crossing-post' | 'fence-posts'): Promise<{ gold: number; away: number; body: number }> {
+  return page.evaluate((thing) => {
+    const h = window.__windowSeat!;
+    const { width, height } = h;
+    const whole = h.sampleGrid(width, height);
+    h.setMeshesVisible(`outline-${thing}`, false);
+    const bare = h.sampleGrid(width, height);
+    h.setMeshesVisible(thing, false);
+    const gone = h.sampleGrid(width, height);
+    h.setMeshesVisible(thing, true);
+    h.setMeshesVisible(`outline-${thing}`, true);
+    const differs = (i: number): boolean => [0, 1, 2].some((c) => Math.abs(bare[3 * i + c]! - gone[3 * i + c]!) > 8);
+    let [gold, away, body] = [0, 0, 0];
+    for (let i = 4; i < width * height - 4; i++) {
+      if (differs(i)) body++;
+      const [r, g, b] = [whole[3 * i]!, whole[3 * i + 1]!, whole[3 * i + 2]!];
+      // Light where there was none, and the sun's: ink and what stands behind it are neither.
+      if (r - bare[3 * i]! < 24 || r < 170 || r - b < 60 || g < b) continue;
+      gold++;
+      const near = (side: number): boolean => [1, 2, 3].some((k) => differs(i + side * k));
+      if (near(1) && !near(-1)) away++;
+    }
+    return { gold, away, body };
+  }, name);
+}
+
+/** Where seed 7's crossing at 5.2 km stands in the open window (m), and its fence in the shade of a hill by a portal. */
+const CROSSING_VIEW = 5188;
+const SHADED_FENCE_VIEW = 3374;
 
 for (const view of ['paddies', 'interior'] as const) {
   test(`at Medium, no line falls on the sky, clouds, ridges, wires, water, rice, poles or the carriage: ${view} is byte for byte as without the edges`, async ({ page }) => {
@@ -191,4 +225,39 @@ test.describe('at 720p', () => {
       expect(problems).toEqual([]);
     });
   }
+
+  test('at Medium, the light on a crossing’s outlines keeps to the low sun’s side as the train goes by, frame by frame (#303)', async ({ page }) => {
+    const problems = watchProblems(page);
+    const shares: number[] = [];
+    const golds: string[] = [];
+    // Seed 7's crossing in the open window, a frame at cruising speed after another.
+    await page.goto(`./?seed=7&freeze=${CROSSING_VIEW}&quality=medium&time=golden&weather=clear`);
+    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+    await stopLoop(page);
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) await page.evaluate((m) => window.__windowSeat!.fastForward(m, m), CRUISE_SPEED / 60);
+      const sides = await goldOf(page, 'crossing-post');
+      const detail = `frame ${i}: ${JSON.stringify(sides)}`;
+      expect(sides.gold, detail).toBeGreaterThan(40);
+      golds.push(JSON.stringify(sides));
+      // Hardly any of it on an edge that has the thing itself on its sunny side: the lamps' round crowns alone, the
+      // same few pixels in every frame.
+      shares.push(sides.away / sides.gold);
+      expect(shares[i], detail).toBeLessThan(0.08);
+    }
+    expect(Math.max(...shares) - Math.min(...shares), golds.join(' ')).toBeLessThan(0.03);
+    expect(new Set(golds).size, 'the train has moved').toBeGreaterThan(1);
+    expect(problems).toEqual([]);
+  });
+
+  test('at Medium, a fence’s posts take no gold in the shade of a hill, and keep their ink (#303)', async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.goto(`./?seed=7&freeze=${SHADED_FENCE_VIEW}&quality=medium&time=golden&weather=clear`);
+    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+    await stopLoop(page);
+    const posts = await goldOf(page, 'fence-posts');
+    expect(posts.body, JSON.stringify(posts)).toBeGreaterThan(200);
+    expect(posts.gold, JSON.stringify(posts)).toBe(0);
+    expect(problems).toEqual([]);
+  });
 });

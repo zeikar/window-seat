@@ -644,6 +644,11 @@ void main() {
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
+  // The shape's own turn, before any map stirs it, and how round it is here: how fast it turns over the surface (1/m), 0 on a flat face.
+  vec3 turn = n;
+  // What is thinner than a drawn band, a pipe or a bolt, has none either: it would be a broken line of a pixel's parts.
+  float bend = length(fwidth(turn)) / max(length(fwidth(vWorld)), 1e-6);
+  float round = smoothstep(${EDGE_LIGHT.band.round.map((v) => v.toFixed(2)).join(', ')}, bend) * (1.0 - smoothstep(${EDGE_LIGHT.band.thin.map((v) => v.toFixed(2)).join(', ')}, bend));
   n = surfaceNormal(n);
   // Grown land in a map (LAND) lies in the light of the fields about it.
   bool land = false;
@@ -717,8 +722,8 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
-  // A low sun's own drawn band, down the side of what turns away to it.
-  float side = uEdgeLight * smoothstep(${EDGE_LIGHT.band.from.toFixed(2)}, ${(EDGE_LIGHT.band.from + 0.05).toFixed(2)}, 1.0 - ndv) * smoothstep(0.02, 0.1, nl) * shadow;
+  // A low sun's own drawn band, down the side of what is round: a flat face keeps the ramp's light and its colours.
+  float side = uEdgeLight * round * smoothstep(${EDGE_LIGHT.band.from.toFixed(2)}, ${(EDGE_LIGHT.band.from + 0.05).toFixed(2)}, 1.0 - dot(turn, v)) * smoothstep(0.02, 0.1, dot(turn, l)) * shadow;
   color = mix(color, uSunColor * mix(vec3(1.0), base, 0.45), side * ${EDGE_LIGHT.band.share.toFixed(2)});
 
   // Wet by the rain (render/rain/wet.ts): what lies open to the sky most, and its puddles mirror it.
@@ -962,6 +967,8 @@ export interface ShadeOptions {
   readonly occlusion?: number;
   /** The sun's shadow, 0–1 (default 1: lit, as until #55). */
   readonly shadow?: number;
+  /** How round the shape is there (0–1): where it is, a low sun draws a band down its side (default 0, a flat face). */
+  readonly round?: number;
 }
 
 export function createSurfaceShading(): SurfaceShading {
@@ -1040,9 +1047,9 @@ export function shadeSurface(
     out.rim[c] = rim * sun[c] * (1 + (base[c] - 1) * 0.5);
   }
   out.color.copy(out.diffuse).add(out.specular).add(out.environment).add(out.rim);
-  // A low sun's band down the side of what turns away to it.
+  // A low sun's band down the side of what is round.
   const { from, share } = EDGE_LIGHT.band;
-  const side = look.uniforms.uEdgeLight.value * smoothstep(from, from + 0.05, 1 - ndv) * smoothstep(0.02, 0.1, nl) * shadow * share;
+  const side = look.uniforms.uEdgeLight.value * (options.round ?? 0) * smoothstep(from, from + 0.05, 1 - ndv) * smoothstep(0.02, 0.1, nl) * shadow * share;
   for (const c of ['r', 'g', 'b'] as const) out.color[c] += (sun[c] * (1 + (base[c] - 1) * 0.45) - out.color[c]) * side;
   return out;
 }
@@ -1109,14 +1116,12 @@ uniform vec2 uOutlineViewport;
 uniform float uOutlineFadeNear;
 uniform float uOutlineFadeFar;
 uniform float uWirePixel;
-uniform vec3 uSunDir;
-uniform float uEdgeLight;
-uniform float uOutlineSun;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
-varying float vSunSide;
+varying vec3 vNormalW;
 ${NORMAL_GLSL}
+${SHADOW_VERTEX_GLSL}
 
 void main() {
   vec4 local = vec4(position, 1.0);
@@ -1131,15 +1136,6 @@ void main() {
   // Thins with distance and is gone by the far fade distance.
   float width = uOutlineWidth * (1.0 - smoothstep(uOutlineFadeNear, uOutlineFadeFar, dist));
   vec4 clip = projectionMatrix * viewMatrix * world;
-  // How the normal's direction moves the vertex on screen (px): the derivative of its projection.
-  vec4 along = projectionMatrix * viewMatrix * vec4(worldNormal, 0.0);
-  vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;
-  float len = length(towards);
-  // The side a low sun lights: its line is light, not ink, and a little wider. It is turned to the sun, and
-  // towards it on the screen too (as inkSun has it): a sign's back takes that light where no eye sees it.
-  vec2 sunward = clamp((viewMatrix * vec4(uSunDir, 0.0)).xy * vec2(${EDGE_LIGHT.side.toFixed(2)}, ${EDGE_LIGHT.top.toFixed(2)}), -1.0, 1.0);
-  vSunSide = min(dot(worldNormal, uSunDir), dot(towards / max(len, 1e-6), sunward));
-  width *= 1.0 + ${EDGE_LIGHT.wider.toFixed(2)} * uEdgeLight * uOutlineSun * smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, vSunSide);
   // A wire (createWireMaterial): its true half-width on screen, drawn no less than half a pixel of
   // the target, and half a pixel more for its soft edge. No wider: every pixel of it blends.
   vWire = vec2(0.0);
@@ -1150,12 +1146,18 @@ void main() {
     width = max(vWire.y, 0.5 * uWirePixel) + 0.5 * uWirePixel;
     vWire.x = sign(normal.y) * width;
   }
+  // How the normal's direction moves the vertex on screen (px): the derivative of its projection.
+  vec4 along = projectionMatrix * viewMatrix * vec4(worldNormal, 0.0);
+  vec2 towards = (along.xy * clip.w - clip.xy * along.w) * uOutlineViewport;
+  float len = length(towards);
   if (len > 0.0) clip.xy += towards / len * width * 2.0 / uOutlineViewport * clip.w;
   // Its depth goes along the normal by the same width in the world, so a face at the back stays
   // behind what it touches.
   vec4 moved = clip + along * (width * 2.0 * clip.w / (uOutlineViewport.y * projectionMatrix[1][1]));
   clip.z = moved.z / moved.w * clip.w;
   vWorld = world.xyz;
+  vNormalW = worldNormal;
+  sunShadowVertex(vWorld, worldNormal, -(viewMatrix * world).z);
   gl_Position = clip;
 }
 `;
@@ -1168,16 +1170,22 @@ uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
-varying float vSunSide;
+varying vec3 vNormalW;
 uniform vec3 uWireWood;
 uniform float uOutlineSun;
 ${AERIAL_GLSL}
+${SHADOW_FRAGMENT_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
   color = mix(color, uWireWood * (0.5 + 0.5 * uShadowTint), vWood);
-  color = mix(color, uSunColor, uEdgeLight * uOutlineSun * smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, vSunSide));
+  // On what is round, the side turned to a low sun is a line of its light and no ink, but in a cast shadow. The side is the
+  // world's, not the view's, or it would come and go as the thing goes by; and what is flat, whose hull stands off
+  // its corners in broken lines, keeps the ink: its normal is the same all over a face.
+  float gold = uEdgeLight * uOutlineSun * step(1e-4, dot(fwidth(vNormalW), vec3(1.0)));
+  if (gold > 0.0) gold *= smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, dot(normalize(vNormalW), uSunDir));
+  if (gold > 0.0) color = mix(color, uSunColor, gold * sunShadow());
   float alpha = 1.0;
   if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
@@ -1268,6 +1276,8 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
     // As opaque as the default, which three would compile apart from the wires' blending.
     blending: NoBlending,
   });
+  // Every hull, and the wires, or they would be a program apart.
+  receiveShadows(look, material);
   if (options.large) {
     registry.largeOutlines.add(material);
     material.visible = !registry.depthEdges;

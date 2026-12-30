@@ -132,6 +132,8 @@ export interface LookUniforms {
   uSeaCabin: IUniform<Vector2>;
   /** The shadow of a pole beside the line in the carriage (light/postShade.ts): where the pole is, how deep its shadow, half its width, and the pole's z. */
   uPostCabin: IUniform<Vector4>;
+  /** How much of a low sun the land close by keeps out of the carriage (light/landShade.ts). */
+  uLandCabin: IUniform<number>;
   /** The sky in the houses' dark panes, over the daylight painted there (render/surface.ts). */
   uPaneSky: IUniform<Color>;
   /**
@@ -296,6 +298,7 @@ export function createLook(palette: Palette): Look {
     uLeafCabin: { value: new Vector4() },
     uSeaCabin: { value: new Vector2() },
     uPostCabin: { value: new Vector4(0, 0, 1, -1) },
+    uLandCabin: { value: 0 },
     uPaneSky: { value: new Color() },
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },

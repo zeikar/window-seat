@@ -26,6 +26,7 @@ import {
   CLOUD_LANES,
   CLOUD_LIGHT_BODY,
   CLOUD_LIGHT_EDGE,
+  CLOUD_ROSE,
   CLOUD_LIGHT_TOP,
   CLOUD_SHADOW,
   CLOUD_SUN_CLEARANCE_DEG,
@@ -284,11 +285,12 @@ void main() {
       color = mix(color, uCloudTop, ${eased(0.7, 1, 'tone')});
     } else {
       color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.42, 't.b')});
-      color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
+      // Low down, and on a torn one, which is thin enough for the low sun to colour it from below, the light's edge is rosy.
+      vec3 rose = mix(uCloudEdge, uCloudShade, ${glsl(CLOUD_ROSE.share)} * uCloudTorn * (torn ? 1.0 : 1.0 - ${eased(CLOUD_ROSE.upDeg[0], CLOUD_ROSE.upDeg[1], 'vUp.y')}));
+      color = mix(color, rose, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
       color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
       color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
-      // A torn one is thin enough for the low sun to colour it from below.
-      if (torn) color = mix(color, uCloudEdge, 0.7 * (1.0 - ${eased(0.35, 0.6, 'light')}));
+      if (torn) color = mix(color, rose, 0.7 * (1.0 - ${eased(0.35, 0.6, 'light')}));
     }
     // Towards the sun it shines through what is thin: the outline burns.
     color += vBurn * (1.0 - t.a);

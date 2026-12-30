@@ -3,6 +3,7 @@ import {
   AERIAL_SKY_LIFT,
   BEANS,
   DRY_CROPS,
+  EDGE_LIGHT,
   POTATOES,
   CHUNK_LENGTH,
   FAR_CHUNK_SPAN,
@@ -342,6 +343,8 @@ void main() {
   // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
   if (vKind > 9.5) level = mix(level, 1.0, (1.0 - grown) * FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
+  // A low sun's long shadows lie deep over the open land, as on the grass that stands in it.
+  if (vKind < 9.5) light *= 1.0 - uEdgeLight * ${EDGE_LIGHT.landShade.toFixed(2)} * (1.0 - sunLit);
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint * vSky;
   vec3 grass = texture2D(uGrass, vUv).rgb * uGrassTint;
 

@@ -64,6 +64,7 @@ export class VergeFence {
     this.posts = new InstancedMesh(own, material, MAX_BOXES);
     this.posts.name = 'fence-posts';
     this.outline = createOutline(this.posts, outline) as InstancedMesh;
+    this.outline.name = 'outline-fence-posts';
     // It draws fewer than the posts, so it keeps its own count (build).
     this.outline.onBeforeRender = () => undefined;
     // And it draws just those that cast a shadow wide enough to see.

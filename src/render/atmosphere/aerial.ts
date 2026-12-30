@@ -74,7 +74,7 @@ float mistBank(float x, float up) {
 }
 vec3 mistLight(float sunward) {
   float s = max(sunward, 0.0);
-  return mix(uMistSky[0], uMistSky[1], s * s);
+  return mix(uMistSky[0], uMistSky[1], s * s * s);
 }
 vec3 atmosphereThrough(float rise, float dist) {
   float d = max(dist - ${f(AERIAL_START_M)}, 0.0);
@@ -98,10 +98,10 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {
   vec3 through = atmosphereThrough(ray.y, dist);
   float sunward = dot(ray.xz, uSunFlat) / dist;
   color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
-  // Over the far fields, at the woods' foot. Its wave is worked out only where it lies.
+  // Over the far fields, thin where it begins, its front wandering with the land. Its waves are worked out only where it lies.
   float up = (ray.y + ${f(CAMERA_HEIGHT)}) * ${f(1 / LAND_MIST.fieldTopM)};
   if (uMist.x > 0.0 && dist > ${f(LAND_MIST.fieldFromM[0])} && up < 2.0) {
-    float lies = uMist.x * ${f(LAND_MIST.fieldShare)} * smoothstep(${LAND_MIST.fieldFromM.map(f).join(', ')}, dist);
+    float lies = uMist.x * ${f(LAND_MIST.fieldShare)} * smoothstep(${LAND_MIST.fieldFromM.map(f).join(', ')}, dist + ${f(LAND_MIST.waverM)} * sin(${wave(19)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
     color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
   }
   return color;

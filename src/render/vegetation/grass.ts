@@ -761,6 +761,8 @@ void main() {
   level = clamp(level + vForm * shadow, 0.0, 1.0);
   float occlusion = mix(look.z, 1.0, t) * (1.0 + GRASS_TONE * vForm);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * occlusion;
+  // A low sun's long shadows lie deep over the open land.
+  light *= 1.0 - uEdgeLight * ${EDGE_LIGHT.landShade.toFixed(2)} * (1.0 - shadow);
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
 
   // Back light through the blade, seen against the sun, rising to the tip.

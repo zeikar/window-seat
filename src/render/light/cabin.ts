@@ -66,6 +66,13 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** What another train before the window leaves (`out` to `along`) of the light that comes in to `point` along the way `sun` out ahead. The CPU mirror of the shader's `cabinPast`. */
+export function cabinPast(point: Vector3, sun: Vector3, passing: CabinPassing): number {
+  const at = point.x + (sun.x * (passing.z - point.z)) / Math.min(sun.z, -0.05);
+  const e = CABIN.passingEdge;
+  return passing.out + (passing.along - passing.out) * smoothstep(passing.from - e, passing.from + e, at) * (1 - smoothstep(passing.to - e, passing.to + e, at));
+}
+
 /**
  * How much of the sun (0–1) reaches a point of the interior through the window, `sun` being the
  * unit direction towards it: the CPU mirror of the shader's `cabinSunlight`, for tests. A sun behind
@@ -88,11 +95,7 @@ export function cabinSunlight(opening: CabinOpening, point: Vector3, sun: Vector
   lit *= smoothstep(-soft, soft, Math.abs(x - o.mullionX) - o.mullionHalfWidth);
   const over = point.y + (sun.y * (o.backZ - point.z)) / sun.z - o.backTop;
   if (!behind && point.z > o.backZ) lit *= smoothstep(-soft, soft, over);
-  if (!behind && passing) {
-    const at = point.x + (sun.x * (passing.z - point.z)) / sun.z;
-    const e = CABIN.passingEdge;
-    lit *= passing.out + (passing.along - passing.out) * smoothstep(passing.from - e, passing.from + e, at) * (1 - smoothstep(passing.to - e, passing.to + e, at));
-  }
+  if (!behind && passing) lit *= cabinPast(point, sun, passing);
   return lit;
 }
 
@@ -393,6 +396,7 @@ uniform float uCabinGlow;
 uniform vec3 uCabinThrown;
 uniform vec3 uCabinPoles;
 uniform vec4 uPostCabin;
+uniform float uLandCabin;
 uniform vec3 uSeaCast;
 ${LEAF_LIGHT_GLSL}${SEA_LIGHT_GLSL}
 
@@ -401,6 +405,13 @@ float cabinOpening(vec2 at, float w) {
   vec2 d = abs(at - vec2(0.0, uCabinOpening.z)) - uCabinOpening.xy + uCabinOpening.w;
   float edge = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uCabinOpening.w;
   return 1.0 - smoothstep(-w, w, edge);
+}
+
+// What another train before the window leaves of the light on a way out ahead: its ends sweep over the seats (cabinPast).
+float cabinPast(vec3 p, vec3 l) {
+  float past = p.x + l.x * (uCabinPassing.z - p.z) / min(l.z, -0.05);
+  vec2 ends = smoothstep(uCabinPassing.xy - ${f(CABIN.passingEdge)}, uCabinPassing.xy + ${f(CABIN.passingEdge)}, vec2(past));
+  return mix(uCabinPassed.x, uCabinPassed.y, ends.x * (1.0 - ends.y));
 }
 
 // How much of the sun reaches a point through the window: cabinSunlight (light/cabin.ts).
@@ -416,12 +427,7 @@ float cabinSunlight(vec3 p, vec3 l) {
   if (abs(at.y - uCabinOpening.z) >= uCabinOpening.y + w || abs(at.x) >= uCabinOpening.x + w) return 0.0;
   float lit = cabinOpening(at, w);
   lit *= smoothstep(-w, w, abs(at.x - uCabinGlass.y) - uCabinGlass.z);
-  if (!behind) {
-    // Another train before the window: its ends sweep over the seats.
-    float past = p.x + l.x * (uCabinPassing.z - p.z) / l.z;
-    vec2 ends = smoothstep(uCabinPassing.xy - ${f(CABIN.passingEdge)}, uCabinPassing.xy + ${f(CABIN.passingEdge)}, vec2(past));
-    lit *= mix(uCabinPassed.x, uCabinPassed.y, ends.x * (1.0 - ends.y));
-  }
+  if (!behind) lit *= cabinPast(p, l);
   // The bench's back stands in the way of a sun ahead alone.
   if (behind || p.z <= uCabinBack.y) return lit;
   return lit * smoothstep(-w, w, p.y + l.y * (uCabinBack.y - p.z) / l.z - uCabinBack.x);
@@ -433,7 +439,11 @@ float cabinThrown(vec3 p, vec3 l) {
   float w = ${f(CABIN.edge)} + ${f(CABIN.thrown.spread)} * t;
   vec2 at = p.xy + l.xy * t;
   at.x = floor(at.x * ${f(1 / TRAIN_WINDOW_PITCH_M)} + 0.5) * ${f(TRAIN_WINDOW_PITCH_M)} - at.x;
-  return cabinOpening(at, w) * smoothstep(-w, w, at.x - uCabinGlass.y - uCabinGlass.z);
+  // Broken by what stands and hangs in its way into slanting bars, each fainter than the last along the bench.
+  float from = at.x - uCabinGlass.y - uCabinGlass.z;
+  float bars = 0.0;
+${CABIN.thrown.bars.map(([a, b, level]) => `  bars += ${f(level)} * smoothstep(${f(a)} - w, ${f(a)} + w, from) * (1.0 - smoothstep(${f(b)} - w, ${f(b)} + w, from));`).join('\n')}
+  return cabinOpening(at, w) * bars;
 }
 
 // The shadow of a pole beside the line (light/postShade.ts), on the way to the sun ahead: 1 out of it.
@@ -512,22 +522,25 @@ void main() {
   vec3 pile = vec3(0.0);
   // Only a sun ahead shines across to the panes behind the rider. Where it passes over to behind the train there is none of it anyhow.
   float glow = uCabinSun.z < 0.0 ? uCabinGlow : 0.0;
+  // And all of it goes with the sun in the shade of a wood or a hill.
+  vec3 sunColor = uCabinSunColor * (1.0 - glow * uLandCabin);
   if (glow > 0.0 && uGloss < 0.5 && n.z > 0.55 && vCabin.y < uCabinOpening.z + uCabinOpening.y) {
     // What the panes across the aisle throw back on the seats' backs and the wall, the grab poles in its way.
     vec3 from = vec3(vCabin.x - ${f(CABIN.thrown.slant)} * (vCabin.y - uCabinBack.z), vCabin.yz);
     float thrown = cabinThrown(from, uCabinThrown);
     vec2 poles = abs(from.x + uCabinThrown.x * (uCabinPoles.z - from.z) / uCabinThrown.z - uCabinPoles.xy);
     thrown *= smoothstep(${f(CABIN.thrown.poleM * 0.4)}, ${f(CABIN.thrown.poleM)}, min(poles.x, poles.y));
-    thrown *= cabinPost(from, vec3(uCabinThrown.xy, -uCabinThrown.z)) * uCabinPassed.y;
+    vec3 came = vec3(uCabinThrown.xy, -uCabinThrown.z);
+    thrown *= cabinPost(from, came) * cabinPast(from, came);
     if (uLeafCabin.y > 0.0 && thrown > 0.0) thrown *= leafLight(from.x, from.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, from.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
     // Less of it on what turns up or away, and on each seat a little its own.
     thrown *= glow * ${f(CABIN.thrown.share)} * smoothstep(0.55, 0.95, n.z);
     if (uPile > 0.5) thrown *= 1.0 - ${f(CABIN.thrown.own)} * fract(floor(vCabin.x * ${f(1 / BENCH_SEAT_WIDTH_M)}) * 0.618);
     through += thrown;
-    // The cloth's pile takes it in the sun's own colour, seen square on too.
-    if (uPile > 0.5) pile = uPileSunlit * (thrown * ${f(CABIN.thrown.onPile)} * min(open * ${f(1 / CABIN.lamp)}, 1.0));
+    // The cloth's pile takes it as the seats before it do, the light yarn's gold in it, seen square on too.
+    if (uPile > 0.5) pile = mix(uPileSunlit, uPileGilt, ${f(CABIN.thrown.gilt)}) * (thrown * ${f(CABIN.thrown.onPile)} * min(open * ${f(1 / CABIN.lamp)}, 1.0));
   }
-  vec3 sun = uCabinSunColor * through;
+  vec3 sun = sunColor * through;
 
   // The ceiling lights, through the ramp, and the sun.
   float level = surfaceRamp(clamp(dot(n, uSunDir), 0.0, 1.0), uRampSoftness);
@@ -535,8 +548,8 @@ void main() {
   // A low sun fills the car on the side it comes in.
   float washed = ${f(CABIN.wash.even)} + ${f(CABIN.wash.turned)} * n.x * uCabinSun.x - ${f(CABIN.wash.along)} * vCabin.x * uCabinSun.x;
   if (uPile > 0.5) washed = 0.0;
-  sun += mix(uCabinSunColor, vec3(dot(uCabinSunColor, vec3(${f(1 / 3)}))), ${f(CABIN.wash.cream)}) * (glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
-  vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * uCabinSunColor;
+  if (glow > 0.0) sun += mix(sunColor, vec3(dot(sunColor, vec3(${f(1 / 3)}))), ${f(CABIN.wash.cream)}) * (cabinPast(vCabin, uCabinSun) * glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
+  vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * sunColor;
   // The pile's tips, seen along them, in their own colour in the sun too: blue in its gold is a grey
   // near neutral, over the blue ground. The figure's light yarn glints gold.
   color += sheen * (uPileSheen * light * ${f(PILE.sheen)} + sun * mix(uPileSunlit * ${f(PILE.sunSheen)}, uPileGilt * ${f(PILE.gilt)}, yarn));
@@ -548,7 +561,7 @@ void main() {
     color += schlickFresnel(f0, 1.0, ndv) * cabinRoom(vCabin, reflect(-v, n)) * open * ${f(1 / CABIN.lamp)};
     // And of a low sun a clear band of gold, down the side that mirrors the way to it.
     float gold = smoothstep(${f(CABIN.gold.from)}, ${f(CABIN.gold.from + 0.05)}, dot(reflect(-v, n), uCabinSun)) * min(through * 2.0, 1.0);
-    color = max(color, uCabinSunColor * (${f(CABIN.gold.share)} * glow * gold * uMetalness));
+    color = max(color, sunColor * (${f(CABIN.gold.share)} * glow * gold * uMetalness));
     // The sun's glint: flat and hard-edged on a surface that steps its highlight.
     float a = uRoughness * uRoughness;
     vec3 h = normalize(uCabinSun + v);
