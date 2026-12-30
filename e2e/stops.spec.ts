@@ -107,7 +107,8 @@ test('at the first station the ride brakes, stops with the window on the platfor
 
 test('fast-forwarding away from a stop resets the stop planner', async ({ page }) => {
   const station = await firstStation(page);
-  await page.goto(`./?seed=${SEED}&freeze=${station.before}`);
+  // On Low: every step of the arrival draws a frame, and the planner is the same on every preset.
+  await page.goto(`./?seed=${SEED}&freeze=${station.before}&quality=low`);
   await ready(page);
   await simulate(page, ARRIVAL_S);
   expect(await page.evaluate(() => window.__windowSeat!.rideState)).toBe('STOPPED');

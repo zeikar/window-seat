@@ -1,4 +1,4 @@
-import { Color, type Mesh, ShaderMaterial, Vector2 } from 'three';
+import { Color, InstancedMesh, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SEA_STROKES, SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M, SHORE } from '../config';
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
@@ -511,9 +511,13 @@ export function advanceWater(material: ShaderMaterial, water: 'river' | 'sea', t
  * range or instance count 0) stays in the render list, unculled, rather than hidden: its
  * buffers and shader are made with the slot's first frame, not when the first river or coast
  * comes into view, so the renderer's resources stay level however the scenery comes and goes.
- * With something to draw, it is culled by its bounds as usual (refresh them first).
+ * With something to draw, it is culled by its bounds as usual (refresh them first, and its draw range).
+ *
+ * A range of 0 would still be a draw call, of nothing: some thirty of them a frame away from the water (#302). For one below 0
+ * the renderer makes the program and the buffers ready and then draws nothing at all, as it does for no instances (whose own range is their box's, and stays).
  */
 export function setDrawn(mesh: Mesh, drawn: boolean): void {
   mesh.visible = true;
   mesh.frustumCulled = drawn;
+  if (!drawn && !(mesh instanceof InstancedMesh)) mesh.geometry.setDrawRange(0, -1);
 }

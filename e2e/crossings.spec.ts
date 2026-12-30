@@ -49,7 +49,8 @@ const isStripe = ([r, g, b]: Pixel): boolean =>
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./?seed=7&freeze=0');
+  // On Low, to ask where the crossing is.
+  await page.goto('./?seed=7&freeze=0&quality=low');
   await ready(page);
   const crossing = await page.evaluate(() => window.__windowSeat!.nextFeature('crossing', 0));
   expect(crossing?.kind).toBe('crossing');
@@ -121,9 +122,9 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-crossing-lamps.png') });
   await testInfo.attach('seed-7-crossing-lamps', { body: shot, contentType: 'image/png' });
 
-  // Half a period of ride on (stepped at 60 Hz, independent of the browser's frame rate), the
+  // Half a period of ride on (stepped at the frame clock's largest dt, independent of the browser's frame rate), the
   // other lamp is lit; still frozen, it holds.
-  const steps = await page.evaluate((t) => window.__windowSeat!.simulate(t, 1 / 60), halfPeriod);
+  const steps = await page.evaluate((t) => window.__windowSeat!.simulate(t, 0.1), halfPeriod);
   expect(steps.map((s) => s.state)).toEqual(['RUNNING']);
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBeCloseTo(at + halfPeriod * speed, 3);
   const after = await lamps();

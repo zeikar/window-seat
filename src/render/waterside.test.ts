@@ -101,6 +101,29 @@ describe('river valleys, bridges and the coast in the world', () => {
     }
   });
 
+  it('costs no draw call where there is no water: a range below 0, which the renderer skips, and a bridge that keeps its own', () => {
+    const world = new World(look, textures, { seed: 7 });
+    let empty = 0;
+    // Away from any water, then at a bridge: what was skipped is drawn again.
+    const bridge = firstBridge(7);
+    for (const at of [500, (bridge.start + bridge.end) / 2]) {
+      world.prime(at);
+      for (const slot of [...world.middle.slots, ...world.far.slots]) {
+        for (const name of ['river-valley', 'river-water', 'far-river-water', 'shore', 'sea', 'sea-wall', 'sea-wall-outline']) {
+          const mesh = slot.group.getObjectByName(name) as Mesh | undefined;
+          if (!mesh) continue;
+          expect(mesh.geometry.drawRange.count, name).not.toBe(0);
+          if (mesh.geometry.drawRange.count < 0) empty++;
+        }
+      }
+      for (const slot of world.near.slots) slot.group.getObjectByName('bridge')?.traverse((o) => o instanceof Mesh && expect(o.geometry.drawRange.count, o.name).toBeGreaterThan(0));
+    }
+    expect(empty).toBeGreaterThan(20);
+    const valley = world.middle.slots.map((s) => s.group.getObjectByName('river-valley') as Mesh);
+    expect(valley.some((m) => m.geometry.drawRange.count > 0)).toBe(true);
+    world.dispose();
+  });
+
   it('builds each valley in every chunk it crosses, its ground and water meeting exactly at chunk edges', () => {
     for (const seed of [7, 31337]) {
       const bridge = firstBridge(seed);
@@ -371,7 +394,7 @@ describe('a valley’s ground (#197)', () => {
     let rows = 0;
     for (const slot of world.middle.slots) {
       const ground = layerMesh((slot as MiddleSlot).group, 'river-valley');
-      if (ground.geometry.drawRange.count === 0) continue;
+      if (ground.geometry.drawRange.count <= 0) continue;
       const p = positions(ground);
       for (let v = 0; v + 1 < VALLEY_ROWS * VALLEY_KNOTS; v++) {
         if ((v + 1) % VALLEY_KNOTS === 0) {
