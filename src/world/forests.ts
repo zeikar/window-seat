@@ -178,7 +178,7 @@ const height = (kind: TreeKind, r: number): number => {
 /** What wood stands on parcel `p` (world/woods.ts), whose places along the line are from `start` on, or null where none does: a forest's, or a grove of bamboo. */
 export function woodOf(seed: number, p: LandParcel, start = 0): WoodKind | null {
   if (p.kind === 'forest') return woodAt(seed, start + (p.x0 + p.x1) / 2);
-  return p.kind === 'grove' && hash01(seed, p.id, SALT_STAND) < GROVE_BAMBOO_SHARE ? 'bamboo' : null;
+  return p.kind === 'grove' && !p.sacred && hash01(seed, p.id, SALT_STAND) < GROVE_BAMBOO_SHARE ? 'bamboo' : null;
 }
 
 /** How parcel `p`'s trees are planted, or null where it holds no trees. */
@@ -213,6 +213,8 @@ function planting(seed: number, p: LandParcel): Planting | null {
         },
       };
     case 'grove': {
+      // A shrine's has its own (world/fieldGrove.ts).
+      if (p.sacred) return null;
       // A bamboo grove is planted as the woods are (world/woods.ts).
       if (stand < GROVE_BAMBOO_SHARE) return null;
       const kind = 'broadleaf';

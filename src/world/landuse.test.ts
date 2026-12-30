@@ -77,6 +77,10 @@ function moved<T extends LandItem>(item: T, by: number): T {
     const { gate, hall, swept } = item.shrine;
     return { ...box(item), shrine: { ...item.shrine, gate: { ...gate, x: gate.x + by }, hall: { ...hall, x: hall.x + by }, swept: swept.map(box) } };
   }
+  if ('sacred' in item && item.sacred) {
+    const g = item.sacred;
+    return { ...box(item), sacred: { ...g, apron: box(g.apron), path: g.path.map(box), rise: box(g.rise), axis: g.axis + by, hall: g.hall + by } };
+  }
   if ('farm' in item && item.farm) return { ...box(item), farm: { ...item.farm, yard: box(item.farm.yard) } };
   if (!('lot' in item) || !item.lot) return box(item);
   const { entrance, yard, garden } = item.lot;
@@ -459,11 +463,11 @@ describe('land use', () => {
         for (const p of land.parcels) {
           if (p.kind !== 'paddy' || !inSpan(p)) continue;
           paddies++;
-          // By a road itself, or by the grassy plot (world/props.ts) or the farm's land (world/farmland.ts) at its end that lies along one.
+          // By a road itself, or by the grassy plot (world/props.ts), the farm's land (world/farmland.ts) or the shrine's grove (world/fieldGrove.ts) at its end that lies along one.
           const road =
             land.roads.some((r) => adjoin(p, r)) ||
             land.parcels.some((v) => {
-              const by = v.plot?.road ?? v.farm?.road;
+              const by = v.plot?.road ?? v.farm?.road ?? v.sacred?.road;
               return by !== undefined && adjoin(p, v) && land.roads.some((r) => r.id === by && adjoin(v, r));
             });
           const ditch = land.ditches.some((d) => adjoin(p, d));
@@ -521,7 +525,11 @@ describe('land use', () => {
               break;
             case 'orchard':
             case 'grove':
-              // Where the woods meet open land.
+              // A shrine's stands out in the fields (world/fieldGrove.ts); any other where the woods meet open land.
+              if (p.sacred) {
+                expect(w.paddies + w.river + w.coast + woods, where).toBeGreaterThan(0);
+                break;
+              }
               expect(woods, where).toBeGreaterThan(0);
               expect(woods, where).toBeLessThan(1);
               break;
