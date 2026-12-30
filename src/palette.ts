@@ -1235,7 +1235,7 @@ export const GLASS_REFLECTION_NIGHT_OPACITY = 0.115;
 /** In a tunnel, what is left of that where the car is lit by its lamps alone (`cabinNight`, #305): its walls are the lighter for it. */
 export const GLASS_REFLECTION_LAMPLIT = 0.4;
 /** Over an open view, how bright what is mirrored has to be then to be seen at all, and to be seen whole (luminance): the lit walls would lie over the land as boxes, and the lamps, the rails and the poles are what shines. */
-export const GLASS_REFLECTION_LAMPLIT_SHINES = [0.55, 1] as const;
+export const GLASS_REFLECTION_LAMPLIT_SHINES = [0.8, 1.1] as const;
 /** And how much of GLASS_REFLECTION_NIGHT_OPACITY that is seen at. */
 export const GLASS_REFLECTION_SHINING = 0.7;
 
