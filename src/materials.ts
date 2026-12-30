@@ -594,7 +594,7 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0
  *   and the wall beside the window, with the shadows of the frames and of the grab poles (`poleM` half their width with its soft edge). It
  *   leans by `slant` along the car for each metre up, as the light on the seats does;
  * - `wash`: the warm light that fills the car on the side it comes in: `share` of the sun's, of which `even` lies everywhere, `turned` on what is turned
- *   that way, and `along` more on each metre of the wall it streams towards;
+ *   that way, and `along` more on each metre of the wall it streams towards. It has been from wall to wall: `cream` of its gold is white by then;
  * - `gold`: the band of it down steel, where that mirrors the way to the sun within this cosine, and how much of the sun's it is.
  */
 export const CABIN = {
@@ -615,7 +615,7 @@ export const CABIN = {
   along: 0.55,
   cap: 1.1,
   thrown: { deg: 7, slant: 0.9, share: 0.45, onPile: 0.42, own: 0.35, spread: 0.008, poleM: 0.05 },
-  wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16 },
+  wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16, cream: 0.8 },
   gold: { from: 0.66, share: 0.8 },
 } as const;
 

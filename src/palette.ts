@@ -332,11 +332,11 @@ export const GOLDEN_HOUR: Palette = {
   specularIntensity: 1,
 
   cloudSun: 0,
-  cloudShade: 0x9c8cc4,
+  cloudShade: 0x9484c2,
   cloudDeep: 0x7480bc,
-  cloudEdge: 0xf4968c,
+  cloudEdge: 0xee8c88,
   cloudLit: 0xffbc84,
-  cloudTop: 0xffe8b0,
+  cloudTop: 0xffedbc,
   cloudHaze: 0xffb488,
 
   exposure: 1,

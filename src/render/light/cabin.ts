@@ -535,7 +535,7 @@ void main() {
   // A low sun fills the car on the side it comes in.
   float washed = ${f(CABIN.wash.even)} + ${f(CABIN.wash.turned)} * n.x * uCabinSun.x - ${f(CABIN.wash.along)} * vCabin.x * uCabinSun.x;
   if (uPile > 0.5) washed = 0.0;
-  sun += uCabinSunColor * (glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
+  sun += mix(uCabinSunColor, vec3(dot(uCabinSunColor, vec3(${f(1 / 3)}))), ${f(CABIN.wash.cream)}) * (glow * ${f(CABIN.wash.share)} * clamp(washed, 0.0, 1.0));
   vec3 color = base * (1.0 - uMetalness) * (light + sun) + pile * uCabinSunColor;
   // The pile's tips, seen along them, in their own colour in the sun too: blue in its gold is a grey
   // near neutral, over the blue ground. The figure's light yarn glints gold.
