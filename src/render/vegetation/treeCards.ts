@@ -276,14 +276,18 @@ void main() {
       float day = dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
       tone *= uPlantLeaves[plant] * mix(0.42, 1.0, min(2.2 * day, 1.0));
       vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
-      // In the rain the hydrangeas stand in full colour, no two bushes the same and none of one alone (#304).
-      if (plant == HYDRANGEA && uOvercast > 0.0) {
-        float turn = 2.0 * fract(7.31 * a.w + 0.35 * at.x + 0.15 * at.y);
-        turn = 1.0 - abs(turn - 1.0);
-        bloom = mix(bloom, turn < 0.5 ? mix(uRainBlooms[0], uRainBlooms[1], 2.0 * turn) : mix(uRainBlooms[1], uRainBlooms[2], 2.0 * turn - 1.0), uOvercast);
-      }
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
+      // In the rain the hydrangeas stand in full colour (#304): one to a bush, blue, violet or pink, hardly turning over it, their heads
+      // light all round under the open sky, and the leaves about them fresh.
+      if (plant == HYDRANGEA && uOvercast > 0.0) {
+        float turn = clamp(0.5 * floor(3.0 * fract(7.31 * a.w)) + 0.3 * (at.x + 0.4 * at.y), 0.0, 1.0);
+        bloom = turn < 0.5 ? mix(uRainBlooms[0], uRainBlooms[1], 2.0 * turn) : mix(uRainBlooms[1], uRainBlooms[2], 2.0 * turn - 1.0);
+        bloom *= ${f(WET.blooms.level)} * (max(uSunColor, uShadowTint) + uAmbient);
+        vWood[0] = mix(vWood[0], ${f(WET.blooms.shade)} * bloom, uOvercast);
+        vWood[1] = mix(vWood[1], bloom, uOvercast);
+        tone *= 1.0 + ${f(WET.blooms.leaves)} * uOvercast;
+      }
     }
     vec3 g0 = uGreens[k] * tone;
     vec3 g1 = mix(uGreens[k + 1], uGreens[k + 2], thin) * tone;

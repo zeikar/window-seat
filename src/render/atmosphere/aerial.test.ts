@@ -406,7 +406,7 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {                  // applyAtmosphere
   float up = (ray.y + ${CAMERA_HEIGHT.toFixed(4)}) * ${(1 / LAND_MIST.fieldTopM).toFixed(4)};   // the low mist: mistBank
   if (uOvercast > 0.0) {
     if (uMist.x > 0.0 && dist > ${RAIN_MIST.fieldFromM[0].toFixed(4)}) {
-      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${CAMERA_HEIGHT.toFixed(4)}, 0.0) * ${(1 / RAIN_MIST.fieldTopM).toFixed(4)}, ${RAIN_MIST.cellM[0].toFixed(4)});
+      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${CAMERA_HEIGHT.toFixed(4)}, 0.0) * ${(1 / RAIN_MIST.fieldTopM).toFixed(4)});
       color = mix(color, mistLight(sunward), uMist.x * ${RAIN_MIST.fieldShare.toFixed(4)} * uOvercast * smoothstep(${RAIN_MIST.fieldFromM.map((m) => m.toFixed(4)).join(', ')}, dist) * shreds);
     }
     if (uGap.x > 0.0) color = gapInAir(color, ray, dist);

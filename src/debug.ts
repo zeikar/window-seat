@@ -659,8 +659,8 @@ export function installDebugHandle(
     },
     get weather() {
       if (!weather) throw new Error('no weather');
-      const { overcast, rain, wet, opening, choice } = weather;
-      return { overcast, rain, wet, opening, choice };
+      const { overcast, rain, wet, opening, tear, choice } = weather;
+      return { overcast, rain, wet, opening, tear, choice };
     },
     setWeather(choice: WeatherChoice) {
       if (!weather) throw new Error('no weather');

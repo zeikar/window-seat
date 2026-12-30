@@ -1,4 +1,6 @@
-import { LAND_MIST, RAIN_GAP, RAIN_MIST } from '../../config';
+import type { Vector4 } from 'three';
+import { LAND_MIST, RAIN_GAP, RAIN_MIST, TRAVEL_SCREEN_X } from '../../config';
+import { GAP_SKY } from '../../materials';
 
 /*
  * The air of a shower (#304): the shreds of mist that hang in the wooded hills and climb them, and the light that falls
@@ -7,7 +9,8 @@ import { LAND_MIST, RAIN_GAP, RAIN_MIST } from '../../config';
  * chunk (aerial.ts), so all that lies far off takes it, on every preset; behind branches on the weather, so that clear, dry
  * weather draws as if there were none.
  *
- * The mist keeps to the land and is still. The gap keeps its place in the window, as the moon does, and so does all its light.
+ * The mist keeps to the land and is still. The gap keeps its place in the window, as the moon does, and so does all its light; its torn edge drifts
+ * with the clouds. No two breaks are alike ({@link gapCast}).
  * Places in the view are tangents from its middle: across, to the right, and up over the horizon.
  */
 
@@ -19,6 +22,9 @@ const smoothstep = (a: number, b: number, x: number): number => {
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const G = RAIN_GAP;
 const M = RAIN_MIST;
+/** How many of the broadest tongues, and of the far sheets, the mist's round along the line has. */
+const ROUND = LAND_MIST.wrapM / M.cellM;
+const FAR_ROUND = LAND_MIST.wrapM / M.far.cellM;
 
 /**
  * The gap (render/Sky.ts draws it) and what falls from it, for what is drawn as far off as the sky.
@@ -29,9 +35,19 @@ export const GAP_GLSL = /* glsl */ `
 // How far the cloud is open; how much of a slit that is; how strong the light is.
 uniform vec3 uGap;
 uniform vec3 uGapLight;
+// How far aside this one stands, where in the painted masses its edge is torn, and a turn of its own.
+uniform vec4 uGapCast;
 
 vec4 gapPlace(float slit) {
-  return mix(vec4(${[...G.at, ...G.half].map(f).join(', ')}), vec4(${[...G.slit.at, ...G.slit.half].map(f).join(', ')}), slit);
+  vec4 gap = mix(vec4(${[...G.at, ...G.half].map(f).join(', ')}), vec4(${[...G.slit.at, ...G.slit.half].map(f).join(', ')}), slit);
+  gap.x += uGapCast.x;
+  gap.z *= 1.0 + ${f(G.cast.wide)} * cos(uGapCast.w);
+  return gap;
+}
+
+// How strong the gap is as it opens.
+float gapStrength() {
+  return uGap.z * smoothstep(0.0, ${f(GAP_SKY.comes)}, uGap.x);
 }
 
 float gapShafts(vec2 at) {
@@ -46,13 +62,15 @@ ${G.shafts.beams.map(([middle, half, level]) => `  beams += ${f(level)} * (1.0 -
 
 /**
  * Needs the look's uniforms and `uMist`.
- * - `mistShreds(x, up, cell)`: how much of the mist lies at the world's x, `up` in heights of its bank, in tongues about `cell` metres broad (mirror {@link mistShreds});
+ * - `mistShreds(x, up)`: how much of the mist lies at the world's x, `up` in heights of its bank (mirror {@link mistShreds}); `mistSheets(x, up)`: before the far ridges (mirror {@link mistSheets});
  * - `gapOnLand(color, ray, dist)`: the land's colour in the gap's light, before the air; `gapInAir(color, ray, dist)`: with the shafts before it;
+ * - `gapTakes`: how much of that the thing drawn takes: water, which has its path, little (set before the atmosphere's);
  * - `gapPath(ray, wave)`: how much of its light the water throws back on the way to the eye, broken by its waves.
  */
 export const RAIN_AIR_GLSL = /* glsl */ `
 ${GAP_GLSL}
 uniform vec3 uGapLand;
+float gapTakes = 1.0;
 
 float airNoise(vec2 p, float round) {
   vec2 i = floor(p);
@@ -64,14 +82,21 @@ float airNoise(vec2 p, float round) {
 }
 
 // Tongues that lean as they climb, ragged at three sizes; between them the wood shows down to its foot.
-float mistShreds(float x, float up, float cell) {
-  float at = (uMist.y - x) / cell + ${f(M.lean)} * up;
-  float round = ${f(LAND_MIST.wrapM)} / cell;
-  float broad = airNoise(vec2(at, 0.7 * up + 0.01 * cell), round);
-  float torn = airNoise(vec2(3.0 * at, 2.6 * up), 3.0 * round);
-  float fine = airNoise(vec2(8.0 * at, 6.0 * up), 8.0 * round);
+float mistShreds(float x, float up) {
+  float at = (uMist.y - x) * ${(1 / M.cellM).toFixed(6)} + ${f(M.lean)} * up;
+  float broad = airNoise(vec2(at, 0.7 * up + ${f(0.01 * M.cellM)}), ${f(ROUND)});
+  float torn = airNoise(vec2(3.0 * at, 2.6 * up), ${f(3 * ROUND)});
+  float fine = airNoise(vec2(8.0 * at, 6.0 * up), ${f(8 * ROUND)});
   float body = ${f(M.full)} - up + ${f(M.broad)} * (broad - 0.5) + ${f(M.torn)} * (torn - 0.5) + ${f(M.fine)} * (fine - 0.5);
   return smoothstep(0.0, ${f(M.soft)}, body);
+}
+
+// Far off it lies: long sheets, lifting from the foot here and there, and the crest clear.
+float mistSheets(float x, float up) {
+  float at = (uMist.y - x) * ${(1 / M.far.cellM).toFixed(6)} + ${f(M.far.lean)} * up;
+  float broad = airNoise(vec2(at, 0.6 * up), ${f(FAR_ROUND)});
+  float torn = airNoise(vec2(3.0 * at, 3.0 * up + 7.0), ${f(3 * FAR_ROUND)});
+  return smoothstep(0.0, ${f(M.far.soft)}, ${f(M.far.full)} - up + ${f(M.far.broad)} * (broad - 0.5) + ${f(M.far.torn)} * (torn - 0.5));
 }
 
 vec3 gapOnLand(vec3 color, vec3 ray, float dist) {
@@ -82,12 +107,13 @@ vec3 gapOnLand(vec3 color, vec3 ray, float dist) {
   float torn = sin(${f((2 * Math.PI * 31) / LAND_MIST.wrapM)} * place + 0.02 * ray.z) + sin(${f((2 * Math.PI * 71) / LAND_MIST.wrapM)} * place - 0.05 * ray.z);
   float lit = 1.0 - smoothstep(${f(G.land.half[0])}, ${f(G.land.half[1])}, abs(at - gap.x + ${f(G.shafts.lean)} * gap.y) + ${f(G.land.torn)} * torn);
   lit *= smoothstep(${f(G.land.fromM[0])}, ${f(G.land.fromM[1])}, dist) * (1.0 - smoothstep(${f(G.land.toM[0])}, ${f(G.land.toM[1])}, dist));
-  return color * (1.0 + uGapLand * (uGap.x * uGap.z * (${f(G.land.breath)} + ${f(G.land.level)} * lit)));
+  return color * (1.0 + uGapLand * (uGap.x * uGap.z * gapTakes * (${f(G.land.breath)} + ${f(G.land.level)} * lit)));
 }
 
 vec3 gapInAir(vec3 color, vec3 ray, float dist) {
   float before = smoothstep(${f(G.shafts.beforeM[0])}, ${f(G.shafts.beforeM[1])}, dist);
-  return before > 0.0 ? color + uGapLight * (${f(G.shafts.level)} * uGap.x * uGap.z * before * gapShafts(ray.xy / max(-ray.z, 0.2 * dist))) : color;
+  // As light as before the sky, so that a beam runs on over a crest.
+  return before > 0.0 ? mix(color, uGapLight * ${f(G.shafts.level)}, ${f(G.shafts.share)} * gapStrength() * before * gapShafts(ray.xy / max(-ray.z, 0.2 * dist))) : color;
 }
 
 float gapPath(vec3 ray, float wave) {
@@ -110,19 +136,37 @@ const airNoise = (x: number, y: number, round: number): number => {
   return mix(mix(hash(a, j), hash(b, j), s), mix(hash(a, j + 1), hash(b, j + 1), s), smoothstep(0, 1, y - j));
 };
 
-/** How much of a shower's mist lies at a place `at` along the line (m), `up` in heights of its bank, in tongues about `cell` metres broad. Mirrors the shader's. */
-export function mistShreds(at: number, up: number, cell: number): number {
-  const along = at / cell + M.lean * up;
-  const round = LAND_MIST.wrapM / cell;
-  const broad = airNoise(along, 0.7 * up + 0.01 * cell, round);
-  const torn = airNoise(3 * along, 2.6 * up, 3 * round);
-  const fine = airNoise(8 * along, 6 * up, 8 * round);
+/** How much of a shower's mist lies at a place `at` along the line (m), `up` in heights of its bank. Mirrors the shader's. */
+export function mistShreds(at: number, up: number): number {
+  const along = at / M.cellM + M.lean * up;
+  const broad = airNoise(along, 0.7 * up + 0.01 * M.cellM, ROUND);
+  const torn = airNoise(3 * along, 2.6 * up, 3 * ROUND);
+  const fine = airNoise(8 * along, 6 * up, 8 * ROUND);
   return smoothstep(0, M.soft, M.full - up + M.broad * (broad - 0.5) + M.torn * (torn - 0.5) + M.fine * (fine - 0.5));
 }
 
+/** The same before a far ridge. Mirrors the shader's. */
+export function mistSheets(at: number, up: number): number {
+  const { cellM, lean, full, broad, torn, soft } = M.far;
+  const along = at / cellM + lean * up;
+  return smoothstep(0, soft, full - up + broad * (airNoise(along, 0.6 * up, FAR_ROUND) - 0.5) + torn * (airNoise(3 * along, 3 * up + 7, 3 * FAR_ROUND) - 0.5));
+}
+
+/**
+ * What one break has of its own, by its number (sim/Weather.ts, `tear`): how far aside of its place it stands, where in the painted masses its edge is torn (0–1, across and up) and
+ * a turn (rad), by which it is wide or narrow, slants, and lies on the seats. All of it stays while it is open, but its torn edge drifts through it, as the clouds do. Writes into `out`.
+ */
+export function gapCast(tear: number, distance: number, out: Vector4): Vector4 {
+  const own = (k: number): number => wrapped(tear * k, 1);
+  // Against the travel, as all outside slides past; in the painted masses' own rounds (GAP_SKY.masses).
+  const drift = -TRAVEL_SCREEN_X * (distance / 1000) * G.cast.perKm * GAP_SKY.masses[0];
+  return out.set(G.cast.x * (2 * own(7) - 1), wrapped(own(31) - drift, 1), own(127), 2 * Math.PI * own(1));
+}
+
 /** Where the gap's middle stands in the view, and its half width and height, being so much of a slit. Mirrors the shader's. */
-export function gapPlace(slit: number): readonly [x: number, y: number, halfWidth: number, halfHeight: number] {
-  return [mix(G.at[0], G.slit.at[0], slit), mix(G.at[1], G.slit.at[1], slit), mix(G.half[0], G.slit.half[0], slit), mix(G.half[1], G.slit.half[1], slit)];
+export function gapPlace(slit: number, cast?: Vector4): readonly [x: number, y: number, halfWidth: number, halfHeight: number] {
+  const wide = 1 + G.cast.wide * Math.cos(cast?.w ?? Math.PI / 2);
+  return [mix(G.at[0], G.slit.at[0], slit) + (cast?.x ?? 0), mix(G.at[1], G.slit.at[1], slit), mix(G.half[0], G.slit.half[0], slit) * wide, mix(G.half[1], G.slit.half[1], slit)];
 }
 
 /** The shafts' light at a place in the view. Mirrors the shader's. */

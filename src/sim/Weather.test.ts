@@ -46,7 +46,8 @@ describe('the weather along the line', () => {
           expect(openingAt(seed, (cell + 0.5) * RAIN_SPELL.cellM)).toBe(0);
           continue;
         }
-        // Heavy rain first, for the half of it at the least.
+        // Heavy rain first: the shortest spell has 1.7 km before its cloud begins to open.
+        expect(spell.to - RAIN_BREAK.beforeM - spell.from).toBeGreaterThanOrEqual(1700);
         for (let d = spell.from - RAIN_SPELL.closeM; d <= spell.to - RAIN_BREAK.beforeM; d += 100) expect(openingAt(seed, d)).toBe(0);
         const whole = spell.to - RAIN_BREAK.beforeM + RAIN_BREAK.easeM;
         for (let d = whole; d < spell.to - 200; d += 100) {
@@ -161,6 +162,36 @@ describe('WeatherClock', () => {
       }
       expect(clock.opening).toBe(choice === 'rain' ? 1 : 0);
     }
+  });
+
+  it('tells one break from another, and changes from one to another only while the cloud is whole', () => {
+    // A place that lies in a spell's break and in a held one, of other shapes.
+    let found: { seed: number; at: number } | null = null;
+    for (const seed of SEEDS) for (let at = 0; at < 64_000 && !found; at += 100) if (openingAt(seed, at) === 1 && heldOpeningAt(seed, at) === 1) found = { seed, at };
+    const { seed, at } = found!;
+    const clock = new WeatherClock({ seed, choice: 'auto', distance: at });
+    const [own, held] = [clock.tear, new WeatherClock({ seed, choice: 'rain', distance: at }).tear];
+    expect(own).not.toBe(held);
+    clock.choice = 'rain';
+    let t = 0;
+    for (; clock.switching; t += 0.05) {
+      const { tear, opening } = clock;
+      clock.update(0.05, at);
+      if (clock.tear !== tear) expect(opening).toBe(0);
+      expect(Math.abs(clock.opening - opening)).toBeLessThan(0.02);
+    }
+    expect([clock.opening, clock.tear]).toEqual([1, held]);
+    expect(t).toBeLessThan(WEATHER_SWITCH.skyS + 0.2);
+    // Along the line too, from cell to cell; and every one is its own.
+    const ride = new WeatherClock({ seed, choice: 'rain' });
+    const tears = new Set<number>();
+    for (let d = 0; d < 80_000; d += 20) {
+      const { tear } = ride;
+      ride.update(1, d);
+      if (ride.tear !== tear) expect(ride.opening).toBeLessThan(0.01);
+      tears.add(ride.tear);
+    }
+    expect(tears.size).toBe(10);
   });
 
   it('stands still while no time passes, but settles when asked', () => {

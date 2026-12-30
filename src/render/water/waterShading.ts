@@ -166,7 +166,8 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   }
   #endif
   vec3 color = mix(body, mirrored, max(fresnel, uWaterMirror.y));
-  // Under a break in the rain's cloud its light lies on the water in a silver path.
+  // Under a break in the rain's cloud its light lies on the water in a silver path, and little of what lights the land.
+  gapTakes = ${f(RAIN_GAP.land.water)};
   if (uGap.x > 0.0) color += uGapLight * (${f(RAIN_GAP.path.level)} * gapPath(ray, slope.x + slope.y));
 
   // Towards the sun: GGX's denominator (small where a facet mirrors the sun) as a

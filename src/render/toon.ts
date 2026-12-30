@@ -50,6 +50,8 @@ export interface LookUniforms {
   uMistSky: IUniform<Color[]>;
   /** The break in a shower's cloud (#304; render/atmosphere/rainAir.ts): how far it is open now, how much of a slit it is at the hour and how strong its light; that light; and what the lit land gains by it. */
   uGap: IUniform<Vector3>;
+  /** And how this one is torn (render/atmosphere/rainAir.ts, gapCast). */
+  uGapCast: IUniform<Vector4>;
   uGapLight: IUniform<Color>;
   uGapLand: IUniform<Color>;
   uRamp: IUniform<Texture>;
@@ -244,6 +246,7 @@ export function createLook(palette: Palette): Look {
     uMist: { value: new Vector2() },
     uMistSky: { value: [new Color(), new Color()] },
     uGap: { value: new Vector3() },
+    uGapCast: { value: new Vector4() },
     uGapLight: color(),
     uGapLand: color(),
     uRamp: { value: ramp },

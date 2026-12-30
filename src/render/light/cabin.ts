@@ -139,6 +139,8 @@ export interface CabinUniforms {
   /** What the seat's pile scatters of the sun, and what its figure's light yarn glints with. */
   uPileSunlit: IUniform<Color>;
   uPileGilt: IUniform<Color>;
+  /** The light through a break in the rain's cloud (#304): how far that is open (0 while the sun's light is in force), the turn its patches lie by, and how far it gilds the pile. */
+  uCabinGap: IUniform<Vector3>;
   /** The sky and the land in the windows, as stainless reflects them, by the daylight. */
   uCabinSky: IUniform<Color>;
   uCabinLand: IUniform<Color>;
@@ -190,6 +192,7 @@ export class CabinLight {
       uCabinSunColor: { value: new Color() },
       uPileSunlit: { value: new Color() },
       uPileGilt: { value: new Color() },
+      uCabinGap: { value: new Vector3() },
       uCabinSky: { value: new Color() },
       uCabinLand: { value: new Color() },
       uCabinCeiling: { value: new Color() },
@@ -262,7 +265,10 @@ export class CabinLight {
    */
   private gapped(open: number): number {
     const by = open * smoothstep(CABIN.gap.changes[1], CABIN.gap.changes[2], this.look.uniforms.uOvercast.value);
+    this.uniforms.uCabinGap.value.set(by > 0 ? this.look.uniforms.uGap.value.x : 0, this.look.uniforms.uGapCast.value.w, this.look.palette.gapGild);
     if (by <= 0) return 0;
+    // What the low sun throws back from across the aisle and washes over the walls is the sun's alone.
+    this.uniforms.uCabinGlow.value = 0;
     this.uniforms.uCabinSunColor.value.copy(this.gapLight).multiplyScalar(by);
     this.sun.copy(GAP_FROM);
     this.benchSun.copy(GAP_ON_BENCH);
@@ -413,7 +419,7 @@ uniform vec2 uCabinPassed;
 uniform vec4 uLeafCabin;
 uniform vec2 uSeaCabin;
 uniform float uCabinGlow;
-uniform vec3 uGap;
+uniform vec3 uCabinGap;
 uniform vec3 uCabinThrown;
 uniform vec3 uCabinPoles;
 uniform vec4 uPostCabin;
@@ -535,10 +541,10 @@ void main() {
       at = vec3(vCabin.x, uCabinBack.zw);
       facing = groove * ${f(PILE.glowOnBack)} * exp2((uCabinBack.z - vCabin.y) * ${f(1 / PILE.glowHalfM)});
       // Of the light through a break in the cloud the panes across the aisle throw some back on it, in the same patches.
-      if (uGap.x > 0.0) {
+      if (uCabinGap.x > 0.0) {
         float high = vCabin.y - uCabinBack.z;
-        at = mix(at, vec3(vCabin.x - 0.5 * high, uCabinBack.z, uCabinBack.w + ${f(CABIN.gap.back.inM)}), min(2.0 * uGap.x, 1.0));
-        facing += groove * uGap.x * ${f(CABIN.gap.back.share)} * smoothstep(${f(CABIN.gap.back.fromM[0])}, ${f(CABIN.gap.back.fromM[1])}, high) * (1.0 - smoothstep(${f(CABIN.gap.back.toM[0])}, ${f(CABIN.gap.back.toM[1])}, high));
+        at = mix(at, vec3(vCabin.x - 0.5 * high, uCabinBack.z, uCabinBack.w + ${f(CABIN.gap.back.inM)}), min(2.0 * uCabinGap.x, 1.0));
+        facing += groove * uCabinGap.x * (1.0 - ${f(CABIN.gap.back.gilded)} * uCabinGap.z) * ${f(CABIN.gap.back.share)} * smoothstep(${f(CABIN.gap.back.fromM[0])}, ${f(CABIN.gap.back.fromM[1])}, high) * (1.0 - smoothstep(${f(CABIN.gap.back.toM[0])}, ${f(CABIN.gap.back.toM[1])}, high));
       }
     }
   }
@@ -547,8 +553,10 @@ void main() {
   // By a great tree it comes through its leaves, or those of one behind the rider.
   if (uLeafCabin.y > 0.0 && through > 0.0) through *= leafLight(at.x, at.y + ${f(CARRIAGE_FLOOR_HEIGHT)}, at.z, uCabinSun, uLeafCabin, ${f(LEAF_LIGHT.finer)});
   // Through the break in a rain cloud it comes in soft patches.
-  if (uGap.x > 0.0 && through > 0.0) through *= mix(1.0, smoothstep(${f(CABIN.gap.patches[0])}, ${f(CABIN.gap.patches[1])}, 0.55 * sin(${f(CABIN.gap.along)} * (at.x + 0.6 * at.z)) + 0.45 * sin(${f(2.3 * CABIN.gap.along)} * at.x + 9.0 * at.z + 1.0)), min(2.0 * uGap.x, 1.0));
+  if (uCabinGap.x > 0.0 && through > 0.0) through *= mix(1.0, smoothstep(${f(CABIN.gap.patches[0])}, ${f(CABIN.gap.patches[1])}, 0.55 * sin(${f(CABIN.gap.along)} * (at.x + 0.6 * at.z) + uCabinGap.y) + 0.45 * sin(${f(2.3 * CABIN.gap.along)} * at.x + 9.0 * at.z + 1.0 + 3.0 * uCabinGap.y)), min(2.0 * uCabinGap.x, 1.0));
   vec3 pile = vec3(0.0);
+  // At the golden hour the cloth takes that as it takes the low sun: in its own gilt, or gold on blue would lie there as a brown stain.
+  if (uCabinGap.x > 0.0 && uPile > 0.5) base = mix(base, mix(uPileSunlit, uPileGilt, ${f(CABIN.thrown.gilt)}), min(through * uCabinGap.z, 1.0));
   // Only a sun ahead shines across to the panes behind the rider. Where it passes over to behind the train there is none of it anyhow.
   float glow = uCabinSun.z < 0.0 ? uCabinGlow : 0.0;
   // And all of it goes with the sun in the shade of a wood or a hill.

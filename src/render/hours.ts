@@ -49,6 +49,7 @@ export const HOUR_FIELDS = {
   gapLand: 'colour',
   gapLevel: 'number',
   gapSlit: 'number',
+  gapGild: 'number',
   aoTint: 'colour',
   aoStrength: 'number',
   bloomStrength: 'number',

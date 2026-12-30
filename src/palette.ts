@@ -142,12 +142,14 @@ export interface Palette {
   readonly mistSunward: number;
   /**
    * The break in a shower's cloud (#304; render/atmosphere/rainAir.ts): the light behind it, in the gap, its shafts and on the water; what the land
-   * lit under it gains by it, against its own colour; how strong all that is (0–1), and how much of a slit low over the hills the gap is (0–1).
+   * lit under it gains by it, against its own colour; how strong all that is (0–1), how much of a slit low over the hills the gap is (0–1), and how far
+   * the seats take its light in their own gilt, as they do a low sun's (0–1).
    */
   readonly gapLight: number;
   readonly gapLand: number;
   readonly gapLevel: number;
   readonly gapSlit: number;
+  readonly gapGild: number;
 
   // Ambient occlusion (#57; render/post/gtao.ts), on the presets that have it.
   /**
@@ -366,6 +368,7 @@ export const GOLDEN_HOUR: Palette = {
   gapLand: 0xffd070,
   gapLevel: 1,
   gapSlit: 0.35,
+  gapGild: 0.9,
 
   // Lighter than the shadow tint: a darker one draws a smudge inside the poles' outlines.
   aoTint: 0x9094ac,
@@ -493,9 +496,10 @@ export const SUMMER_DAY: Palette = {
   hazeAway: 0x8cc6ec,
   hazeSunward: 0xa4d4f0,
   gapLight: 0xfff8e4,
-  gapLand: 0xf4ff9c,
+  gapLand: 0xe0c2a2,
   gapLevel: 1,
   gapSlit: 0,
+  gapGild: 0,
   bloomStrength: 0.2,
   shaftStrength: 0,
 
@@ -604,6 +608,7 @@ export const DUSK: Palette = {
   gapLand: 0x8a7488,
   gapLevel: 0.5,
   gapSlit: 1,
+  gapGild: 0,
   shaftStrength: 0,
 
   shadeColour: 0x2c3c90,
@@ -722,6 +727,7 @@ export const NIGHT: Palette = {
   gapLand: 0x5c78b0,
   gapLevel: 0.28,
   gapSlit: 0,
+  gapGild: 0,
 
   shadeColour: 0x1c3070,
   bounce: 0x0a1020,

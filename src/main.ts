@@ -5,6 +5,7 @@ import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion'
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
+import { gapCast } from './render/atmosphere/rainAir';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
@@ -213,6 +214,7 @@ const engine = new Engine({
     hour.overcast(weather.overcast, weather.switching);
     hour.update();
     look.uniforms.uGap.value.x = weather.opening;
+    gapCast(weather.tear, engine.ride.distance, look.uniforms.uGapCast.value);
     // The other train first: the carriage's light follows it.
     meeting.update(engine.ride, motion.reduced);
     world.otherTrain.front = meeting.front;

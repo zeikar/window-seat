@@ -20,6 +20,7 @@ import {
   BAKE_SEED,
   CLOUD_CLOSE_OVER,
   CLOUD_GONE_BY,
+  RAIN_GAP,
   RAIN_STRETCH,
   CLOUD_DISTANCE_M,
   CLOUD_HAZE,
@@ -270,31 +271,38 @@ ${GAP_GLSL}
 // Where a pixel of the gap lies from its middle, level with its slant.
 vec2 fromGap() {
   vec2 off = vUv - gapPlace(uGap.y).xy;
-  off.y -= ${glsl(GAP_SKY.tilt)} * off.x;
+  off.y -= (${glsl(GAP_SKY.tilt)} + ${glsl(RAIN_GAP.cast.tilt)} * sin(uGapCast.w)) * off.x;
   return off;
 }
 
 // Its edges are torn after the painted masses of one great tower, over and over, each way round in turn.
 vec2 tornAfter(vec2 off) {
-  vec2 round = abs(fract(off * vec2(${GAP_SKY.masses.map(glsl).join(', ')}) + ${glsl(GAP_SKY.from)}) * 2.0 - 1.0);
+  vec2 round = abs(fract(off * vec2(${GAP_SKY.masses.map(glsl).join(', ')}) + uGapCast.yz) * 2.0 - 1.0);
   return vec2(${GAP_TILE.map(glsl).slice(0, 2).join(', ')}) + vec2(${GAP_TILE.map(glsl).slice(2).join(', ')}) * round;
 }
 
-// The gap: brightest within, its edges lit; and its shafts before the sky under it.
+// The gap, from without inward: the cloud lit round it, its own soft masses thinning; the light through its torn edge, here crisp and there lost in it; and
+// one small heart, near white. And its shafts before the sky under it.
 void paintGap(float mass) {
   vec2 off = fromGap();
-  float broad = 0.5 + 0.3 * sin(9.0 * off.x + 24.0 * off.y + 0.6) + 0.2 * sin(19.0 * off.x - 43.0 * off.y);
-  float body = mix(${glsl(GAP_SKY.least)}, 1.0, uGap.x) - length(off / gapPlace(uGap.y).zw) + ${glsl(GAP_SKY.torn)} * (mix(mass, broad, 0.3) - 0.42);
-  float open = smoothstep(0.0, ${glsl(GAP_SKY.edge)}, body);
-  float within = smoothstep(${glsl(GAP_SKY.edge)}, ${glsl(GAP_SKY.bright)}, body);
-  float lit = smoothstep(${glsl(-GAP_SKY.about)}, 0.1, body);
-  float shafts = gapShafts(vUv) * ${glsl(GAP_SKY.shafts)};
-  float strong = uGap.z * smoothstep(0.0, ${glsl(GAP_SKY.comes)}, uGap.x);
+  vec2 place = off / gapPlace(uGap.y).zw;
+  float far = length(place);
+  float broad = 0.5 + 0.3 * sin(9.0 * off.x + 24.0 * off.y + uGapCast.w) + 0.2 * sin(19.0 * off.x - 43.0 * off.y);
+  float torn = mix(mass, broad, 0.25) - ${glsl(GAP_SKY.even)};
+  // Nothing lies loose outside it, least of all below, where the sky is smooth.
+  float body = mix(${glsl(GAP_SKY.least)}, 1.0, uGap.x) - far - max(far - 1.0, 0.0) + ${glsl(GAP_SKY.torn)} * torn * (1.0 - 0.6 * smoothstep(0.2, -0.9, place.y));
+  float lit = smoothstep(${glsl(-GAP_SKY.about)}, 0.0, body);
+  float open = smoothstep(0.0, mix(${GAP_SKY.edge.map(glsl).join(', ')}, smoothstep(0.35, 0.65, broad)), body) * mix(${glsl(GAP_SKY.thin)}, 1.0, smoothstep(0.0, ${glsl(GAP_SKY.edge[1])}, body));
+  float heart = smoothstep(0.0, ${glsl(GAP_SKY.heart.soft)}, 1.0 - length((place - vec2(${GAP_SKY.heart.at.map(glsl).join(', ')})) / vec2(${GAP_SKY.heart.half.map(glsl).join(', ')})) + ${glsl(GAP_SKY.heart.torn)} * torn) * open * uGap.x;
+  float shafts = gapShafts(vUv) * ${glsl(RAIN_GAP.shafts.share)};
+  float strong = gapStrength();
   float gapped = strong * max(open, ${glsl(GAP_SKY.lit)} * lit);
   float cover = 1.0 - (1.0 - gapped) * (1.0 - strong * shafts);
   if (cover < 0.003) discard;
-  vec3 color = uGapLight * mix(${glsl(GAP_SKY.levels[0])}, ${glsl(GAP_SKY.levels[1])}, within);
-  color = mix(mix(uCloudTop, uGapLight, 0.4), color, clamp(open + shafts, 0.0, 1.0));
+  vec3 color = mix(mix(uCloudLit, uCloudTop, smoothstep(0.3, 0.9, lit + 0.8 * torn)), uGapLight * ${glsl(GAP_SKY.levels[0])}, max(open, 0.6 * lit * lit));
+  color = mix(color, uGapLight * ${glsl(RAIN_GAP.shafts.level)}, shafts * (1.0 - open));
+  // Its heart is so bright that it hardly has a colour.
+  color = mix(color, mix(uGapLight, vec3(max(uGapLight.r, max(uGapLight.g, uGapLight.b))), ${glsl(GAP_SKY.heart.white)}) * ${glsl(GAP_SKY.levels[1])}, heart);
   gl_FragColor = vec4(color, cover);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

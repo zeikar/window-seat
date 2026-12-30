@@ -17,6 +17,8 @@ export interface Weather {
   readonly wet: number;
   /** How far the cloud has broken open while thin rain still falls (#304): 1 is a whole gap with its light. None under an open sky: as that clears the gap passes into it. */
   readonly opening: number;
+  /** Which break that is: a number of its own (0–1), by which each is torn otherwise. It changes only while the cloud is whole. */
+  readonly tear: number;
 }
 
 /** `auto`: the line's own weather; or one held. */
@@ -36,6 +38,8 @@ const SALT_SWELL = 0x8904;
 const SALT_BREAK = 0x8905;
 const SALT_BREAK_LENGTH = 0x8906;
 const SALT_BREAK_PLACE = 0x8907;
+const SALT_SPELL_TEAR = 0x8908;
+const SALT_BREAK_TEAR = 0x8909;
 /** How hard it rains under a held `rain`: near the heaviest, and steady but where the cloud breaks open. */
 const HELD_RAIN = 0.85;
 
@@ -108,6 +112,7 @@ export class WeatherClock implements Weather {
   rain = 0;
   wet = 0;
   opening = 0;
+  tear = 0;
   private readonly seed: number;
   private chosen: WeatherChoice;
   private distance: number;
@@ -141,6 +146,7 @@ export class WeatherClock implements Weather {
     this.coming = false;
     this.overcast = this.skyDue();
     this.opening = this.openingDue();
+    this.tear = this.tearDue();
     this.rain = this.rainDue();
     this.wet = this.rain > 0 ? 1 : 0;
   }
@@ -151,14 +157,17 @@ export class WeatherClock implements Weather {
     this.distance = distance;
     const sky = this.skyDue();
     const rain = this.rainDue();
+    // One break closes before another opens.
+    const tear = this.tearDue();
+    if (this.opening === 0 || !this.coming) this.tear = tear;
     const opening = this.openingDue();
     if (this.coming) {
       this.overcast = toward(this.overcast, sky, dt / WEATHER_SWITCH.skyS);
       // No rain out of an open sky, coming or going, and no gap in it.
       const most = mostUnder(this.overcast);
       this.rain = Math.min(toward(this.rain, rain, dt / WEATHER_SWITCH.rainS), most);
-      this.opening = Math.min(toward(this.opening, opening, dt / WEATHER_SWITCH.skyS), most);
-      if (this.overcast === sky && this.rain === rain && this.opening === opening) this.coming = false;
+      this.opening = Math.min(toward(this.opening, this.tear === tear ? opening : 0, (2 * dt) / WEATHER_SWITCH.skyS), most);
+      if (this.overcast === sky && this.rain === rain && this.opening === opening && this.tear === tear) this.coming = false;
     } else {
       this.overcast = sky;
       this.rain = rain;
@@ -182,6 +191,11 @@ export class WeatherClock implements Weather {
   private openingDue(): number {
     if (this.chosen === 'auto') return openingAt(this.seed, this.distance);
     return this.chosen === 'rain' ? heldOpeningAt(this.seed, this.distance) : 0;
+  }
+
+  private tearDue(): number {
+    if (this.chosen === 'auto') return hash01(this.seed, Math.floor(this.distance / RAIN_SPELL.cellM), SALT_SPELL_TEAR);
+    return this.chosen === 'rain' ? hash01(this.seed, Math.floor(this.distance / RAIN_BREAK.held.cellM), SALT_BREAK_TEAR) : this.tear;
   }
 }
 

@@ -106,7 +106,7 @@ vec3 applyAtmosphere(vec3 color, vec3 ray) {
   if (uOvercast > 0.0) {
     // In a shower it hangs over them in shreds, before the woods beyond.
     if (uMist.x > 0.0 && dist > ${f(RAIN_MIST.fieldFromM[0])}) {
-      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${f(CAMERA_HEIGHT)}, 0.0) * ${f(1 / RAIN_MIST.fieldTopM)}, ${f(RAIN_MIST.cellM[0])});
+      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${f(CAMERA_HEIGHT)}, 0.0) * ${f(1 / RAIN_MIST.fieldTopM)});
       color = mix(color, mistLight(sunward), uMist.x * ${f(RAIN_MIST.fieldShare)} * uOvercast * smoothstep(${RAIN_MIST.fieldFromM.map(f).join(', ')}, dist) * shreds);
     }
     if (uGap.x > 0.0) color = gapInAir(color, ray, dist);

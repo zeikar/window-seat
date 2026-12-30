@@ -298,6 +298,7 @@ describe('CabinLight', () => {
     // It is gone before the sun's comes, so that nothing sweeps over the seats from the one's side to the other's.
     const clears = createLook(GOLDEN_HOUR);
     clears.uniforms.uGap.value.x = 1;
+    clears.uniforms.uGapCast.value.w = 2;
     const both = new CabinLight(clears, CABIN_OPENING);
     const strengths: number[] = [];
     for (let k = 0; k <= 100; k++) {
@@ -305,6 +306,10 @@ describe('CabinLight', () => {
       both.update(1);
       strengths.push(strength(both));
       expect(both.sun.equals(clears.uniforms.uSunDir.value)).toBe(k >= 50);
+      // And what a low sun throws back from across the aisle, and its wash over the walls, are never of the break's light; nor its patches of the sun's.
+      expect(both.uniforms.uCabinGlow.value).toBe(k >= 50 ? 1 : 0);
+      expect(both.uniforms.uCabinGap.value.x).toBe(k >= 50 ? 0 : 1);
+      expect(both.uniforms.uCabinGap.value.y).toBe(2);
       if (k > 0) expect(Math.abs(strengths[k]! - strengths[k - 1]!)).toBeLessThan(0.12);
     }
     expect(strengths[50]).toBeCloseTo(0, 6);
