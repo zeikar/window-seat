@@ -13,6 +13,7 @@ import { laneFootprints } from './seaFront';
 import { riverPartFootprints, bankPlantFootprints } from './riverside';
 import { farmThingFootprints, greenhouseFootprints } from './farmland';
 import { fieldPlantFootprints } from './crops';
+import { fieldGroveFootprints } from './fieldGrove';
 import { fieldThingFootprints } from './fieldThings';
 import { treeFootprints } from './forests';
 import { hillWoodFootprints } from './hillWoods';
@@ -29,6 +30,7 @@ import { trackCentreline, type TrackPoint } from './track';
 import { houseFootprints, vendingFootprints } from './villages';
 import { yardFootprints, yardPlantFootprints } from './yards';
 import { tunnelHillFootprints, tunnelLampFootprints, tunnelPortalFootprints, tunnelWallFootprints } from './tunnel';
+import { trackPoleFootprints } from './trackPoles';
 import { fenceFootprints, linePostFootprints, troughFootprints, vergePlantFootprints } from './verge';
 import { waysideFootprints } from './wayside';
 
@@ -148,6 +150,8 @@ export const FOOTPRINT_SOURCES: readonly FootprintSource[] = [
   greenhouseFootprints,
   farmThingFootprints,
   fieldThingFootprints,
+  fieldGroveFootprints,
+  trackPoleFootprints,
   fieldPlantFootprints,
   vendingFootprints,
   streetLampFootprints,

@@ -35,6 +35,7 @@ import {
   WOOD_FLOOR,
   WAYSIDE_GROUND,
   WIND_WAVES,
+  TRACK_RUTS,
 } from '../config';
 import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
@@ -47,6 +48,7 @@ import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
+import { ROAD_DRY_SHADE } from './roads';
 import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
@@ -197,6 +199,33 @@ float band(float d, float w) {
   return 1.0 - smoothstep(w - aa, w + aa, abs(d));
 }
 
+// How bare a farm track is at a place across it (-0.5 to 0.5) and along it (m): two wheel ruts of trodden earth, their edges eaten
+// into by the grass between them and beside them, here more and there less (grain: the grass's own, 0 to 1). Their
+// width is no less than two pixels' of so narrow a thing, so that far off they pale into the grass and never crawl.
+float trackEarth(float across, float along, float grain) {
+  float side = across < 0.0 ? 0.0 : 2.1;
+  float wander = 0.016 * sin(0.8 * along + side) + 0.013 * sin(2.3 * along + 2.0 * side) + 0.01 * sin(5.9 * along - side);
+  float aa = max(fwidth(across), 0.012);
+  float off = abs(abs(across) - TRACK_RUT - 0.4 * wander);
+  float wide = TRACK_RUT_HALF + wander + 0.16 * (grain - 0.42);
+  return (1.0 - smoothstep(wide - aa, wide + aa, off)) * min(1.0, 0.24 / max(aa, 0.012));
+}
+
+// The verge's own ground (world/verge.ts, #196) before light: grass nobody sows, in broad patches of green and of straw, drier where the
+// stretch is (dry), at uv in the near band's smaller tiles, out0 m from the line; swell is its patches'.
+vec3 vergeGround(vec3 grass, vec2 uv, vec2 clumps, float swell, float dry0, float out0) {
+  float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * dry0 + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
+  vec3 color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
+  // Under what grows wild on it (world/wayside.ts) it lies in their shade, and here and there bare; not along the land's edge, where it runs into the land's own grass.
+  float under = 1.0 - smoothstep(MIDDLE_FROM - 2.4, MIDDLE_FROM - 0.5, out0 + 0.8 * (swell - 1.0) + 5.0 * (grass.g - uGrassMid.g));
+  float bare = under * smoothstep(BARE_FROM, BARE_TO, textureLod(uGrass, uv * vec2(0.23, 0.46) + 0.77, 0.0).g / uGrassMid.g * uGrassTint.g + 0.1 * clumps.y + 1.6 * (grass.g - uGrassMid.g));
+  return mix(color * mix(1.0, UNDERGROWTH_SHADE, under), mix(uTrack[0], color, 0.3) * (0.42 + 0.4 * grass.g / uGrassMid.g * uGrassTint.g), 0.8 * bare);
+}
+// Its patches (texels some 0.1 m wide, so never smaller than a pixel: read without filtering down).
+float vergeSwell(vec2 uv) {
+  return textureLod(uGrass, uv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
+}
+
 // How well rows r (in rows) show: 1 close by, 0 where they are too narrow to draw.
 float rowsSeen(float r) {
   return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
@@ -242,8 +271,8 @@ float groundForm(vec2 clumps, float rows, float seen) {
   if (vKind < 3.5) {
     // A farm track: worn into two ruts either side of its crown. vShade says which way it runs.
     float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-    float rut = (abs(across) - 0.27) / 0.07;
-    float slope = sign(across) * (2.3 * rut * exp(-rut * rut) - 0.6 * smoothstep(0.0, 0.1, abs(across)) * (1.0 - smoothstep(0.1, 0.27, abs(across))));
+    float rut = (abs(across) - TRACK_RUT) / 0.1;
+    float slope = sign(across) * (2.3 * rut * exp(-rut * rut) - 0.6 * smoothstep(0.0, 0.1, abs(across)) * (1.0 - smoothstep(0.1, TRACK_RUT, abs(across))));
     return FORM_TRACK * landForm(vShade < 0.5 ? vec2(slope, 0.0) : vec2(0.0, slope)) + 0.5 * FORM_SOIL * landForm(clumps);
   }
   if (vKind < 6.5) return FORM_GRASS * landForm(clumps);
@@ -263,6 +292,8 @@ void main() {
   // up, so there N·L is the sun's height. Their relief leans the light either side of that level,
   // the sun's where it falls and the sky's everywhere.
   vec3 n = normalize(vNormalW);
+  // A farm track's sides are no more than a step in the grass, and lie in its light: no line runs along it.
+  if (vKind > 2.5 && vKind < 3.5) n = vec3(0.0, 1.0, 0.0); // palette-guard: not a colour
   float sunLit = sunShadow();
   // Only land turned up has it: not water, a lane, concrete, a swept yard, or a side that stands
   // upright.
@@ -418,18 +449,11 @@ void main() {
     float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
     color = mix(body, verge, 0.85 * worn) * light + lift;
   } else if (vKind > 5.5 && vShade > 1.0) {
-    // The railway's verge (world/verge.ts, #196): grass nobody sows, in broad patches of green and of
-    // straw, drier where the stretch is, and along the line's side of it a shoulder of ballast that
-    // the grass has crept back over in tongues. vLocal has how much of each.
+    // The railway's verge (vergeGround), and along the line's side of it a shoulder of ballast that
+    // the grass has crept back over in tongues. vLocal has how much of that, and how dry the stretch is.
     float out0 = -vWorld.z;
-    // (Its texels some 0.1 m wide, so never smaller than a pixel: read without filtering down.)
-    float swell = textureLod(uGrass, vUv * vec2(0.14, 0.2) + 0.31, 0.0).g / uGrassMid.g * uGrassTint.g;
-    float dry = smoothstep(0.55, 1.35, 0.5 + 0.8 * vLocal.y + 0.9 * (swell - 1.0) + 0.12 * clumps.x);
-    color = mix(uGrassMid, grass, 0.75) * mix(uFieldTint[0], uFieldTint[2], 0.2 + 0.5 * dry) * mix(uVergeTint[0], uVergeTint[1], dry);
-    // Under what grows wild on it (world/wayside.ts) it lies in their shade, and here and there bare; not along the land's edge, where it runs into the land's own grass.
-    float under = 1.0 - smoothstep(MIDDLE_FROM - 2.4, MIDDLE_FROM - 0.5, out0 + 0.8 * (swell - 1.0) + 5.0 * (grass.g - uGrassMid.g));
-    float bare = under * smoothstep(BARE_FROM, BARE_TO, textureLod(uGrass, vUv * vec2(0.23, 0.46) + 0.77, 0.0).g / uGrassMid.g * uGrassTint.g + 0.1 * clumps.y + 1.6 * (grass.g - uGrassMid.g));
-    color = mix(color * mix(1.0, UNDERGROWTH_SHADE, under), mix(uTrack[0], color, 0.3) * (0.42 + 0.4 * grass.g / uGrassMid.g * uGrassTint.g), 0.8 * bare);
+    float swell = vergeSwell(vUv);
+    color = vergeGround(grass, vUv, clumps, swell, vLocal.y, out0);
     // The shoulder, worked out only as far out as it can come.
     if (vLocal.x > 0.002 && out0 < VERGE_FROM + 2.2 + 1.3 * BALLAST_M * vLocal.x) {
       float reach = VERGE_FROM + BALLAST_M * vLocal.x * (0.55 + 0.75 * creep(vUv.x * GROUND_TILE)) - 1.6 * (1.0 - smoothstep(0.0, 0.15, vLocal.x));
@@ -466,19 +490,40 @@ void main() {
       // A lane: the crossing road's asphalt, a little uneven.
       base = uAsphalt * (0.9 + 0.25 * grain);
     } else if (vKind < 3.5) {
-      // A farm track: dusty earth, a shade lighter along its crown, two worn wheel ruts, a thin
-      // line of grass down the middle, and its edges worn into the verge's grass (ragged with
-      // the grass's grain), so it lies in the field rather than on it. Its low sides are that
-      // grass too: no light rim.
+      // A farm track (#302): the field's own grass, and in it two ruts of pale trodden earth, the tread of
+      // wheels darker down their middles, dug earth showing where the grass gives out. The grass between them is a
+      // hand high and stands in the light; beside them it runs on into the verge's, so the track lies in
+      // the field rather than on it, with no edge of its own.
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
       vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
-      vec3 body = uTrack[1] * (0.94 + 0.12 * grain);
-      body = mix(body, uTrack[2], 0.4 * band(across, 0.16));
-      body = mix(body, uTrack[0], 0.45 * band(abs(across) - 0.27, 0.05));
-      body = mix(body, verge, (0.6 + 0.4 * grain) * band(across, 0.035));
-      float worn = smoothstep(0.36, 0.5, abs(across) + 0.06 * (grain - 0.5));
-      body = mix(body, verge, 0.85 * worn);
-      base = mix(verge * 0.85, body, top);
+      vec3 middle = mix(verge, uGrassMid * uFieldTint[1] * 1.12, 0.7 * band(across, 0.09));
+      // Where it comes in over the railway's verge, that is what it is worn into (vShade has how dry it is there), up to the very ruts.
+      float out0 = -vWorld.z;
+      if (vShade < 0.5 && out0 < MIDDLE_FROM + 2.0) {
+        vec2 uv = vUv * (FIELD_TILE / GROUND_TILE);
+        vec3 near = texture2D(uGrass, uv).rgb * uGrassTint;
+        float wild = 1.0 - smoothstep(MIDDLE_FROM - 1.2, MIDDLE_FROM + 0.8, out0 + 4.0 * (near.g - uGrassMid.g) + 0.5 * clumps.x);
+        near = vergeGround(near, uv, clumps, vergeSwell(uv), vShade / ${ROAD_DRY_SHADE.toFixed(2)}, out0);
+        verge = mix(verge, near, wild);
+        middle = mix(middle, near * 1.1, wild);
+      }
+      float earth = trackEarth(across, vLocal.y, grain);
+      // Down its middle, where the wheels go, a rut is darker and damp, in patches; and a few stones lie in it.
+      float rut = abs(across) - TRACK_RUT;
+      float tread = 1.0 - smoothstep(0.03, 0.1, abs(rut) + 0.09 * (grain - 0.42));
+      float damp = smoothstep(-0.5, 0.7, sin(0.41 * vLocal.y + (across < 0.0 ? 0.0 : 1.9)) + 0.6 * sin(1.13 * vLocal.y));
+      vec3 body = mix(uTrack[1], uTrack[2], 0.6 * smoothstep(0.3, 0.6, grain)) * (0.95 + 0.1 * grain);
+      body = mix(body, uTrack[0], tread * (0.25 + 0.4 * damp));
+      vec2 pebbles = vec2(across * vSize.x, vLocal.y) / 0.27;
+      vec2 cell = floor(pebbles);
+      float roll = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      float stone = length((fract(pebbles) - 0.5 - 0.5 * (vec2(roll, fract(7.0 * roll)) - 0.5)) * vec2(1.0, 0.8)) - 0.1 - 0.16 * fract(13.0 * roll);
+      float seen = step(roll, 0.16) * (1.0 - smoothstep(0.12, 0.3, fwidth(pebbles.x))) * (1.0 - smoothstep(0.15, 0.4, fwidth(pebbles.y)));
+      body = mix(body, roll < 0.1 ? uTrack[2] * 1.12 : uTrack[0] * 0.8, seen * (1.0 - smoothstep(-0.05, 0.05, stone)));
+      // Its grass lies dark along the ruts, in its own shade and that of the earth.
+      body = mix(body, middle, 1.0 - earth);
+      body = mix(body, mix(uTrack[0], verge, 0.55) * 0.82, 0.75 * earth * (1.0 - earth) * 4.0 * step(fwidth(across), 0.05));
+      base = body;
     } else if (vKind < 4.5) {
       // A ditch's concrete: its rims in the light, its walls darker.
       base = mix(uDitch[0], uDitch[1], vShade) * (0.92 + 0.16 * grain);
@@ -493,9 +538,9 @@ void main() {
     } else {
       color = base * light + lift;
     }
-    // An ink line along a road's edges, about a pixel wide whatever the distance, in its own
+    // An ink line along a lane's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
-    if (vKind < 3.5 && top > 0.5) {
+    if (vKind < 2.5 && top > 0.5) {
       float e = min(vLocal.x, vSize.x - vLocal.x);
       color = mix(color, color * 0.55, inkLine(e));
     }
@@ -526,7 +571,7 @@ void main() {
     float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
     // The grass down a farm track's middle, along its edges and on its sides stays grass.
     float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-    if (vKind > 2.5 && vKind < 3.5) soil = n.y > 0.5 ? 1.0 - max(band(across, 0.035), smoothstep(0.36, 0.5, abs(across))) : 0.0;
+    if (vKind > 2.5 && vKind < 3.5) soil = n.y > 0.5 ? trackEarth(across, vLocal.y, 0.42) : 0.0;
     color = soaked(color, wet * (0.5 + 0.5 * soil), mix(WET_GRASS, 1.0, soil));
     if ((bare || (vKind > 7.5 && vKind < 8.5) || ballast > 0.0) && n.y > 0.5) {
       float ndv = max(normalize(cameraPosition - vWorld).y, 0.0);
@@ -534,7 +579,7 @@ void main() {
       if (vKind > 2.5 && vKind < 3.5) {
         // A farm track's water stands in its wheel ruts; its packed earth hardly shines.
         float pool = rutPuddles(across, vLocal.y, wet);
-        gloss = mix(0.3, 1.0, pool);
+        gloss = mix(0.3 * soil, 1.0, pool);
         color = wetPools(color, vWorld, ndv, gloss, wet, pool);
       } else {
         color = wetGround(color, vWorld, ndv, gloss, wet);
@@ -599,6 +644,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       RUFFLES: `vec2(${STILL_WATER.ruffles.map((r) => r.toFixed(2)).join(', ')})`,
       FORM_LEVEE: LAND_FORM.levee.toFixed(3),
       FORM_TRACK: LAND_FORM.track.toFixed(3),
+      TRACK_RUT: TRACK_RUTS.at.toFixed(3),
+      TRACK_RUT_HALF: TRACK_RUTS.half.toFixed(3),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
@@ -664,6 +711,7 @@ uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
 uniform vec4 uWoods[WOODED];
+uniform float uRidgeBlue[WOODED];
 uniform vec4 uRidgeRelief[RIDGE_LAYERS];
 uniform vec2 uRidgeCrest[RIDGE_LAYERS];
 uniform float uRidgePhase[RIDGE_LAYERS];
@@ -678,6 +726,7 @@ flat varying vec4 vRelief;
 flat varying vec2 vFog;
 flat varying vec3 vClear;
 flat varying vec4 vWoods;
+flat varying float vBlue;
 flat varying vec3 vKey;
 varying vec2 vRows;
 varying float vAlong;
@@ -701,6 +750,7 @@ void main() {
   // stand along the strip, the texels a metre, and how far their light and shade draw together
   // (below 0: no woods); the place on it in treetops along and rows down, which wander; the cards' key.
   vWoods = layer < WOODED ? uWoods[layer] : vec4(-1.0);
+  vBlue = layer < WOODED ? uRidgeBlue[layer] : 0.0;
   float round = 6.28319 * position.x / STRIP_M;
   vRows = vec2(position.x / STRIP_M * vWoods.x, (aBelow + 1.6 * sin(23.0 * round + uRidgePhase[layer]) + 0.5 * sin(61.0 * round)) * vWoods.y);
   vKey = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
@@ -729,6 +779,12 @@ void main() {
  * (RIDGE_SKY_LIFT). `fog` is the layer's depth and its haze's height; `dir` runs from the eye.
  */
 export const RIDGE_HAZE_GLSL = /* glsl */ `
+// A wood's colour gone over by a share to its ridge's paint, as light or as dark, or half so.
+vec3 ridgeWood(vec3 color, vec3 paint, float share) {
+  const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+  return mix(color, paint * sqrt(dot(color, LUMA) / max(dot(paint, LUMA), 1e-4)), share);
+}
+
 vec3 ridgeHaze(vec3 color, vec3 dir, float height, vec2 fog) {
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
   float through = exp(-(fog.x + foot));
@@ -805,6 +861,7 @@ flat varying vec4 vRelief;
 flat varying vec2 vFog;
 flat varying vec3 vClear;
 flat varying vec4 vWoods;
+flat varying float vBlue;
 flat varying vec3 vKey;
 varying vec2 vRows;
 varying float vAlong;
@@ -849,7 +906,7 @@ void main() {
   #endif
   if (vWoods.x > 0.0) {
     float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);
-    color = treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w);
+    color = ridgeWood(treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue);
   }
 
   color = ridgeHaze(color, dir, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));
@@ -892,6 +949,7 @@ export function createRidgeMaterial(look: Look, slopes: Texture, seed = 0): Shad
       uWaves: { value: slopes },
       // The woods' greens of the hour, as the cards on their crests have them.
       ...treetopUniforms(look, look.uniforms.uWoodGreens),
+      uRidgeBlue: { value: RIDGE_CROWNS.map((c) => c.blue) },
       uWoods: { value: RIDGE_CROWNS.map(({ calm }, i) => new Vector4(Math.round(RIDGE_STRIP_M / (RIDGE_WOODS.heightM[i]! * 2)), 1 / (RIDGE_WOODS.heightM[i]! * RIDGE_WOODS.down), 1 / RIDGE_WOODS.heightM[i]!, calm)) },
       uRidgeRelief: layered(relief),
       uRidgeCrest: layered((i) => new Vector2(...(RIDGE_RELIEF[i]?.crest ?? [0, 1]))),

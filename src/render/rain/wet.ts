@@ -1,3 +1,4 @@
+import { TRACK_RUTS } from '../../config';
 import { WET } from '../../materials';
 
 /*
@@ -66,7 +67,7 @@ float rutPuddles(float across, float along, float wet) {
   float side = across < 0.0 ? 0.0 : 2.4;
   float n = sin(0.36 * along + 1.6 * sin(0.17 * along + side) + 1.7 * side) + 0.45 * sin(1.1 * along + 1.3 * side);
   float wide = 0.07 * smoothstep(-0.3, 0.9, n - 2.4 * (1.0 - wet));
-  float off = abs(abs(across) - 0.27 + 0.02 * sin(0.9 * along + side));
+  float off = abs(abs(across) - ${f(TRACK_RUTS.at)} + 0.02 * sin(0.9 * along + side));
   return smoothstep(0.0, 0.02, wide) * (1.0 - smoothstep(0.7 * wide, wide + 0.015, off));
 }
 

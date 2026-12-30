@@ -562,7 +562,7 @@ export const DUSK: Palette = {
   riceBlade: [0x245a48, 0x44804e, 0x88a45e],
   fieldSoil: 0x4c4440,
   stubble: 0x8a825c,
-  track: [0x64607a, 0x767088, 0x7e7890],
+  track: [0x544c5e, 0x625867, 0x6a606e],
   treeBroad: [0x1c2f4a, 0x283f56, 0x3a5458, 0x5a6458, 0x94765e],
   treeConifer: [0x182a48, 0x223852, 0x304a54, 0x4c5a58, 0x86705e],
   treeWood: [0x232f5a, 0x2c3f60, 0x3c5262, 0x5a625e, 0x907460],
@@ -1829,6 +1829,8 @@ export const VERGE = {
   horsetails: { leaves: 0xb4d8a4, bloom: [0xe8e4d6, 0xe8e4d6] },
   foxtails: { leaves: 0xdce094, bloom: [0xc4cc78, 0xd2cc88] },
 } as const;
+/** The bushes in flower round the villages beyond the fields (world/farVillages.ts): their leaves, and white and rose. */
+export const BLOSSOM = { leaves: 0xb8d0a4, bloom: [0xf4dde0, 0xe9a9ba] } as const;
 /** What grows in the hamlets' gardens and by their doors (world/yards.ts), painted as the verge's plants are: their leaves, and their flowers or fruit, their tassels or the canes they climb. */
 export const YARD_CROP = {
   corn: { leaves: 0xc4d692, bloom: [0xd8bf78, 0xc9a862] },
@@ -1877,6 +1879,16 @@ export const VILLAGE = {
   boards: [0x46342a, 0x866650, 0xa89480],
   /** Dark wooden boards along the foot of the walls, and the eaves' undersides. */
   wood: [0x3e2c22, 0x553d2e, 0x6e523d],
+  /** The poles beside the farm tracks: weathered, sun-bleached wood, and its darker fittings. */
+  pole: [0x6f5642, 0xa88762],
+  /** A shrine grove's old trunks. */
+  oldWood: 0x6b5644,
+  /** Its rise: the field stones of its wall in shade, body and light, the moss on them, and the earth between; the litter under its trees and where the sun falls through on it; and the dark of what grows at its back. */
+  fieldStone: [0x8b8b80, 0xa4a293, 0xc0bcaa],
+  fieldMoss: [0x5d7440, 0x7f9150],
+  fieldEarth: 0x4b4a3a,
+  groveLitter: [0x5c6438, 0xa2aa58],
+  groveDark: 0x24513f,
   /** Window glass reflecting the sky: the dark room low in it, the sky, and the bright cloud high in it. */
   glass: [0x3f5670, 0x5f8ab4, 0xb6d4e8],
   windowFrame: 0xd6d0c2,

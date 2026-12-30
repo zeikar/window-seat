@@ -1,7 +1,8 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, Points, type Vector2 } from 'three';
-import { CAMERA_FOV_DEG, PYLON, WIRE_RENDER_ORDER } from '../config';
-import { ALBEDO } from '../palette';
+import { CAMERA_FOV_DEG, MIDDLE_BAND_MAX, PYLON, TRACK_POLES, WIRE_RENDER_ORDER } from '../config';
+import { ALBEDO, VILLAGE } from '../palette';
 import { pylonsIn, type Pylon } from '../world/pylons';
+import { poleLinesIn, TRACK_POLE_M, wireHeight, type PoleLine } from '../world/trackPoles';
 import { catenaryDrop, catenaryParameter } from '../world/wires';
 import type { FarChunk, FeatureLayer, LayerFactory, LayerKind } from './ChunkBuilder';
 import { createWireMaterial } from './surface';
@@ -14,6 +15,9 @@ import { createWireMaterial } from './surface';
  *
  * A tower is a few thick members, not a true lattice: four legs drawn in to a waist, a zigzag of
  * braces, and three pairs of cross arms.
+ *
+ * The wires of the wooden poles beside the farm tracks (world/trackPoles.ts) are here too, from the first pole near the
+ * railway to where the line ends at a house or in the woods, and those of its poles that stand beyond the middle band.
  */
 
 /** The most towers in one far chunk, each with its wires on to the next. */
@@ -21,14 +25,20 @@ export const MAX_PYLONS = 16;
 /** Most ribbons in a tower, and its wires: one from each arm's end and one off its top. */
 const TOWER_RIBBONS = 32;
 const WIRES = PYLON.arms.length * 2 + 1;
-const VERTICES = MAX_PYLONS * (TOWER_RIBBONS * 4 + WIRES * (PYLON.wireSegments + 1) * 2);
-const INDICES = MAX_PYLONS * (TOWER_RIBBONS + WIRES * PYLON.wireSegments) * 12;
+/** The most lines of wooden poles in one far chunk, and the most ribbons' ends and pieces one takes. */
+export const MAX_POLE_LINES = 12;
+export const POLE_LINE_VERTICES = 520;
+export const POLE_LINE_PIECES = 200;
+const VERTICES = MAX_PYLONS * (TOWER_RIBBONS * 4 + WIRES * (PYLON.wireSegments + 1) * 2) + MAX_POLE_LINES * POLE_LINE_VERTICES;
+const INDICES = (MAX_PYLONS * (TOWER_RIBBONS + WIRES * PYLON.wireSegments) + MAX_POLE_LINES * POLE_LINE_PIECES) * 12;
 
 type P3 = readonly [number, number, number];
 
-class RibbonWriter {
+export class RibbonWriter {
   vertices = 0;
   indices = 0;
+  /** Whether what is written now is of wood (render/surface.ts, createWireMaterial). */
+  wood = false;
   constructor(
     private readonly position: Float32Array,
     private readonly normal: Float32Array,
@@ -36,11 +46,11 @@ class RibbonWriter {
   ) {}
 
   /** A pair of vertices at `p` on a ribbon running along `d`, `radius` thick. */
-  private pair(p: P3, dx: number, dy: number, radius: number): void {
+  private pair(p: P3, dx: number, dy: number, radius: number, aside: boolean): void {
     const len = Math.hypot(dx, dy);
     // Square to it as the line sees it, turned up; one that runs straight away lies level.
-    let nx = len > 1e-3 ? -dy / len : 0;
-    let ny = len > 1e-3 ? dx / len : 1;
+    let nx = aside ? 1 : len > 1e-3 ? -dy / len : 0;
+    let ny = aside ? 0 : len > 1e-3 ? dx / len : 1;
     if (ny < 0) [nx, ny] = [-nx, -ny];
     ny = Math.max(ny, 1e-3);
     for (const s of [radius, -radius]) {
@@ -48,16 +58,17 @@ class RibbonWriter {
       this.position.set(p, v);
       this.normal[v] = nx * s;
       this.normal[v + 1] = ny * s;
-      this.normal[v + 2] = 0;
+      this.normal[v + 2] = this.wood ? 0.01 * radius : 0;
     }
   }
 
   /**
    * A ribbon through `points`. The material draws one face of the two, and which one the line sees of a
    * ribbon running away from it changes as the train goes by, so such a one (`both`) has a triangle each way;
-   * an upright one is always seen from the same. `r0` thick at its start, `r1` at its end.
+   * an upright one is always seen from the same. `r0` thick at its start, `r1` at its end. It is widened up and down, or
+   * along the line (`aside`): a wire straight away from the line is seen upright as the train goes by its end.
    */
-  line(points: readonly P3[], r0: number, r1 = r0, both = false): void {
+  line(points: readonly P3[], r0: number, r1 = r0, both = false, aside = false): void {
     const least = both ? 12 : 6;
     if ((this.vertices + points.length * 2) * 3 > this.position.length || this.indices + (points.length - 1) * least > this.index.length) return;
     const a = points[0]!;
@@ -65,7 +76,9 @@ class RibbonWriter {
     const first = this.vertices;
     // Its first vertex of each pair is on the upper side: on its left, or its right where it runs back along the line.
     const up = b[0] - a[0] >= 0;
-    points.forEach((p, i) => this.pair(p, b[0] - a[0], b[1] - a[1], r0 + ((r1 - r0) * i) / (points.length - 1)));
+    // A wire that runs more out than along lies level to the line, whatever its two ends' heights: they alone would turn it on its side.
+    const level = both && Math.abs(b[2] - a[2]) > Math.abs(b[0] - a[0]);
+    points.forEach((p, i) => this.pair(p, level ? 1 : b[0] - a[0], level ? 0 : b[1] - a[1], r0 + ((r1 - r0) * i) / (points.length - 1), aside));
     for (let i = 0; i + 1 < points.length; i++) {
       const v = first + i * 2;
       for (const k of up ? [v, v + 2, v + 1, v + 1, v + 2, v + 3] : [v, v + 1, v + 2, v + 1, v + 3, v + 2]) this.index[this.indices++] = k;
@@ -130,6 +143,52 @@ function writeWires(w: RibbonWriter, p: Pylon, q: Pylon, start: number): void {
   wire(onTower(p, start, 0, 0, p.height), onTower(q, start, 0, 0, q.height), sag * 0.7);
 }
 
+/** Within this far out (m) a wooden pole's wires are ribbons both ways, and hang in more pieces. */
+const POLE_WIRES_NEAR_M = 80;
+/** A wire's radius `lateral` out: as thick as it is by the first pole, and farther out drawn thicker, so that it still reads as a line and not as nothing between two poles. */
+const inkRadius = (lateral: number): number => TRACK_POLES.wireRadiusM * Math.min(Math.max(lateral / 18, 1), 4);
+
+/** One line of wooden poles: its wires, the stay of its first pole, and the poles the middle band does not hold. */
+export function writePoleLine(w: RibbonWriter, { x, poles, end }: PoleLine, start: number): void {
+  const { wiresM, wireRadiusM, sag, stayM, armM, armDownM, radiusM, firstM } = TRACK_POLES;
+  const at = x - start;
+  const size = (height: number): number => height / TRACK_POLE_M;
+  const first = poles[0]!;
+  w.line([[at, first.height * 0.9, -first.lateral], [at, 0, -(firstM - stayM)]], wireRadiusM, wireRadiusM, true);
+  w.line([[at, first.height * 0.9, -first.lateral], [at, 0, -(firstM - stayM)]], wireRadiusM, wireRadiusM, true, true);
+  poles.forEach((p, i) => {
+    const q = poles[i + 1];
+    const last = !q;
+    const to = q ?? end;
+    const span = Math.hypot(to.lateral - p.lateral, last ? end.x - x : 0);
+    const near = p.lateral < POLE_WIRES_NEAR_M;
+    const n = near ? 6 : 3;
+    const drop = span * sag;
+    const c = catenaryParameter(span, drop);
+    wiresM.forEach((side, k) => {
+      const a: P3 = [at + side * size(p.height), wireHeight(p), -p.lateral];
+      // Under a house's eaves its wires come together.
+      const b: P3 = q ? [at + side * size(q.height), wireHeight(q), -q.lateral] : [end.x - start + side * 0.3, end.height, -end.lateral];
+      const points: P3[] = [];
+      for (let j = 0; j <= n; j++) {
+        const t = j / n;
+        points.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - catenaryDrop(t, span, drop, c), a[2] + (b[2] - a[2]) * t]);
+      }
+      // Far out the three lie on one another: two are enough.
+      if (!near && k === 1) return;
+      const [r0, r1] = [inkRadius(p.lateral), inkRadius(to.lateral)];
+      w.line(points, r0, r1, true);
+      if (near) w.line(points, r0, r1, true, true);
+    });
+    if (p.lateral < MIDDLE_BAND_MAX) return;
+    const arm = (p.height - armDownM) as number;
+    w.wood = true;
+    w.line([[at, 0, -p.lateral], [at, p.height, -p.lateral]], radiusM[0], radiusM[1]);
+    w.line([[at - armM, arm, -p.lateral], [at + armM, arm, -p.lateral]], 0.07, 0.07, true);
+    w.wood = false;
+  });
+}
+
 /** How far beyond the view's edge a tower still counts as in it (m): its arms, and the camera's sway. */
 const VIEW_MARGIN_M = 20;
 
@@ -143,11 +202,11 @@ export function inView(x: number, lateral: number, nextX: number, nextLateral: n
   return !((x > a && nextX > b) || (x < -a && nextX < -b));
 }
 
-/** The far band's power lines: register in FAR_LAYERS (render/layers.ts). */
+/** The far band's power lines, and the wooden poles' wires: register in FAR_LAYERS (render/layers.ts). */
 export const pylonLayer: LayerKind<FarChunk> = {
   name: 'pylons',
   setup({ look }): LayerFactory<FarChunk> {
-    const material = createWireMaterial(look, ALBEDO.pylon[0]);
+    const material = createWireMaterial(look, ALBEDO.pylon[0], VILLAGE.pole[1]);
     const viewport = material.uniforms.uOutlineViewport!.value as Vector2;
     return {
       create(): FeatureLayer<FarChunk> {
@@ -171,9 +230,9 @@ export const pylonLayer: LayerKind<FarChunk> = {
         keeper.frustumCulled = false;
         object.add(mesh, keeper);
         // Each tower, and the one its wires run to (x, lateral, x, lateral), on the line.
-        const spans = new Float64Array(MAX_PYLONS * 4);
+        const spans = new Float64Array((MAX_PYLONS + MAX_POLE_LINES) * 4);
         // Where each one's triangles start in the index, and where the last one's end.
-        const starts = new Uint32Array(MAX_PYLONS + 1);
+        const starts = new Uint32Array(MAX_PYLONS + MAX_POLE_LINES + 1);
         let count = 0;
         return {
           object,
@@ -193,11 +252,21 @@ export const pylonLayer: LayerKind<FarChunk> = {
           build(far) {
             const w = new RibbonWriter(position.array as Float32Array, normal.array as Float32Array, index.array as Uint16Array);
             count = 0;
-            for (const { tower, next } of pylonsIn(far.seed, far.start, far.start + far.length).slice(0, MAX_PYLONS)) {
-              writeTower(w, tower, far.start);
-              if (next) writeWires(w, tower, next, far.start);
-              const end = next ?? tower;
-              spans.set([tower.x, tower.lateral, end.x, end.lateral], count++ * 4);
+            const towers = pylonsIn(far.seed, far.start, far.start + far.length).slice(0, MAX_PYLONS);
+            const lines = poleLinesIn(far.seed, far.start, far.start + far.length).slice(0, MAX_POLE_LINES);
+            // In order along the line, so that what lies in view is one run of them.
+            const all = [...towers.map((t) => ({ x: t.tower.x, t, line: null })), ...lines.map((line) => ({ x: line.x, t: null, line }))].sort((a, b) => a.x - b.x);
+            for (const { t, line } of all) {
+              if (line) {
+                writePoleLine(w, line, far.start);
+                spans.set([line.x, TRACK_POLES.firstM, line.end.x, line.end.lateral], count++ * 4);
+              } else {
+                const { tower, next } = t;
+                writeTower(w, tower, far.start);
+                if (next) writeWires(w, tower, next, far.start);
+                const end = next ?? tower;
+                spans.set([tower.x, tower.lateral, end.x, end.lateral], count++ * 4);
+              }
               starts[count] = w.indices;
             }
             mesh.visible = w.indices > 0;

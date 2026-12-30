@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, VERGE, WAYSIDE, WAYSIDE_GROWN, WAYSIDE_PLANTS } from '../config';
+import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CHUNK_LENGTH, NEAR_GROUND_OUTER, VERGE, WAYSIDE, WAYSIDE_GROWN, WAYSIDE_PLANTS, WAYSIDE_TRACK } from '../config';
 import type { Tree } from './forests';
-import { overlapsAny } from './landuse';
+import { landUseIn, overlapsAny } from './landuse';
 import { trackRise } from './rise';
 import { generateLinePosts, hedges, inTheWay, vergeAt } from './verge';
-import { generateWayside, MAX_WAYSIDE_HALF, thickness, WAYSIDE_KINDS } from './wayside';
+import { generateWayside, MAX_WAYSIDE_HALF, thickness, trackRuts, WAYSIDE_KINDS } from './wayside';
 
 const SEEDS = [1, 7, 11, 42];
 const STARTS = Array.from({ length: 60 }, (_, i) => i * CHUNK_LENGTH);
@@ -21,19 +21,28 @@ describe('what grows wild on the verge (#302)', () => {
 
   it('keeps clear of the line’s features, its roads and its hedges, on the verge and within the pools', () => {
     let most = 0;
+    let tufts = 0;
     each((seed, start, plants) => {
-      const boxes = inTheWay(seed, start, start + CHUNK_LENGTH, 0.2);
+      const ditches = landUseIn(seed, start, start + CHUNK_LENGTH).ditches.filter((d) => d.axis === 'across');
+      const kept = inTheWay(seed, start, start + CHUNK_LENGTH, 0.2);
+      const boxes = kept.filter((b) => !b.track);
+      // A farm track is of grass itself: they are off its wheel ruts, and hang over them by no more than their tips.
+      const ruts = trackRuts(kept.flatMap((b) => (b.track ? [b.track] : [])));
       const beds = hedges(seed, start, start + CHUNK_LENGTH);
       for (const t of plants) {
         const x = start + t.x;
         expect(t.lateral).toBeGreaterThan(WAYSIDE.from);
-        expect(t.lateral).toBeLessThan(VERGE.outer);
-        expect(overlapsAny(boxes, x - t.crown, x + t.crown, t.lateral, t.lateral)).toBe(false);
+        // Beyond the verge only what hides the mouth of a ditch, close before it.
+        if (t.lateral >= VERGE.outer) expect(ditches.some((d) => x > d.x0 && x < d.x1 && Math.max(d.lateral0, NEAR_GROUND_OUTER) - t.lateral < 0.5)).toBe(true);
+        expect(overlapsAny(boxes, x - t.crown, x + t.crown, t.lateral - 0.1, t.lateral + 0.1)).toBe(false);
+        expect(overlapsAny(ruts, x - t.crown + WAYSIDE_TRACK.overM, x + t.crown - WAYSIDE_TRACK.overM, t.lateral - 0.1, t.lateral + 0.1)).toBe(false);
         expect(t.lateral < 15.2 && beds.some(([x0, x1]) => x > x0 && x < x1)).toBe(false);
       }
+      tufts += plants.filter((t) => overlapsAny(kept.filter((b) => b.track), start + t.x - 0.1, start + t.x + 0.1, t.lateral - 0.1, t.lateral + 0.1)).length;
       const first = plants.filter((t) => t.x < CHUNK_LENGTH / 2).length;
       most = Math.max(most, first, plants.length - first);
     });
+    expect(tufts).toBeGreaterThan(100);
     expect(most).toBeGreaterThan(MAX_WAYSIDE_HALF / 2);
     expect(most).toBeLessThan(MAX_WAYSIDE_HALF);
   });

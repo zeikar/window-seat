@@ -459,20 +459,21 @@ export const CLOUD_IN_WATER = {
 } as const;
 /**
  * The paddies' water as a mirror (#302): `tilt`: how far a wave's slope tilts the sky in it; `paler`: as what share of its height over the horizon it shows the sky, paler than overhead as a painter has it; `stars`: how bright they are in it;
- * `clearM`: from where on, and how far off, the land in it goes soft (m); `ruffles`: between which heights of the wind's waves a breath of wind ruffles it, and `ruffled` how far that wipes the picture out;
+ * `clearM`: from where on, and how far off, the land in it goes soft (m); `ruffles`: between which heights of the wind's waves a breath of wind ruffles it, `ruffled` how far that wipes the picture out, `strokes` how many level strokes it lies in to each doubling of the distance where woods are mirrored, and `inWoods` how much of it is left there;
  * `deeper`: how much darker than the things themselves all of it is.
  */
-export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130], ruffles: [0.55, 0.85], ruffled: 0.7, deeper: 0.94 } as const;
+export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130], ruffles: [0.55, 0.85], ruffled: 0.7, strokes: 34, inWoods: 0.55, deeper: 0.94 } as const;
 /**
  * The land in the paddies' water (render/water/landMirror.ts, #302): `crownsM`, how far the treetops stand over a wooded ridge's
  * crest; `stretch`: how much taller all of it is drawn than a mirror would have it, as a painter draws it out towards the eye;
  * `crowns`: how deep the crowns bite into the woods' outline (a rise, in metres a metre); `aside`, `breaks`, `strokes`: how far a wave's slope moves
  * what is mirrored along, and towards the eye, and breaks up the light on it; `soft`: how soft the outlines are close by and far off; `far`: how
  * much of the woods is left far off, where the water shimmers; `woodsHaze`, `hillsHaze`: the sky's share over each;
- * `sunward`: how far the woods turn to the sun's own colours towards it.
+ * `sunward`: how far the woods turn to the sun's own colours towards it; `grove`, `gate`: what share of their height a shrine's grove and its gate have there, being so
+ * high so near the water, for each metre the eye is over it: from up on a bank one sees as much more of the water.
  */
 export const LAND_IN_WATER = {
-  crownsM: 6, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6,
+  crownsM: 6, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067,
 } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),

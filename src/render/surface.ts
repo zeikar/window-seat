@@ -133,6 +133,11 @@ export const LAMP_MOMENTS = 32;
 export const LAMP_EARLY = 4;
 const LAMP_STEPS = LAMP_MOMENTS + LAMP_EARLY;
 const LAMP_U = 64;
+/**
+ * Added to `u`, a surface's vertex takes no ink where its material has some: a thing too thin for a line round it,
+ * in the mesh of others that have one. A whole number, so the map's repeat reads the same texel; far past any repeat of its own.
+ */
+export const NO_INK_U = 1024;
 
 /** The moments before the evening's, as {@link lampU} takes them: from −1 up to 0, which is the evening's first. */
 export const EARLY = -1;
@@ -729,7 +734,7 @@ void main() {
   #endif
 
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * step(vUv.x, ${NO_INK_U / 2}.0) * (1.0 + gl_FragCoord.w));
   #ifdef TONE_MAPPING
     // Drawn straight to the canvas (Low), which no final pass reads: the page would show through (#143).
     gl_FragColor.a = 1.0;
@@ -1098,6 +1103,7 @@ uniform float uOutlineFadeFar;
 uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
+varying float vWood;
 ${NORMAL_GLSL}
 
 void main() {
@@ -1116,7 +1122,9 @@ void main() {
   // A wire (createWireMaterial): its true half-width on screen, drawn no less than half a pixel of
   // the target, and half a pixel more for its soft edge. No wider: every pixel of it blends.
   vWire = vec2(0.0);
+  vWood = 0.0;
   if (uWirePixel > 0.0) {
+    vWood = step(1e-6, normal.z);
     vWire.y = length(normal) * projectionMatrix[1][1] * uOutlineViewport.y * 0.5 / clip.w;
     width = max(vWire.y, 0.5 * uWirePixel) + 0.5 * uWirePixel;
     vWire.x = sign(normal.y) * width;
@@ -1142,11 +1150,14 @@ uniform float uOutlineDarken;
 uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
+varying float vWood;
+uniform vec3 uWireWood;
 ${AERIAL_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
+  color = mix(color, uWireWood * (0.5 + 0.5 * uShadowTint), vWood);
   float alpha = 1.0;
   if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
@@ -1227,6 +1238,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
       uOutlineFadeFar: { value: OUTLINE_FADE_FAR_M },
       uWirePixel: { value: 0 },
+      uWireWood: { value: new Color() },
     },
     vertexShader: OUTLINE_VERTEX,
     fragmentShader: OUTLINE_FRAGMENT,
@@ -1248,12 +1260,14 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
  * outline shader pushes them apart to the wire's width on screen, at least a pixel of the target,
  * and lowers its opacity by as much as it was widened, so a far wire pales and never breaks up.
  * It is the hulls' program, so it costs none. Tested against the depth and never written to it;
- * its blending keeps the target's alpha (the ink's mask: post/edges.ts). `baseColor` is sRGB.
+ * its blending keeps the target's alpha (the ink's mask: post/edges.ts). `baseColor` is sRGB, as is `wood`, the colour of a ribbon whose
+ * normals point a hair out from the line (z above 0): the wooden poles too far out for a shape (render/pylonLayer.ts).
  */
-export function createWireMaterial(look: Look, baseColor: number): ShaderMaterial {
+export function createWireMaterial(look: Look, baseColor: number, wood = baseColor): ShaderMaterial {
   const material = createOutlineMaterial(look, baseColor);
   material.uniforms.uOutlineDarken!.value = 1;
   material.uniforms.uWirePixel = registryOf(look).targetPixel;
+  material.uniforms.uWireWood!.value = new Color(wood);
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
   return material;
 }

@@ -120,7 +120,13 @@ vec3 stillMirror(vec3 dir, vec2 slope, float dist, float towers) {
   float sunward = smoothstep(0.6, 0.98, dot(dir.xz, uSunFlat) + 0.5 * wave);
   vec3 color = landInWater(sky, dir.x / max(-dir.z, 1e-3), fall, wave, sunward, clear);
   // Ruffled, it mirrors the sky from higher up and all round, and no picture.
-  if (ruffled > 0.0) color = mix(color, mix(skyColor(normalize(vec3(dir.x, 0.35 + max(2.0 * wave, 0.0), dir.z))), sky, 0.4) * (1.0 + clamp(3.0 * wave, -0.25, 0.35)), ${f(STILL_WATER.ruffled)} * ruffled);
+  if (ruffled > 0.0) {
+    // Its edge is torn, and where it mirrors woods they lie in it still, broken into level strokes with the sky between.
+    float torn = smoothstep(0.15, 0.85, ruffled + 5.0 * wave);
+    float stroke = smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(${f(STILL_WATER.strokes)} * log2(max(-dir.z * dist, 1.0)) + 9.0 * wave + 2.0 * sin(3.0 * dir.x * dist * 0.2)));
+    torn *= mix(1.0, ${f(STILL_WATER.inWoods)} * stroke, landThere);
+    color = mix(color, mix(skyColor(normalize(vec3(dir.x, 0.35 + max(2.0 * wave, 0.0), dir.z))), sky, 0.4) * (1.0 + clamp(3.0 * wave, -0.25, 0.35)), ${f(STILL_WATER.ruffled)} * torn);
+  }
   return color * ${f(STILL_WATER.deeper)};
 }
 #endif
@@ -171,6 +177,10 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   vec2 glinting = slope / (1.0 + far * far);
   float sunward = dot(dir.xz, uSunFlat);
   float allRound = ${f(dash.allRound)} * smoothstep(${f(dash.high[0])}, ${f(dash.high[1])}, uSunDir.y);
+  #ifdef CLOUD_WASH
+    // Behind a grove neither the sun nor the moon lays a path.
+    lit *= uLandOpen;
+  #endif
   if (sunward > 0.0 || allRound > 0.0) {
     vec3 h = uSunDir - dir;
     vec3 m = vec3(glinting.x * uGlintPath.x, 1.0, glinting.y * uGlintPath.x);

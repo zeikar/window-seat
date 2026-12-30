@@ -8,6 +8,7 @@ import { hedgeLook, type HamletEdge } from '../world/hamletEdges';
 import { ownsPoint } from '../world/line';
 import { PROP_KINDS, type PropKind } from '../world/props';
 import { SHRINE_PART_KINDS, type ShrinePartKind } from '../world/shrine';
+import { TRACK_POLE_M } from '../world/trackPoles';
 import { BLOCK_COPING_U, BLOCK_COURSES, BLOCK_M, BLOCKS_REPEAT_M, kawaraBandV } from './bake';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { coastPartGeometry } from './coastShapes';
@@ -15,12 +16,15 @@ import { riverPartGeometry } from './riverShapes';
 import { writeSeaWallDress } from './seaWallDress';
 import { createSurfaceMaterial } from './surface';
 import { propGeometry } from './props';
+import { GROVE_SHAPE_KINDS, groveShape, writeRise, type GroveShapeKind } from './groveShapes';
 import { bar, beam, block, gables, roofSlab, ShapeBuilder, walls } from './villages';
 
 /*
  * The hamlet's boundaries (middle band): the block walls and hedges along its lots
  * (world/hamletEdges.ts), its shrine's gate and hall (world/shrine.ts), and the props by its
- * corners and the fields' roads: farm sheds and marker stones (world/props.ts, render/props.ts).
+ * corners and the fields' roads: farm sheds and marker stones (world/props.ts, render/props.ts); the
+ * shrine's grove out in the fields but for its leaves (world/fieldGrove.ts), and the wooden poles beside
+ * the farm tracks (world/trackPoles.ts, render/groveShapes.ts).
  *
  * All of a chunk's are one mesh, on the kawara atlas (render/bake.ts), in the foliage's surface:
  * a slot has one dynamic geometry of fixed size, refilled in place per chunk, so they cost one
@@ -348,12 +352,12 @@ function hallGeometry(): BufferGeometry {
 }
 
 /** What is copied into a slot's mesh: the shrine's parts, the props, and the coasts' and the rivers' features. */
-export type PlacedKind = ShrinePartKind | PropKind | CoastPartKind | RiverPartKind;
+export type PlacedKind = ShrinePartKind | PropKind | CoastPartKind | RiverPartKind | GroveShapeKind;
 export type PlacedShapes = Readonly<Record<PlacedKind, BufferGeometry>>;
 
 /** Every shape copied into the slots' meshes, each with its base's middle at the origin and its front along +z. */
 export function placedShapes(): PlacedShapes {
-  return Object.fromEntries([...SHRINE_PART_KINDS.map((k) => [k, shrineGeometry(k)]), ...PROP_KINDS.map((k) => [k, propGeometry(k)]), ...COAST_PART_KINDS.map((k) => [k, coastPartGeometry(k)]), ...RIVER_PART_KINDS.map((k) => [k, riverPartGeometry(k)])]) as Record<PlacedKind, BufferGeometry>;
+  return Object.fromEntries([...SHRINE_PART_KINDS.map((k) => [k, shrineGeometry(k)]), ...PROP_KINDS.map((k) => [k, propGeometry(k)]), ...COAST_PART_KINDS.map((k) => [k, coastPartGeometry(k)]), ...RIVER_PART_KINDS.map((k) => [k, riverPartGeometry(k)]), ...GROVE_SHAPE_KINDS.map((k) => [k, groveShape(k)])]) as Record<PlacedKind, BufferGeometry>;
 }
 
 /** One of the shrine's shapes. */
@@ -388,6 +392,11 @@ export function writeHamletEdges(w: EdgeWriter, chunk: ChunkDescription, shapes:
   for (const s of chunk.middle.shrines) writePart(w, shapes[s.kind], s);
   for (const p of chunk.middle.props) writePart(w, shapes[p.kind], p);
   for (const p of [...chunk.middle.coastParts, ...chunk.middle.riverParts]) writePart(w, shapes[p.kind], p, p.y, p.scale);
+  for (const g of chunk.middle.groves) {
+    writeRise(w, g);
+    for (const p of g.parts) writePart(w, shapes[p.kind === 'torii' ? 'gate' : p.kind], p, p.y, p.scale);
+  }
+  for (const p of chunk.middle.trackPoles) writePart(w, shapes.trackPole, { ...p, rotation: 0 }, 0, p.height / TRACK_POLE_M);
   writeSeaWallDress(w, chunk);
   const frame = new RunFrame(w);
   for (const e of chunk.middle.hamletEdges) {

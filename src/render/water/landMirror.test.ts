@@ -78,6 +78,41 @@ describe('the land in the paddies’ water', () => {
     }
   });
 
+  it('holds a grove with its crowns’ heads and its gate in sight, and the low sun behind it', () => {
+    const chunk = [0, 1, 2, 3, 4].map((k) => generateChunk(5, k)).find((c) => c.middle.groves.length > 0)!;
+    const gate = chunk.middle.groves[0]!.parts.find((q) => q.kind === 'torii' || q.kind === 'toriiStone')!;
+    const at = chunk.index * 200 + gate.x;
+    const land = new LandMirror(5);
+    land.hold(chunk);
+    for (const raised of [0, 1.4, 3]) {
+      const eye = eyeOverWater(raised);
+      land.update(at, eye);
+      // The water before it lies between its own near edge and the verge.
+      const [far, near] = [chunk.middle.groves[0]!.rise.lateral0, 24].map((lateral) => eye / (lateral + CAMERA_ACROSS_AISLE)) as [number, number];
+      const over = Array.from({ length: 9 }, (_, i) => land.woods[WOOD_BEARINGS / 2 - 4 + i]!);
+      expect(Math.min(...over), `${raised} m`).toBeGreaterThan(far);
+      expect(Math.max(...over), `${raised} m`).toBeLessThan(near);
+      expect(land.gate.x).toBeCloseTo(0, 6);
+      expect(land.gate.w).toBeGreaterThan(land.gate.z);
+      expect(land.gate.w).toBeLessThan(near);
+    }
+    land.update(at - 10, EYE);
+    expect(Math.sign(land.gate.x)).toBe(TRAVEL_SCREEN_X);
+    // The sun low behind it lays no path; high over it, or behind the train, it does.
+    for (const [sun, open] of [[{ x: 0, y: 0.1, z: -1 }, 0], [{ x: 0, y: 2, z: -1 }, 1], [{ x: 0, y: 0.1, z: 1 }, 1]] as const) {
+      land.update(at, EYE, sun);
+      expect(land.open).toBe(open);
+    }
+    let last = -1;
+    for (let d = at - 60; d < at + 60; d += 0.28) {
+      land.update(d, EYE, { x: 0, y: 0.1, z: -1 });
+      if (last >= 0) expect(Math.abs(land.open - last)).toBeLessThan(0.3);
+      last = land.open;
+    }
+    land.update(at + 1500, EYE);
+    expect(land.gate.w).toBe(0);
+  });
+
   it('is the same wherever the ride came from', () => {
     const [here, passed] = [new LandMirror(7), new LandMirror(7)];
     for (let d = 0; d < 6000; d += 250) passed.update(d, EYE);

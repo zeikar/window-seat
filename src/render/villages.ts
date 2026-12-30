@@ -424,7 +424,7 @@ export function createHouseGeometry(): { geometry: BufferGeometry; writer: House
 }
 
 /** Flag what a refilled geometry holds, its first `vertices` and `corners`, for upload, and bound it by them. */
-function flagFilled(geometry: BufferGeometry, vertices: number, corners: number): void {
+export function flagFilled(geometry: BufferGeometry, vertices: number, corners: number): void {
   for (const a of [geometry.getAttribute('position'), geometry.getAttribute('normal'), geometry.getAttribute('uv'), geometry.index] as BufferAttribute[]) {
     a.clearUpdateRanges();
     a.addUpdateRange(0, a === geometry.index ? corners : vertices * a.itemSize);

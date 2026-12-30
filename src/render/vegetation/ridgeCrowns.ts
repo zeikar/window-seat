@@ -2,8 +2,10 @@ import { Box3, type BufferGeometry, DynamicDrawUsage, InstancedMesh, type Shader
 import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
 import { hash01, valueNoise1D } from '../../sim/random';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
+import { farVillageFrom } from '../../world/farVillages';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
 import { CardDepths } from '../depthSteps';
+import { BLOSSOM_KIND } from './treeCards';
 import type { TreePainter } from './treePainter';
 
 /*
@@ -13,7 +15,8 @@ import type { TreePainter } from './treePainter';
  * below them shows the same treetops, laid over it by the ridges' own material
  * (render/worldMaterials.ts), so a ridge is one belt of trees. Each card is placed, sized and chosen by its own place on the line, so no stretch
  * repeats and every far chunk meets its neighbours. The hills themselves are the ridges'
- * (ridgeHeight, world/generate.ts). A bay's headland has its woods here too, as cards of the same pictures.
+ * (ridgeHeight, world/generate.ts). A bay's headland has its woods here too, as cards of the same pictures, and so has a village beyond
+ * the fields its trees (world/farVillages.ts), some in the near trees' greens and the others in the woods'.
  */
 
 const SALT_CARD = 0x9e00;
@@ -23,6 +26,10 @@ const MOST_ROWS = 16;
 const WIDE = 2;
 /** On Low: how much farther apart a headland's cards stand, and how much taller they are. */
 const HEADLAND_LOW = { apart: 1.35, taller: 1.3 } as const;
+/** How deep a tree's foot stands in the plain, as the near trees' (treeCards.ts, m). */
+const FOOT_M = 0.05;
+/** A far village's trees' greens as the cards' shader knows them. */
+const GREENS = { near: 0, dark: 1, wood: 2 } as const;
 /** How much farther than its own place a card of a headland, or of a ridge that runs into one, may be put for those before it (m; a test holds it). */
 export const HEADLAND_SLACK_M = 8;
 /**
@@ -69,8 +76,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
     bounds.makeEmpty();
     let n = 0;
-    const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0): void => {
-      const p = pictures[first + Math.floor(look * kinds)]!;
+    const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0, p = pictures[first + Math.floor(look * kinds)]!): void => {
       const o = n++ * 16;
       out[o] = x;
       out[o + 1] = y + low * height;
@@ -101,6 +107,15 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       }
     }
     const headland = n;
+    const flower = pictures.find((p) => p.style === 'hydrangea')!;
+    for (const t of farVillageFrom(far.seed, far.start)?.trees ?? []) {
+      if (n >= MAX_RIDGE_CARDS) break;
+      const blossom = t.kind === 'blossom';
+      // A bush is a crown or two sunk to their shoulders in the ground; a tree of the village has its foot behind its houses.
+      const sunk = blossom ? 0 : t.kind === 'bush' ? 0.5 : 0.16;
+      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, blossom ? flower : undefined);
+      if (sunk > 0) out[(n - 1) * 16 + 1] = -FOOT_M;
+    }
     // The nearest rows first: they hide the most.
     for (let layer = 0; layer < RIDGE_CROWNS.length; layer++) {
       const spec = RIDGE_CROWNS[layer]!;

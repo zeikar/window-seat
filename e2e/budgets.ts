@@ -633,6 +633,12 @@ export type PlaceCounts = Pick<RenderMeasure, 'calls' | 'triangles' | 'programs'
  * The yards and hedges (#222): the hedges' leaves and what grows in the gardens are up to 7 456 of the trees' triangles more
  * on Low (the village), 7 600 on Medium and 10 144 on High and Ultra, within the allowances there were; what stands in the
  * yards and the hedges' bodies, together, 182 to 5 622 fewer at the village, the station and `facing`. No draw, program, texture or target.
+ * The farm tracks' poles, the groves and the far villages (#302) are not in `after`, which is from before them. By one measure
+ * before and after them they add 3 to 5 draws at the paddies and the interior close-up and none elsewhere; besides the grass and the trees at most
+ * 2 918 triangles on Low and 4 096 from Medium up, both there; up to 118 of the trees'; and of the grass's, between the tracks' ruts, up
+ * to 15 360 on High (the portal) and 77 076 on Ultra (the paddies), and none on Medium, whose allowance the paddies fill. No program,
+ * texture or target, and every limit is as it was. At dusk the lamps' pools and halos come on top, which on Low would have gone over: the
+ * empty draw calls of rivers and coasts that are not there, some thirty a frame, went instead (render/watersideMaterial.ts, setDrawn).
  */
 export const PLACE_FRAME: Readonly<Record<QualityPreset, { readonly before: Readonly<Record<FirstViewName, PlaceCounts>>; readonly after: Readonly<Record<ReferenceViewName, PlaceCounts>> }>> = {
   low: {

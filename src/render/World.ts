@@ -1,4 +1,4 @@
-import { Group, Mesh, type Object3D } from 'three';
+import { Group, Mesh, type Object3D, type Vector3 } from 'three';
 import {
   CAMERA_ACROSS_AISLE,
   CAMERA_HEIGHT,
@@ -298,7 +298,7 @@ export class World {
   }
 
   private mirrorLand(distance: number): void {
-    this.land.update(distance, eyeOverWater(this.raised));
+    this.land.update(distance, eyeOverWater(this.raised), this.kit.groundMaterial.uniforms.uSunDir!.value as Vector3);
     writeLandMirror(this.kit.groundMaterial.uniforms, this.land, distance);
   }
 

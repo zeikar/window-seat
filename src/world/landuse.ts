@@ -4,6 +4,7 @@ import {
   COAST_LAND_STEP_M,
   CROSSING_RAMP_RUN_M,
   CROSSING_ROAD_LIFT_M,
+  FIELD_GROVE,
   EMBANKMENT_CREST_HALF_WIDTH,
   HAMLET_LOT_MIN_DEPTH_M,
   HOUSE_LOT_M,
@@ -39,6 +40,7 @@ import { hash01 } from '../sim/random';
 import { BIOMES, biomeWeights, emptyWeights, segmentIndexAt, segmentStart, segmentStretches, type Biome, type BiomeWeights } from './biomes';
 import { landReach } from './coast';
 import { FARM_LOT_IDS, farmLots, fieldBanks, type FarmLot } from './farmland';
+import { cutGrove, wantsGrove, type FieldGrove } from './fieldGrove';
 import type { FootprintSource } from './gauge';
 import { hamletCharacter } from './hamletCharacter';
 import { furnishLot, layoutZone, lotCorner, wantsSpines, type HamletLot, type HamletZone } from './hamlets';
@@ -92,6 +94,9 @@ import { TUNNEL_HILL_REACH, tunnelHillReach } from './tunnel';
  *   above 0; what is left of the hamlet's land is hamlet parcels without a lot. One lot of each
  *   village stretch, where one is big enough, is its shrine grove instead (world/shrine.ts,
  *   LandParcel.shrine).
+ *
+ * - A shrine's grove (world/fieldGrove.ts). One block of a segment's farmland, among those with room, gives the end of its middle
+ *   row to one great clump of old trees on a walled rise.
  *
  * - Verge plots. Now and then the end of a paddy block or dry field at its block's corner, where it
  *   lies along the road after it (+x: no ditch between), is left in rough grass as a parcel of its
@@ -157,6 +162,8 @@ export interface LandParcel extends LandRect {
   plot?: VergePlot;
   /** What a farm's land holds (every `farm` parcel has it: world/farmland.ts). */
   farm?: FarmLot;
+  /** A shrine's grove out in the fields, which this `grove` parcel is the whole of (world/fieldGrove.ts). */
+  sacred?: FieldGrove;
 }
 
 /** The roads a verge plot lies by: the one along its +x side, and the farm track meeting that one at the plot's near or far end, if any does. */
@@ -203,6 +210,7 @@ const SALT_FARM = 0xd601;
 const SALT_WOODS = 0xd701;
 const SALT_VERGE = 0xd801;
 const SALT_CLEARING = 0xd901;
+const SALT_SITE = 0xda01;
 
 const TRACK = LANDUSE_TRACK_WIDTH_M;
 const DITCH = LANDUSE_DITCH_WIDTH_M;
@@ -557,6 +565,8 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   const verges: Omit<LandParcel, 'id'>[] = [];
   const farms: Omit<LandParcel, 'id'>[] = [];
   const banks: Omit<LandParcel, 'id'>[] = [];
+  /** The blocks a shrine's grove may take the end of: the middle row's parcels, the road after them and the banks laid there. */
+  const sites: { block: number; row: LandParcel[]; after: LandRoad; banks: LandBox[] }[] = [];
   // Boundary i's cross track or lane has id k · stride + i; the last is the next segment's first.
   const boundaryId = (i: number): number => (i === n ? (k + 1) * LAND_ID_STRIDE : k * LAND_ID_STRIDE + i);
   let next = k * LAND_ID_STRIDE + n;
@@ -789,7 +799,9 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     if (after && uses.every((u) => u === 'farm' || u === 'dry')) {
       const own = farmLots(seed, block, i, mine, after);
       farms.push(...own);
-      banks.push(...fieldBanks(seed, block, mine, own));
+      const laid = fieldBanks(seed, block, mine, own);
+      banks.push(...laid);
+      if (own.length === 0 && after.kind === 'track') sites.push({ block, row: mine.filter((p) => parcelRow(p) === 1), after, banks: laid.filter((b) => parcelRow(b) === 1) });
     }
     parcels.push(...mine);
   }
@@ -808,7 +820,10 @@ function computeSegment(seed: number, k: number): SegmentLayout {
     parcels.push({ id: id(), ...f });
     for (let i = 1; i < FARM_LOT_IDS; i++) id();
   }
+  // A shrine's grove takes the end of one of the blocks left to the fields, well clear of the line's features.
+  const grove = wantsGrove(seed, k) ? groveSite(seed, sites, features, first.centre, last.centre) : null;
   for (const b of banks) parcels.push({ id: id(), ...b });
+  if (grove) parcels.push({ id: id(), ...grove });
   // The street corners, once every road round the lots is laid.
   const after = crossRoads[n];
   const streets = after ? [...roads, after] : roads;
@@ -816,9 +831,22 @@ function computeSegment(seed: number, k: number): SegmentLayout {
   for (const p of lots) if (p.lot) p.lot.corner = lotCorner(seed, p, streets, lots, [boundaryId(0), boundaryId(n)]);
   for (const { plot } of parcels) if (plot) Object.freeze(plot);
   for (const { farm } of parcels) if (farm) for (const part of [farm.yard, farm]) Object.freeze(part);
+  for (const { sacred } of parcels) if (sacred) for (const part of [sacred.apron, ...sacred.path, sacred.path, sacred.rise, sacred]) Object.freeze(part);
   for (const { shrine } of parcels) if (shrine) for (const part of [shrine.gate, shrine.hall, ...shrine.swept, shrine.swept, shrine]) Object.freeze(part);
   for (const { lot } of parcels) if (lot) for (const part of [lot.entrance, lot.yard, lot.garden, lot.corner, lot]) Object.freeze(part);
   return Object.freeze({ roads: freezeAll(roads), ditches: freezeAll(ditches), parcels: freezeAll(parcels) });
+}
+
+/** The grove's land on the site that its hash calls for first, of those with room and clear of the segment's ends and the line's features; null for none. */
+function groveSite(seed: number, sites: readonly { block: number; row: LandParcel[]; after: LandRoad; banks: LandBox[] }[], features: readonly LineFeature[], from: number, to: number): Omit<LandParcel, 'id'> | null {
+  const { clearM, endM, lengthM } = FIELD_GROVE;
+  const draw = (block: number): number => hash01(seed, block, SALT_SITE);
+  const free = sites.filter(({ after }) => after.x0 > from + endM && after.x1 < to - endM && features.every((f) => f.kind === 'crossing' || f.start > after.x1 + clearM || f.end < after.x0 - lengthM[1] - clearM));
+  for (const { block, row, after, banks } of free.sort((a, b) => draw(a.block) - draw(b.block))) {
+    const grove = cutGrove(seed, block, row, after, banks);
+    if (grove) return grove;
+  }
+  return null;
 }
 
 const segmentLayout = memoBySegment(8, computeSegment);
@@ -859,6 +887,10 @@ export function generateLandUse(seed: number, start: number, end: number): LandU
       return { ...local(p), shrine: { ...p.shrine, gate: { ...gate, x: gate.x - start }, hall: { ...hall, x: hall.x - start }, swept: swept.map(local) } };
     }
     if (p.farm) return { ...local(p), farm: { ...p.farm, yard: local(p.farm.yard) } };
+    if (p.sacred) {
+      const { apron, path, rise, axis, hall } = p.sacred;
+      return { ...local(p), sacred: { ...p.sacred, apron: local(apron), path: path.map(local), rise: local(rise), axis: axis - start, hall: hall - start } };
+    }
     if (!p.lot) return local(p);
     const { entrance, yard, garden } = p.lot;
     return { ...local(p), lot: { ...p.lot, entrance: { ...entrance, x: entrance.x - start }, yard: yard && local(yard), garden: local(garden) } };

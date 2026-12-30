@@ -53,7 +53,7 @@ import { updateWaves, waveOffset, Wind, WIND_WAVES_GLSL } from './wind';
 // out in tongues down a valley's sides and under the forest's and the groves' first trees along the
 // railway (config.ts, GRASS_CREEP_M): the grass before them ends on no line. No clump is nearer
 // than MIDDLE_BAND_MIN, so none is on a platform or in the near band. The land use's lanes,
-// farm tracks and ditches hold none either: they lie between the parcels.
+// ditches hold none either, and the farm tracks only what stands between their ruts: they lie between the parcels.
 //
 // Density thins smoothly with lateral distance (GRASS: fewer, larger clumps further out, and
 // none past the range, fading over its last share): a clump is kept when its hash is under the
@@ -293,6 +293,11 @@ function riceLateral(l0: number, l1: number, t: number): number {
   return (l0 ** k + (l1 ** k - l0 ** k) * t) ** (1 / k);
 }
 
+/** Where grass stands across a farm track, as shares of its width: the middle between its ruts, then its edges. */
+const TRACK_GRASS = [[0.41, 0.59], [0, 0.08], [0.92, 1]] as const;
+/** On the presets whose grass reaches this far (High and up): Medium's allowance is full at the paddies (e2e/budgets.ts, GRASS_TRIANGLES). */
+const TRACK_GRASS_RANGE_M = 100;
+
 /**
  * A slot's grass for a chunk on a preset: its cover regions, near first, each a grid holding at
  * least the density at its near edge (the shader thins the rest), and the village's house
@@ -387,6 +392,14 @@ export function grassTable(chunk: ChunkDescription, settings: GrassSettings): Gr
 
   // Near first, so the farthest are what the table's room leaves out.
   drafts.sort((a, b) => a.l0 - b.l0 || a.x0 - b.x0);
+  // A farm track that runs away from the line has its grass standing between its ruts and in from its edges (#302;
+  // the ground paints the rest of it: render/worldMaterials.ts, trackEarth), in what room the crops leave.
+  const tracks = range < TRACK_GRASS_RANGE_M ? [] : chunk.middle.roads.filter((r) => r.kind === 'track' && r.axis === 'across');
+  for (const [a, b] of TRACK_GRASS) {
+    // One that a chunk's edge cuts has in each what lies in it.
+    for (const r of tracks) add(gridDraft(Math.max(r.x0 + a * (r.x1 - r.x0), 0), Math.min(r.x0 + b * (r.x1 - r.x0), chunk.length), Math.max(r.lateral0, MIDDLE_BAND_MIN), Math.min(r.lateral1, range), GRASS_KIND.grass, settings));
+  }
+
   const regions: GrassRegion[] = [];
   let clumps = 0;
   for (const d of drafts) {

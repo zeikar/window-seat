@@ -39,11 +39,15 @@ export function cloudMirrorUniforms(look: object): CloudMirrorUniforms {
 
 const TEXEL = CLOUD_ATLAS_WIDTH / CLOUD_ATLAS_HEIGHT;
 
+/** The places of the towers chosen, while the uniforms are written. */
+const chosen = new Int32Array(MIRRORED_CLOUDS);
+
 /** Point the uniforms at the towers of `lane` nearest the azimuth `heading` (deg), under a sun at `sunAzimuth` and `sunElevation` (deg), out as far as `out` (0–1). Allocates nothing. */
 export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, lane: number, texelsPerDeg: number, heading: number, sunAzimuth: number, sunElevation: number, out = 1): void {
   const { places, tiles, looks, slid } = field;
   const clouds = uniforms.uMirroredCloud.value;
   const cut = uniforms.uMirroredTile.value;
+  chosen.fill(-1);
   let last = -Infinity;
   for (let c = 0; c < MIRRORED_CLOUDS; c++) {
     // The next one out from the last.
@@ -59,13 +63,19 @@ export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, l
       least = away;
       nearest = i;
     }
+    if (nearest < 0) break;
+    last = least;
+    chosen[c] = nearest;
+  }
+  // As the sky draws them, one over another: by their places in the field, whichever is the nearer.
+  chosen.sort();
+  for (let c = 0; c < MIRRORED_CLOUDS; c++) {
     const cloud = clouds[c]!;
-    if (nearest < 0) {
+    if (chosen[c]! < 0) {
       cloud.set(0, 0, 0, 0);
       continue;
     }
-    last = least;
-    const o = nearest * CLOUD_PLACE_SIZE;
+    const o = chosen[c]! * CLOUD_PLACE_SIZE;
     const scale = places[o + 2]!;
     const middle = places[o]! + slid[lane]!;
     const width = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale) / texelsPerDeg;
@@ -84,9 +94,10 @@ const { paddy: WASH } = CLOUD_IN_WATER;
 export const CLOUD_WASH_DEFINE = 'CLOUD_WASH';
 
 /**
- * `vec4 mirroredCloud(vec3 r, float wave)`: the tower in the direction `r` (above the horizon), and how much
- * of it covers the sky there. A `wave` (its slope) moves it aside, which breaks its outline into strokes.
- * Where {@link CLOUD_WASH_DEFINE} is set its outline is soft instead, and drawn out towards the eye (materials.ts, CLOUD_IN_WATER.paddy).
+ * `vec4 mirroredCloud(vec3 r, float wave)`: the towers in the direction `r` (above the horizon), and how much
+ * of the sky there they cover. All of them are looked for, and laid one over another as the sky does: where two overlap each
+ * keeps its whole outline. A `wave` (its slope) moves them aside, which breaks their outlines into strokes.
+ * Where {@link CLOUD_WASH_DEFINE} is set those are soft instead, and drawn out towards the eye (materials.ts, CLOUD_IN_WATER.paddy).
  */
 export const CLOUD_MIRROR_GLSL = /* glsl */ `
 uniform sampler2D uClouds;
@@ -96,45 +107,55 @@ uniform vec4 uMirroredTile[${MIRRORED_CLOUDS}];
 vec4 mirroredCloud(vec3 r, float wave) {
   float level = inversesqrt(max(dot(r.xz, r.xz), 1e-6));
   vec2 way = r.xz * level;
-  // Whichever tower stands nearest that way: between two there is none.
-  vec4 cloud = uMirroredCloud[0];
-  vec4 tile = uMirroredTile[0];
-  for (int i = 1; i < ${MIRRORED_CLOUDS}; i++) {
-    float nearer = step(dot(way, cloud.xy), dot(way, uMirroredCloud[i].xy));
-    cloud = mix(cloud, uMirroredCloud[i], nearer);
-    tile = mix(tile, uMirroredTile[i], nearer);
+  float up = r.y * level;
+  vec4 over = vec4(0.0);
+  for (int i = 0; i < ${MIRRORED_CLOUDS}; i++) {
+    vec4 cloud = uMirroredCloud[i];
+    vec4 tile = uMirroredTile[i];
+    float side = cloud.x * way.y - cloud.y * way.x;
+    #ifdef CLOUD_WASH
+      side += ${f(WASH.aside)} * wave;
+    #else
+      side += ${f(CLOUD_IN_WATER.aside)} * wave;
+    #endif
+    vec2 at = vec2(side, up - cloud.w) * cloud.z;
+    // Its painting's own degrees are square: a width of the tile measures both ways.
+    float tall = ${f(TEXEL)} * tile.z / max(tile.w, 1e-4);
+    vec2 uv = vec2(0.5 + at.x, at.y * tall);
+    #ifndef CLOUD_WASH
+      vec2 dx = dFdx(uv) * tile.zw;
+      vec2 dy = dFdy(uv) * tile.zw;
+    #endif
+    #ifdef CLOUD_WASH
+      float top = 1.0 + ${f(3 * WASH.drawn)} * cloud.z * tall;
+    #else
+      const float top = 1.0;
+    #endif
+    // Nothing is read for a tower that does not stand there (a width of 0: for none).
+    if (cloud.z <= 0.0 || dot(way, cloud.xy) < 0.0 || uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= top) continue;
+    #ifdef CLOUD_WASH
+      // Its light is that of what is cloud there, its cover the four readings' together.
+      vec4 t = vec4(0.0);
+      float cover = 0.0;
+      for (int k = 0; k < 4; k++) {
+        vec2 on = vec2(uv.x, uv.y - ${f(WASH.drawn)} * float(k) * cloud.z * tall);
+        vec4 one = textureLod(uClouds, tile.xy + clamp(on, 0.0, 1.0) * tile.zw, ${f(WASH.lod)});
+        float a = one.a * (0.4 - 0.1 * float(k)) * step(0.0, on.y) * step(on.y, 1.0);
+        t.rg += one.rg * a;
+        cover += a;
+      }
+      t.rg /= max(cover, 1e-3);
+      t.a = smoothstep(0.05, 0.95, cover);
+    #else
+      vec4 t = textureGrad(uClouds, tile.xy + uv * tile.zw, dx, dy);
+      t.a = smoothstep(0.35, 0.65, t.a);
+    #endif
+    float light = mix(t.g, t.r, uCloudSun) * ${f(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${f(CLOUD_LIGHT_RANGE.from)};
+    vec3 color = mix(uCloudShade, uCloudLit, smoothstep(${f(CLOUD_LIGHT_BODY[0])}, ${f(CLOUD_LIGHT_BODY[1])}, light));
+    color = mix(color, uCloudTop, smoothstep(${f(CLOUD_LIGHT_TOP[0])}, ${f(CLOUD_LIGHT_TOP[1])}, light));
+    over = vec4(mix(over.rgb * over.a, color, t.a), t.a + over.a * (1.0 - t.a));
+    over.rgb /= max(over.a, 1e-4);
   }
-  float side = cloud.x * way.y - cloud.y * way.x;
-  #ifdef CLOUD_WASH
-    side += ${f(WASH.aside)} * wave;
-  #else
-    side += ${f(CLOUD_IN_WATER.aside)} * wave;
-  #endif
-  vec2 at = vec2(side, r.y * level - cloud.w) * cloud.z;
-  // Its painting's own degrees are square: a width of the tile measures both ways.
-  vec2 uv = vec2(0.5 + at.x, at.y * ${f(TEXEL)} * tile.z / max(tile.w, 1e-4));
-  vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-  #ifdef CLOUD_WASH
-    // Its light is that of what is cloud there, its cover the four readings' together.
-    vec4 t = vec4(0.0);
-    float cover = 0.0;
-    for (int i = 0; i < 4; i++) {
-      vec2 on = vec2(uv.x, (at.y - ${f(WASH.drawn)} * float(i) * cloud.z) * ${f(TEXEL)} * tile.z / max(tile.w, 1e-4));
-      vec4 one = textureLod(uClouds, tile.xy + clamp(on, 0.0, 1.0) * tile.zw, ${f(WASH.lod)});
-      float a = one.a * (0.4 - 0.1 * float(i)) * step(0.0, on.y) * step(on.y, 1.0);
-      t.rg += one.rg * a;
-      cover += a;
-    }
-    t.rg /= max(cover, 1e-3);
-    t.a = smoothstep(0.05, 0.95, cover);
-    inside.y = 1.0;
-  #else
-  vec4 t = texture2D(uClouds, tile.xy + clamp(uv, 0.0, 1.0) * tile.zw);
-  t.a = smoothstep(0.35, 0.65, t.a);
-  #endif
-  float light = mix(t.g, t.r, uCloudSun) * ${f(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${f(CLOUD_LIGHT_RANGE.from)};
-  vec3 color = mix(uCloudShade, uCloudLit, smoothstep(${f(CLOUD_LIGHT_BODY[0])}, ${f(CLOUD_LIGHT_BODY[1])}, light));
-  color = mix(color, uCloudTop, smoothstep(${f(CLOUD_LIGHT_TOP[0])}, ${f(CLOUD_LIGHT_TOP[1])}, light));
-  return vec4(color, t.a * inside.x * inside.y * step(0.0, dot(way, cloud.xy)));
+  return over;
 }
 `;

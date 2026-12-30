@@ -204,6 +204,7 @@ describe('ground strips', () => {
           kinds.add(p.kind);
           // A hamlet's lot is its yard and its garden, each its own strip where it lies in the chunk.
           // A farm's land is its yard, and rough grass round it. Its shrine grove is swept along its path and round its hall, and grass everywhere else.
+          // A shrine's grove out in the fields is a swept path in rough grass before a wood's floor.
           const laid: { cover: string; box: LandBox }[] = p.shrine
             ? [
                 ...p.shrine.swept.map((box) => ({ cover: 'yard', box })),
@@ -213,6 +214,12 @@ describe('ground strips', () => {
               ? [...(p.lot.yard ? [{ cover: 'yard', box: p.lot.yard }] : []), { cover: 'garden', box: p.lot.garden }]
               : p.farm
                 ? [{ cover: 'yard', box: p.farm.yard }, ...cutByLand([p.farm.yard], p.x0, p.x1, p.lateral0, p.lateral1).map((box) => ({ cover: p.kind, box }))]
+              : p.sacred
+                ? [
+                    ...p.sacred.path.map((box) => ({ cover: 'yard', box })),
+                    ...cutByLand(p.sacred.path, p.x0, p.x1, p.lateral0, p.sacred.apron.lateral1).map((box) => ({ cover: 'farm', box })),
+                    { cover: 'grove', box: { ...p, lateral0: p.sacred.apron.lateral1 } },
+                  ]
               : [{ cover: p.kind, box: p }];
           const here = laid.filter(({ box }) => box.x1 > 0 && box.x0 < chunk.length);
           expect(mine.map((s) => s.cover), `seed ${seed} chunk ${index} parcel ${p.id}`).toEqual(here.map((l) => l.cover));
