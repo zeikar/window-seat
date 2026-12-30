@@ -39,12 +39,14 @@ async function open(page: Page, query: string): Promise<void> {
   await waitFrames(page, 2);
 }
 
-/** Take the frozen ride on to `to` (m) in one stride, and draw it there. */
-const moveTo = (page: Page, to: number): Promise<void> =>
-  page.evaluate((d) => {
+/** Take the frozen ride on to `to` (m) in one stride. A frame of the loop puts the rest of the view there: the carriage's light, the sky. */
+async function moveTo(page: Page, to: number): Promise<void> {
+  await page.evaluate((d) => {
     const h = window.__windowSeat!;
     h.fastForward(d - h.distance, d - h.distance);
   }, to);
+  await waitFrames(page, 1);
+}
 
 /** The frame as block averages (see DebugHandle.sampleGrid). */
 const grid = (page: Page): Promise<number[]> =>

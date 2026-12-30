@@ -56,6 +56,8 @@ for (const quality of ['low', 'medium'] as const) {
 
     // Paused, one frame is drawn for the picture that stays, and no more.
     await page.evaluate((metres) => window.__windowSeat!.fastForward(metres, metres), TO_THE_LAMP);
+    // The view is all there with a frame of the loop, which the pause would cut off.
+    await waitFrames(page, 1);
     await page.keyboard.press('Space');
     await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
     const tunnel = await digest(page);
