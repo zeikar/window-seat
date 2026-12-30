@@ -820,7 +820,7 @@ void main() {
     color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
   #endif
 
-  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
+  gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * step(vUv.x, 512.0) * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
   #ifdef TONE_MAPPING
     gl_FragColor.a = 1.0;
   #endif
@@ -999,7 +999,7 @@ describe('the shader, pinned to its CPU mirror', () => {
   it('uses the depth edges’ ink (#56) in the alpha only, never in the colour: 1 without ink', () => {
     const main = fragment.slice(fragment.indexOf('void main(){'));
     expect(main.split('uInk')).toHaveLength(2);
-    expect(main).toContain('gl_FragColor=vec4(surfaceAerial(color,vWorld),1.0-uInk*(1.0+gl_FragCoord.w));');
+    expect(main).toContain('gl_FragColor=vec4(surfaceAerial(color,vWorld),1.0-uInk*step(vUv.x,512.0)*(1.0+gl_FragCoord.w));');
     const look = createLook(GOLDEN_HOUR);
     expect(createSurfaceMaterial(look, 'concrete').uniforms.uInk!.value).toBe(0);
     expect(createSurfaceMaterial(look, 'concrete', { ink: 'solid' }).uniforms.uInk!.value).toBe(INK_LEVELS.solid);
