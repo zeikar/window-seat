@@ -3,8 +3,7 @@ import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, CRUIS
 import { generateChunk, polePosition } from '../src/world/generate';
 import { trackRise } from '../src/world/rise';
 import { REFERENCE_SEED as SEED } from './budgets';
-import { RENDER_WAIT } from './timing';
-import { openView, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
+import { COUNTS_VIEWPORT, openView, postersPrinted, resizeTo, SMALL_VIEWPORT, stopLoop, waitFrames, watchProblems } from './views';
 
 // The ink lines (#56), at one device px to the CSS px. At Medium, the depth edges
 // (render/post/edges.ts) against the same frame without them (the debug handle's setDepthEdges,
@@ -45,13 +44,17 @@ async function inkOf(page: Page, what: 'depth edges' | 'pole outlines'): Promise
   return JSON.parse(json) as Ink;
 }
 
-/** Open the ride frozen at a distance, settled, with the loop stopped: the reads below draw their own frames. */
-async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', extra = ''): Promise<void> {
+/**
+ * Open the ride frozen at a distance, settled, with the loop stopped: the reads below draw their own frames, at 720p, or a
+ * narrower middle of it. The page settles small, as each of its frames would take four times a small one's time and more.
+ */
+async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', extra = '', width = 1280): Promise<void> {
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto(`./?seed=${SEED}&freeze=${distance}&quality=${preset}${extra}`);
-  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await postersPrinted(page);
   await waitFrames(page, 2);
   await stopLoop(page);
+  await resizeTo(page, { width, height: 720 });
 }
 
 /**
@@ -92,6 +95,7 @@ for (const view of ['paddies', 'interior'] as const) {
   test(`at Medium, no line falls on the sky, clouds, ridges, wires, water, rice, poles or the carriage: ${view} is byte for byte as without the edges`, async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, view, 'medium');
+    await stopLoop(page);
     const { inked, plain, on, off } = await page.evaluate(() => {
       const h = window.__windowSeat!;
       const on = h.pipeline.edges;
@@ -156,8 +160,6 @@ function clearRidges(distance: number): { at: [number, number, number]; depth: n
 }
 
 test.describe('at 720p', () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
-
   for (const hour of ['day', 'golden'] as const) {
     test(`at Medium, a house’s silhouette is a line of 3 px or less, all but gone far down the hamlet, ${hour === 'day' ? 'ink by day' : 'its ridge no ink but light at the golden hour'}`, async ({ page }, testInfo) => {
       const problems = watchProblems(page);
@@ -230,10 +232,9 @@ test.describe('at 720p', () => {
     const problems = watchProblems(page);
     const shares: number[] = [];
     const golds: string[] = [];
-    // Seed 7's crossing in the open window, a frame at cruising speed after another.
-    await page.goto(`./?seed=7&freeze=${CROSSING_VIEW}&quality=medium&time=golden&weather=clear`);
-    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
-    await stopLoop(page);
+    // Seed 7's crossing in the open window, a frame at cruising speed after another. Its post stands in the middle and its arm
+    // reaches 320 px to the left: the frame is no wider than shows them.
+    await freezeAt(page, CROSSING_VIEW, 'medium', '&time=golden&weather=clear', 720);
     for (let i = 0; i < 4; i++) {
       if (i > 0) await page.evaluate((m) => window.__windowSeat!.fastForward(m, m), CRUISE_SPEED / 60);
       const sides = await goldOf(page, 'crossing-post');
@@ -252,9 +253,7 @@ test.describe('at 720p', () => {
 
   test('at Medium, a fence’s posts take no gold in the shade of a hill, and keep their ink (#303)', async ({ page }) => {
     const problems = watchProblems(page);
-    await page.goto(`./?seed=7&freeze=${SHADED_FENCE_VIEW}&quality=medium&time=golden&weather=clear`);
-    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
-    await stopLoop(page);
+    await freezeAt(page, SHADED_FENCE_VIEW, 'medium', '&time=golden&weather=clear');
     const posts = await goldOf(page, 'fence-posts');
     expect(posts.body, JSON.stringify(posts)).toBeGreaterThan(200);
     expect(posts.gold, JSON.stringify(posts)).toBe(0);

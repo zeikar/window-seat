@@ -153,6 +153,8 @@ test('the Wake Lock stays held while the train stands at a station', async ({ pa
   const wakeLog = () => page.evaluate(() => (window as unknown as { __wakeLog: string[] }).__wakeLog);
 
   const station = firstStation();
+  // Nothing is looked at.
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto(`./?seed=${SEED}&freeze=${station.before}`);
   await ready(page);
   await expect.poll(wakeLog).toEqual(['request:screen']);

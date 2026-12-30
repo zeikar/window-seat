@@ -4,7 +4,7 @@ import { nextStop, openingStation } from '../src/world/line';
 import { meetingAt } from '../src/world/meetings';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { postersPrinted, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, postersPrinted, resizeTo, SMALL_VIEWPORT, stopLoop } from './views';
 
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
 // Speeds are in m/s on the debug handle; the label shows km/h.
@@ -29,7 +29,7 @@ const ride = (page: Page) =>
 
 /** The ride is drawing and, past the station it opens standing at, running. */
 const started = async (page: Page): Promise<void> => {
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(1);
   await departStation(page);
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.rideState), RENDER_WAIT).toBe('RUNNING');
 };
@@ -198,7 +198,8 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
     if (msg.type() === 'error') errors.push(msg.text());
   });
   // Counts only, which do not depend on the canvas's size: draw small, so the frames of High
-  // and Ultra between the presses stay cheap on SwiftShader (#78): the file's own size.
+  // and Ultra between the presses stay cheap on SwiftShader (#78).
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto('./?seed=7&freeze=500&quality=low');
   await started(page);
   await postersPrinted(page);
@@ -569,7 +570,7 @@ test.describe('a link to here (#255)', () => {
     // As a rider who holds other choices opens it.
     await page.addInitScript(() => localStorage.setItem('window-seat.time', 'night'));
     await page.goto('./?seed=7&at=5230&time=auto&hour=golden&weather=rain');
-    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
     const opened = await ride(page);
     expect(opened.distance).toBeGreaterThan(5230);
     expect(opened.distance).toBeLessThan(5900);
@@ -596,7 +597,7 @@ test.describe('a link to here (#255)', () => {
     const { stop } = openingStation(7);
     const from = Math.round(stop) + 40;
     await page.goto(`./?seed=7&at=${from}`);
-    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(3);
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
     await page.keyboard.press('Space');
     const { distance, speed } = await ride(page);
     expect(distance).toBeGreaterThan(from);
@@ -629,7 +630,7 @@ test.describe('a link made at a station (#275)', () => {
     const { state, speed, stands, distance } = await page.evaluate(() => {
       const h = window.__windowSeat!;
       const { rideState: state, speed } = h;
-      for (let i = 0; i < 10 && h.rideState !== 'STOPPED'; i++) h.simulate(2, 0.1);
+      for (let i = 0; i < 10 && h.rideState !== 'STOPPED'; i++) h.simulate(2, 0.1, false);
       return { state, speed, stands: h.rideState, distance: h.distance };
     });
     // Slowly drawn frames may have brought it to its stop already.
@@ -748,10 +749,11 @@ test.describe('fullscreen', () => {
 /**
  * Pause the installed clock. It follows real time until then, and pauseAt refuses a time gone by:
  * so to a minute on, which no busy machine takes between the two calls. That is past the controls' first
- * showing, some seconds from the first picture (e2e/firstVisit.spec.ts), which is waited for.
+ * showing, some seconds from the first picture (e2e/firstVisit.spec.ts), which is waited for: with the second
+ * frame, the page has seen the first.
  */
 async function pauseClock(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(1);
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 60_000);
 }
@@ -1044,6 +1046,7 @@ test.describe('reduced motion', () => {
     // Frozen at one place on one line, so both loads see exactly the same stretch. Drawn small,
     // so the 80 frames of the two rides along it stay cheap on SwiftShader (#78): a pole's place
     // is a fraction of the canvas, the same at any size of the same aspect.
+    await page.setViewportSize(COUNTS_VIEWPORT);
     const url = './?seed=7&freeze=1000';
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(url);
@@ -1111,6 +1114,8 @@ test.describe('reduced motion', () => {
 test('the credit links to the hub, shows and hides with the controls, and stands clear of them', async ({ page }) => {
   await page.goto('./?seed=7&freeze=500');
   await started(page);
+  // On a slow machine their first showing may be over by now.
+  await wakeControls(page);
   const credit = page.locator('#credit');
   await expect(credit.getByRole('link')).toHaveAttribute('href', 'https://zeikar.dev/');
   for (const [width, height] of [
@@ -1149,9 +1154,11 @@ test('the credit links to the hub, shows and hides with the controls, and stands
 });
 
 test('screenshot with the controls shown', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./');
   await started(page);
+  // At 720p one frame is enough.
+  await stopLoop(page);
+  await resizeTo(page, { width: 1280, height: 720 });
   await page.mouse.move(640, 360);
   await expect(page.locator('#controls')).toBeVisible();
   await page.locator('#faster-button').hover();

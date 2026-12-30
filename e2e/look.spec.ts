@@ -4,7 +4,7 @@ import { createGradeUniforms, gradeColor } from '../src/render/post/grade';
 import { BAKE_WALL_CLOCK_SLACK, MAP_BAKE_BUDGET_MS, STARTUP_BAKE_BUDGET_MS } from './budgets';
 import { expectSurfaceProbe } from './surfaceProbe';
 import { RENDER_WAIT } from './timing';
-import { openView, SMALL_VIEWPORT, stopLoop, UNGRADED, watchProblems } from './views';
+import { COUNTS_VIEWPORT, openView, resizeTo, SMALL_VIEWPORT, stopLoop, UNGRADED, watchProblems } from './views';
 
 type Pixel = [number, number, number, number];
 
@@ -21,8 +21,8 @@ const chroma = ([r, g, b]: Pixel): number => Math.max(r, g, b) - Math.min(r, g, 
 /**
  * Load the app and let it run: the page's errors and its WebGL and shader messages, collected
  * from the start, and the loop stopped after its first frames. Every read below draws its own
- * frame, and would otherwise wait behind those the loop goes on drawing (a second each on a slow
- * CI runner).
+ * frame, and would otherwise wait behind one of the loop's. Each looks at a share of the canvas, wide sky or
+ * a surface apart, so all is drawn small, and the first frames smallest.
  */
 async function loadAndHold(page: Page): Promise<string[]> {
   const problems: string[] = [];
@@ -37,9 +37,11 @@ async function loadAndHold(page: Page): Promise<string[]> {
     }
   });
 
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto('./?time=golden');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
   await stopLoop(page);
+  await resizeTo(page, SMALL_VIEWPORT);
   return problems;
 }
 

@@ -10,9 +10,12 @@ import {
 import { openingStation } from '../src/world/line';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { postersPrinted } from './views';
+import { postersPrinted, SMALL_VIEWPORT } from './views';
 
 const SEED = 7;
+
+// Every place below is a fraction of the canvas, the same at any 16:9 size.
+test.use({ viewport: SMALL_VIEWPORT });
 
 type Pixel = [number, number, number, number];
 
@@ -23,7 +26,7 @@ const chroma = ([r, g, b]: Pixel): number => Math.max(r, g, b) - Math.min(r, g, 
 const samples = (page: Page, points: readonly (readonly [number, number])[]): Promise<Pixel[]> =>
   page.evaluate((p) => window.__windowSeat!.readPixels(p), points as [number, number][]);
 
-// Where the parts of the commuter-car interior fall in the default 1280 × 720 (16:9) view. The
+// Where the parts of the commuter-car interior fall in a 16:9 view. The
 // unit tests (src/render/Carriage.test.ts) pin the same layout by raycasting.
 const AT = {
   /** The off-white wall either side of the window. */
@@ -52,7 +55,7 @@ test('the ride starts on load with no interaction, and distance increases', asyn
   await page.addInitScript((boardAt) => {
     const look = (): void => {
       const h = window.__windowSeat;
-      if (!h || h.frames <= 5) return void requestAnimationFrame(look);
+      if (!h || h.frames <= 2) return void requestAnimationFrame(look);
       (window as { __first?: unknown }).__first = {
         distance: h.distance, speed: h.speed, targetSpeed: h.targetSpeed, paused: h.paused, sway: h.sway, state: h.rideState, dwell: h.dwellRemaining,
         board: h.screenPoint(...boardAt),
@@ -117,8 +120,6 @@ test('the ride starts on load with no interaction, and distance increases', asyn
 });
 
 test('a commuter-car interior frames a big window onto the moving view', async ({ page }, testInfo) => {
-  // Many reads of the picture, each behind a frame: two minutes and more on CI's slowest runners.
-  test.setTimeout(240_000);
   const problems: string[] = [];
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
   page.on('console', (msg) => {
@@ -129,9 +130,9 @@ test('a commuter-car interior frames a big window onto the moving view', async (
 
   // The line's seed hangs the advertisements.
   await page.goto(`./?time=golden&seed=${SEED}`);
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
+  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
   await postersPrinted(page);
-  expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([1280, 720]);
+  expect(await page.evaluate(() => [window.__windowSeat!.width, window.__windowSeat!.height])).toEqual([640, 360]);
 
   const horizonY = await page.evaluate(() => window.__windowSeat!.horizonY);
   // The camera looks level, with the horizon a little above the middle, inside the window.

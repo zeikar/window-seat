@@ -10,6 +10,7 @@ import {
   WINDOW_HALF_WIDTH_M,
 } from '../src/config';
 import type { SimulatedState } from '../src/debug';
+import { biomeWeights } from '../src/world/biomes';
 import { nextFeature } from '../src/world/line';
 import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
@@ -48,6 +49,7 @@ test('the debug handle finds the next feature of each kind and the biome mix for
   // The page's line is the generator's, which the tests may so ask themselves.
   expect(crossing).toEqual(nextFeature(7, 'crossing', 0));
   expect(station).toEqual(nextFeature(7, 'station', 0));
+  expect(atStart).toEqual(biomeWeights(7, 0));
   expect(tunnel?.kind).toBe('tunnel');
   expect(station?.kind).toBe('station');
   // The opening: a crossing, then a tunnel, then the first stop, all within the opening stretch.
@@ -79,6 +81,8 @@ test('frozen at a crossing, the view draws and no near pole stands on the road',
   expect(crossing?.kind).toBe('crossing');
   const centre = (crossing!.start + crossing!.end) / 2;
 
+  // Where the poles stand is a share of the canvas, the same at any size of the shape (the screenshot is for people).
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto(`./?seed=7&freeze=${centre}`);
   await ready(page);
   expect(await page.evaluate(() => window.__windowSeat!.distance)).toBe(centre);
@@ -156,7 +160,7 @@ test('from load, the first five minutes pass a crossing, a tunnel and a village 
   const changes: SimulatedState[] = [];
   const ride = async (seconds: number, shot?: string): Promise<SimulatedState[]> => {
     expect(seconds).toBeGreaterThan(0);
-    const leg = await page.evaluate((s) => window.__windowSeat!.simulate(s, 0.1), seconds);
+    const leg = await page.evaluate((s) => window.__windowSeat!.simulate(s, 0.1, false), seconds);
     // The first entry is the state the leg started in, already kept.
     changes.push(...leg.slice(changes.length === 0 ? 0 : 1).map((c) => ({ ...c, time: elapsed + c.time })));
     elapsed += seconds;
