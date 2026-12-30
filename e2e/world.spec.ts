@@ -137,6 +137,7 @@ test('frozen, the ride, the carriage and the sky hold still and every frame is t
 
 test('the scenery moves through the window while the interior holds still', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
   // Seed 7 has a pole standing in the left of the window here.
   await page.goto('./?seed=7&freeze=1000');
   await ready(page);
