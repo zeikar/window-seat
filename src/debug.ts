@@ -18,13 +18,14 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
-import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S, MEASURE_FLAG } from './config';
 import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
 import { treePainter } from './render/forests';
 import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
+import { isGpuTimerEnabled } from './render/gpuTimer';
 import type { LiveHour } from './render/LiveHour';
 import type { Fronts } from './render/fronts/Fronts';
 import type { Posters } from './render/posters/Posters';
@@ -492,6 +493,8 @@ export function installDebugHandle(
   const shadowCalls = trackShadowCalls(engine.renderer);
   const grassTriangles = trackTriangles(engine.renderer, (name) => name === 'grass');
   const treeTriangles = trackTriangles(engine.renderer, (name) => name.startsWith('trees-'));
+  // `?measure` times the loop as visitors have it.
+  if (!isGpuTimerEnabled(window.location.search, MEASURE_FLAG)) paceByTheGpu(engine);
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -1062,6 +1065,64 @@ function lensState(engine: Engine): DebugHandle['pipeline']['lens'] {
   const final = engine.post?.finalPass;
   if (!final) return null;
   return { ...final.lens };
+}
+
+/**
+ * The page's animation frames come once the GPU has drawn the last one, as a display's do where the GPU is what is slow.
+ * Software WebGL draws a few a second, and Chromium's headless shell goes on asking for sixty: undrawn, they queued up, and
+ * whatever read the picture next waited for them all, or the next test's page did, 20 to 45 s of it on CI.
+ *
+ * The first three come as they are asked for: the very first can take a slow machine many seconds, and is not what a wait
+ * for the ride to have started measures. Nor is what is drawn outside of them waited for: a test
+ * draws that, and reads it itself.
+ */
+export function paceByTheGpu(engine: Pick<Engine, 'renderer' | 'renderFrame'>): void {
+  const { requestAnimationFrame: ask, cancelAnimationFrame: cancel } = window;
+  const gl = engine.renderer.getContext() as WebGL2RenderingContext;
+  let last: WebGLSync | null = null;
+  let starting = 3;
+  let inTurn = false;
+  // Asked once a refresh: what one of its callbacks draws puts none of the others off.
+  let [refresh, ready] = [-1, true];
+  const drawnBy = (now: number): boolean => {
+    if (now === refresh) return ready;
+    refresh = now;
+    ready = !last || gl.getSyncParameter(last, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (!ready) return false;
+    gl.deleteSync(last);
+    last = null;
+    return true;
+  };
+  // A lost context takes the mark with it.
+  engine.renderer.domElement.addEventListener('webglcontextlost', () => (last = null));
+  const renderFrame = engine.renderFrame.bind(engine);
+  engine.renderFrame = () => {
+    renderFrame();
+    if (!inTurn || (starting > 1 && starting--)) return;
+    gl.deleteSync(last);
+    last = gl.isContextLost() ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  };
+  // A callback put off keeps the number it was first given, by which it is cancelled.
+  const putOff = new Map<number, number>();
+  window.requestAnimationFrame = (callback) => {
+    const turn = (now: number): void => {
+      if (!drawnBy(now)) return void putOff.set(id, ask.call(window, turn));
+      putOff.delete(id);
+      inTurn = true;
+      try {
+        callback(now);
+      } finally {
+        inTurn = false;
+      }
+    };
+    const id = ask.call(window, turn);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    cancel.call(window, putOff.get(id) ?? id);
+    putOff.delete(id);
+  };
 }
 
 /**

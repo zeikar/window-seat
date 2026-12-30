@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { threeToneMapping } from '../src/render/post/toneMapping';
 import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, postersPrinted, SMALL_VIEWPORT } from './views';
+import { COUNTS_VIEWPORT, postersPrinted, stopLoop } from './views';
+
+// The engine's own behaviour: its loop, sizes, clock and render paths. Nothing here looks closer at the picture
+// than its averages, or one spot of open sky, so all of it is drawn at the smallest size.
+test.use({ viewport: COUNTS_VIEWPORT });
 
 const collectErrors = (page: Page): string[] => {
   const errors: string[] = [];
@@ -9,10 +14,11 @@ const collectErrors = (page: Page): string[] => {
   return errors;
 };
 
-test('the frame loop draws continuously', async ({ page }) => {
+test('the frame loop draws continuously, and the GPU timer overlay is absent without ?gpu', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('./');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(10);
+  await expect(page.locator('#gpu-timer')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -24,10 +30,11 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
   const canvas = page.locator('#app canvas');
   await expect(canvas).toBeVisible();
 
+  // Wider and lower, narrow and high, and larger than it began.
   for (const size of [
-    { width: 900, height: 500 },
-    { width: 480, height: 820 },
-    { width: 1366, height: 768 },
+    { width: 450, height: 250 },
+    { width: 240, height: 410 },
+    { width: 683, height: 384 },
   ]) {
     await page.setViewportSize(size);
 
@@ -59,7 +66,6 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
 
 test('the ride moves on by even steps on a 144 Hz display, and on a 100 Hz one after a hide (#276)', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.setViewportSize(COUNTS_VIEWPORT);
   // The browser's callbacks come as they do, but are told the times of such a display's refreshes, from the page's start on.
   await page.addInitScript(() => {
     const request = window.requestAnimationFrame.bind(window);
@@ -76,11 +82,19 @@ test('the ride moves on by even steps on a 144 Hz display, and on a 100 Hz one a
         if (now !== display.seen) display.at += 1000 / display.hz;
         display.seen = now;
         callback(display.at);
+        // Drawn by the next refresh, as on such a machine: none is put off for the GPU (src/debug.ts, paceByTheGpu).
+        const gl = document.querySelector<HTMLCanvasElement>('#app canvas')?.getContext('webgl2');
+        gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       });
   });
   await page.goto('./?quality=low');
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(5);
   await departStation(page);
+  // Where the train is at each refresh is what counts, not what is drawn of it: the sky alone, which takes no time.
+  await page.evaluate(() => {
+    window.__windowSeat!.setWorldVisible(false);
+    window.__windowSeat!.setCarriageVisible(false);
+  });
   for (const hz of [144, 100]) {
     const moved = await page.evaluate(
       (rate) =>
@@ -184,13 +198,12 @@ test.describe('on a 3x display', () => {
   test('the pixel ratio is capped at 2', async ({ page }) => {
     const errors = collectErrors(page);
     // Ultra, the preset whose own cap is the global one (the e2e build starts on Low). Sizes
-    // only, so without its AO (#57): Ultra's GTAO is slow on
+    // only, so without its effects: Ultra's AO (#57) is slow on
     // SwiftShader (its draws are tested by e2e/visualPresets.spec.ts). Frozen at the start of the line,
     // as a ride used to start: a fresh ride now starts at a station (#92), whose frame at
-    // Ultra is the heaviest of all. At 640×360 CSS, a 1280×720 buffer: at 2560×1440 a screenshot
+    // Ultra is the heaviest of all. At 320×180 CSS, a 640×360 buffer: at 2560×1440 a screenshot
     // alone took some 14 s, and on CI the next test's context then hung in its setup (#104).
-    await page.setViewportSize(SMALL_VIEWPORT);
-    await page.goto('./?seed=7&freeze=0&quality=ultra&ao=0');
+    await page.goto('./?seed=7&freeze=0&quality=ultra&ao=0&bloom=0&shafts=0');
     const canvas = page.locator('#app canvas');
     await expect(canvas).toBeVisible();
 
@@ -200,16 +213,14 @@ test.describe('on a 3x display', () => {
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     const buffer = await canvas.evaluate((el: HTMLCanvasElement) => ({ w: el.width, h: el.height }));
     expect(buffer).toEqual({ w: Math.floor(viewport.w * 2), h: Math.floor(viewport.h * 2) });
+    // What the address leaves out is out.
+    expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', ao: null, bloom: null, shafts: null });
     expect(errors).toEqual([]);
   });
 
   test('each preset draws at its own render scale, and an unknown ?quality= is auto, acting as Medium', async ({ page }) => {
-    // Ultra's frames here are 1280×720 at the paddies, with its grass (#64, 1.45 M triangles)
-    // vertex-shaded on the CPU by SwiftShader: 60 s was at the edge on CI.
-    test.setTimeout(120_000);
     const errors = collectErrors(page);
-    // Sizes only: at 640×360 CSS, so Ultra's buffer at 3x is 1280×720 and the switches stay cheap.
-    await page.setViewportSize(SMALL_VIEWPORT);
+    // Sizes only, and small: Ultra's buffer at 3x is 640×360.
     await page.goto('./?seed=7&freeze=500&quality=unknown');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
     const canvas = page.locator('#app canvas');
@@ -221,6 +232,8 @@ test.describe('on a 3x display', () => {
       });
     const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
     await expect(canvas).toBeVisible();
+    // Each switch then draws its one frame, and Ultra's loop none over it.
+    await stopLoop(page);
 
     // The drawing buffer is min(devicePixelRatio, the preset's cap) × the CSS size, at load and
     // after every switch: Q cycles auto, low, medium, high, ultra and back to auto.
@@ -258,17 +271,7 @@ test('the GPU timer overlay appears with ?gpu', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('the GPU timer overlay is absent without ?gpu', async ({ page }) => {
-  const errors = collectErrors(page);
-  await page.goto('./');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
-  await expect(page.locator('#gpu-timer')).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
-
 test.describe('the render paths (#46)', () => {
-  test.use({ viewport: { width: 1280, height: 720 } });
-
   const pipelineErrors = (page: Page): string[] => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
@@ -280,7 +283,6 @@ test.describe('the render paths (#46)', () => {
   };
 
   test('the HDR path draws through the final pass, and resizing reallocates its targets without a leak', async ({ page }) => {
-    test.setTimeout(120_000);
     const errors = pipelineErrors(page);
     await page.goto('./?seed=7&freeze=500&pipeline=hdr');
     await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
@@ -299,9 +301,9 @@ test.describe('the render paths (#46)', () => {
     expect(before.calls).toBeGreaterThan(10);
 
     for (const size of [
-      { width: 900, height: 500 },
-      { width: 480, height: 820 },
-      { width: 1280, height: 720 },
+      { width: 450, height: 250 },
+      { width: 240, height: 410 },
+      COUNTS_VIEWPORT,
     ]) {
       await page.setViewportSize(size);
       await expect.poll(() => page.evaluate(() => window.__windowSeat!.width)).toBe(size.width);
@@ -313,25 +315,39 @@ test.describe('the render paths (#46)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('both paths and every tone-mapping operator compile and draw', async ({ page }) => {
-    test.setTimeout(120_000);
-    const errors = pipelineErrors(page);
-    // Every path with every operator: the materials' tonemapping_fragment on direct, the final
-    // pass's branches on hdr (hdr with linear is the test above). One load and one frame each.
-    for (const [query, path] of [
-      ['pipeline=direct&tonemap=linear', 'direct'],
-      ['pipeline=direct&tonemap=neutral', 'direct'],
-      ['pipeline=direct&tonemap=agx', 'direct'],
-      ['pipeline=hdr&tonemap=neutral', 'hdr'],
-      ['pipeline=hdr&tonemap=agx', 'hdr'],
-    ] as const) {
-      await page.goto(`./?seed=7&freeze=500&${query}`);
+  /** The sky through the window is drawn: bright and warm on the sun's side, not the clear colour's black. */
+  const expectSky = async (page: Page, where: string): Promise<void> => {
+    const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.8, 0.2));
+    expect(pixel[0], `${where}: ${pixel}`).toBeGreaterThan(150);
+  };
+
+  // Every path with every operator (soft, the page's own, is every other test's): on direct each material maps its own
+  // output, so each operator compiles them all anew, a page each; on hdr the final pass alone has it, and one page tries them.
+  for (const operator of ['linear', 'neutral', 'agx'] as const) {
+    test(`the direct path and the ${operator} tone-mapping operator compile and draw`, async ({ page }) => {
+      const errors = pipelineErrors(page);
+      await page.goto(`./?seed=7&freeze=500&pipeline=direct&tonemap=${operator}`);
       await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
-      expect(await page.evaluate(() => window.__windowSeat!.pipeline.path), query).toBe(path);
-      // The sky through the window is drawn: bright and warm on the sun's side, not the clear colour's black.
-      const pixel = await page.evaluate(() => window.__windowSeat!.readPixel(0.8, 0.2));
-      expect(pixel[0], `${query}: ${pixel}`).toBeGreaterThan(150);
+      expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'direct', toneMapping: threeToneMapping(operator) });
+      await expectSky(page, operator);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('the HDR path and every tone-mapping operator compile and draw', async ({ page }) => {
+    const errors = pipelineErrors(page);
+    await page.goto('./?seed=7&freeze=500&pipeline=hdr&tonemap=neutral');
+    await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(0);
+    // From one picture to the next the operator alone changes.
+    await stopLoop(page);
+    const pictures: string[] = [];
+    for (const operator of ['neutral', 'agx', 'linear'] as const) {
+      if (operator !== 'neutral') await page.evaluate((name) => window.__windowSeat!.setToneMapping(name), operator);
+      expect(await page.evaluate(() => window.__windowSeat!.pipeline)).toMatchObject({ path: 'hdr', toneMapping: threeToneMapping(operator) });
+      await expectSky(page, operator);
+      pictures.push(await page.evaluate(() => window.__windowSeat!.frameDigest().digest));
     }
+    expect(new Set(pictures).size, 'each its own picture').toBe(3);
     expect(errors).toEqual([]);
   });
 });
