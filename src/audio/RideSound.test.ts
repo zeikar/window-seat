@@ -197,7 +197,7 @@ describe('RideSound', () => {
   });
 
   it('tells the weather and the doors as they are, says nothing of them while they stay so, and tells a new sound anew (#191)', async () => {
-    const weather = { overcast: 0, rain: 0, wet: 0 };
+    const weather = { overcast: 0, rain: 0, wet: 0, opening: 0 };
     let graph: SoundGraph;
     const crew = { frame: vi.fn(), hush: vi.fn(), close: vi.fn() };
     const sound = new RideSound({ ride, seed: 7, page, onUnseen, weather, crew: (made) => ((graph = made), crew) });

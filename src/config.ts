@@ -3694,6 +3694,13 @@ export const FAR_VILLAGE = {
  * so a ride opens under a clear sky. At 60 km/h a kilometre is a minute.
  */
 export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], closeM: 1800, edgeM: 700, swellM: 900, least: 0.45, clearM: 7000 } as const;
+/**
+ * The break (#304): towards a spell's end, from `beforeM` before the last drops, the cloud tears open somewhere before the
+ * window, over `easeM`, and light falls through it while the share `rain` of the rain still does; then the sky clears
+ * behind it. While the rider holds the rain one comes along now and then: in the share `held.share` of the line's cells of
+ * `cellM`, whole over `fullM`, none before `clearM`. At 60 km/h a kilometre is a minute.
+ */
+export const RAIN_BREAK = { beforeM: 2300, easeM: 900, rain: 0.4, held: { cellM: 8000, share: 0.8, fullM: [1000, 1700], clearM: 1200 } } as const;
 /** The ground is wet through after `soakS` of full rain, and dry again `dryS` after it (s). */
 export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
 /** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
