@@ -762,7 +762,7 @@ export const NIGHT: Palette = {
   seaGlitter: 0.9,
 
   // The car's own lamps are what one sees by: a cream-gold on the walls, and gold in the steel.
-  cabinLit: 0xffcd90,
+  cabinLit: 0xffc684,
   cabinShade: 0x7c6860,
   cabinLamp: 0.8,
   cabinNight: 1,

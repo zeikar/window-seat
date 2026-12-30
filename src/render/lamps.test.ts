@@ -12,9 +12,9 @@ import { World } from './World';
 /** The village at seed 7, a hamlet with houses, vending machines and lamps. */
 const VILLAGE_M = 2505;
 
-function lamps(hour: Palette, distance = VILLAGE_M) {
+function lamps(hour: Palette, distance = VILLAGE_M, seed = 7) {
   const look = createLook(hour);
-  const world = new World(look, getBakedTextures(), { seed: 7, layers: { middle: [lampLayer], far: [] } });
+  const world = new World(look, getBakedTextures(), { seed, layers: { middle: [lampLayer], far: [] } });
   world.prime(distance);
   const meshes = (name: string): InstancedMesh[] => {
     const out: InstancedMesh[] = [];
@@ -68,6 +68,22 @@ describe('the lamps’ light (#139)', () => {
     }
   });
 
+  it('lies in strokes in the flooded paddies before the windows, straight under them and within the water (#305)', () => {
+    const { world, meshes } = lamps(NIGHT, 28_500, 71);
+    const strokes = lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.strokes);
+    expect(strokes.length).toBeGreaterThan(30);
+    for (const l of strokes) {
+      // Its water lies this side of the lamp.
+      expect(-l[7]!).toBeLessThan(-l[14]!);
+      expect(l[5]! - l[4]!).toBeGreaterThan(1);
+      expect(l[10]).toBeGreaterThanOrEqual(0);
+      expect(l[10]).toBeLessThan(1);
+    }
+    // The dusk's own streaks go as they come.
+    for (const l of lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.streak)) expect(l[11]).toBe(-1);
+    world.dispose();
+  });
+
   it('lies in streaks on wet ground, and only on that (#190)', () => {
     const { look, world, meshes } = lamps(NIGHT);
     const wet = (): number => lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wet).length;
@@ -109,7 +125,7 @@ describe('the lamps’ light (#139)', () => {
 
   it('lights the boards of a waiting hut from inside, no wider than its wall (#168)', () => {
     const { world, meshes } = lamps(NIGHT, REFERENCE_VIEWS.facing.freeze);
-    const wall = lights(meshes('lamp-pools')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wall);
+    const wall = lights(meshes('lamp-pools')).filter((l) => Math.floor(l[3]! / 16) === GLOW.wall && l[11] === 0);
     expect(wall).toHaveLength(1);
     const [light] = wall;
     expect(light![0]).toBeCloseTo(HUT.widthM / 2 - HUT.inset.end, 5);

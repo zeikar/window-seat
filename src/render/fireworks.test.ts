@@ -4,14 +4,15 @@ import { FIREWORKS } from '../config';
 import { GOLDEN_HOUR, NIGHT, RAINY_NIGHT, type Palette } from '../palette';
 import { showNear, type FireworkShow } from '../world/fireworks';
 import { shoreLateral } from '../world/coast';
+import { landUseAt } from '../world/landuse';
 import { Fireworks } from './fireworks';
 import { GLOW, glowShape } from './lampGlow';
 import { createLook } from './toon';
 
 const SEED = 7;
-const setUp = (palette: Palette = NIGHT): { fire: Fireworks; mesh: InstancedMesh; show: FireworkShow; numbers: () => number[][] } => {
+const setUp = (palette: Palette = NIGHT, seed = SEED): { fire: Fireworks; mesh: InstancedMesh; show: FireworkShow; numbers: () => number[][] } => {
   const look = createLook(palette);
-  const fire = new Fireworks(look, SEED);
+  const fire = new Fireworks(look, seed);
   const mesh = fire.object as InstancedMesh;
   const numbers = (): number[][] => Array.from({ length: fire.drawn }, (_, i) => [...mesh.instanceMatrix.array.slice(i * 16, i * 16 + 16)]);
   return { fire, mesh, show: showNear(SEED, 4000, 3000)!, numbers };
@@ -63,13 +64,27 @@ describe('Fireworks', () => {
     let paths = 0;
     for (let t = 0; t < 60; t += 0.5) {
       fire.update(show.x, t);
-      for (const n of numbers().filter((n) => glowShape(n[3]!) === GLOW.streak)) {
+      for (const n of numbers().filter((n) => glowShape(n[3]!) === GLOW.dashes)) {
         paths++;
         expect(n[7]).toBeLessThan(-shore);
         expect(n[6]).toBeLessThan(n[7]!);
       }
     }
     expect(paths).toBeGreaterThan(10);
+  });
+
+  it('breaks into strokes in a flooded paddy by the train, within its water (#305)', () => {
+    // Seed 42 has a show out behind the village at 32.6 km, and a wide paddy by the line there.
+    const { fire, numbers } = setUp(NIGHT, 42);
+    let strokes = 0;
+    for (let t = 0; t < 60; t += 0.5) {
+      fire.update(32_340, t);
+      for (const n of numbers().filter((n) => glowShape(n[3]!) === GLOW.strokes)) {
+        strokes++;
+        expect(landUseAt(42, 32_340 + (n[4]! + n[5]!) / 2, -(n[6]! + n[7]!) / 2)?.kind).toBe('paddy');
+      }
+    }
+    expect(strokes).toBeGreaterThan(30);
   });
 
   it('is calmer under reduced motion', () => {
