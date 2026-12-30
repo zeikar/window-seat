@@ -9,6 +9,10 @@ import { postersPrinted, SMALL_VIEWPORT } from './views';
 // The on-screen controls, the keyboard, the auto-hide, the Wake Lock and reduced motion.
 // Speeds are in m/s on the debug handle; the label shows km/h.
 
+// The page's own elements are what is looked at here, not the picture: drawn small, a quarter of the
+// pixels, so that a slow runner's software WebGL keeps up. A test that needs another size sets it.
+test.use({ viewport: SMALL_VIEWPORT });
+
 const KMH = 1 / 3.6;
 
 const collectErrors = (page: Page): string[] => {
@@ -194,8 +198,7 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
     if (msg.type() === 'error') errors.push(msg.text());
   });
   // Counts only, which do not depend on the canvas's size: draw small, so the frames of High
-  // and Ultra between the presses stay cheap on SwiftShader (#78).
-  await page.setViewportSize(SMALL_VIEWPORT);
+  // and Ultra between the presses stay cheap on SwiftShader (#78): the file's own size.
   await page.goto('./?seed=7&freeze=500&quality=low');
   await started(page);
   await postersPrinted(page);
@@ -260,7 +263,6 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
 test('the settings menu picks the quality, moves by the arrows and persists the choice', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
-  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500');
   await started(page);
   const gear = page.locator('#settings-button');
@@ -330,7 +332,6 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
 
 test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins over it', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.setViewportSize(SMALL_VIEWPORT);
   // Frozen: no time passes, so auto holds the golden hour and a choice comes all at once. How the day
   // passes, and how a choice comes while riding, are held in src/sim/DayClock.test.ts and src/render/PassingDay.test.ts.
   await page.goto('./?seed=7&freeze=500');
@@ -371,7 +372,6 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
 test('the weather is auto, picked in the menu or by W, at once where no time passes, and kept; ?weather= wins over it', async ({ page }) => {
   const errors = collectErrors(page);
   // 640×360: the menu's last sections lie under its fold, and are scrolled to.
-  await page.setViewportSize(SMALL_VIEWPORT);
   // Frozen: auto is clear, whatever the line's weather there. How a choice comes while riding is held in
   // src/sim/Weather.test.ts and src/render/LiveHour.test.ts.
   await page.goto('./?seed=7&freeze=500');
@@ -411,7 +411,6 @@ test('the weather is auto, picked in the menu or by W, at once where no time pas
 
 test('the sound is off until its button or M turns it on; it is kept, and comes back with the first gesture', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.setViewportSize(SMALL_VIEWPORT);
   const FILES = /RideSound|trainWorklet|aboard|crewWorker|stopWorker|outsideWorker/;
   const fetched: string[] = [];
   page.on('request', (request) => void (FILES.test(request.url()) && fetched.push(request.url())));
@@ -515,7 +514,6 @@ test('the sound is off until its button or M turns it on; it is kept, and comes 
 
 test('the settings menu closes on Esc, Tab and a press outside, and stays on screen on a narrow phone', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto('./?seed=7&freeze=500');
   await started(page);
   const gear = page.locator('#settings-button');
@@ -564,7 +562,7 @@ test('the settings menu closes on Esc, Tab and a press outside, and stays on scr
 });
 
 test.describe('a link to here (#255)', () => {
-  test.use({ viewport: SMALL_VIEWPORT, permissions: ['clipboard-read', 'clipboard-write'] });
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
   test('the menu copies it, and it begins the ride at that place, in that hour and weather', async ({ page }) => {
     const errors = collectErrors(page);
@@ -618,7 +616,6 @@ test.describe('a link to here (#255)', () => {
 });
 
 test.describe('a link made at a station (#275)', () => {
-  test.use({ viewport: SMALL_VIEWPORT });
   const SEED = 3735928559;
   const opened = async (page: Page, at: number): Promise<void> => {
     await page.goto(`./?seed=${SEED}&at=${at}&weather=clear`);
@@ -1048,7 +1045,6 @@ test.describe('reduced motion', () => {
     // so the 80 frames of the two rides along it stay cheap on SwiftShader (#78): a pole's place
     // is a fraction of the canvas, the same at any size of the same aspect.
     const url = './?seed=7&freeze=1000';
-    await page.setViewportSize(SMALL_VIEWPORT);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(url);
     await started(page);
@@ -1153,6 +1149,7 @@ test('the credit links to the hub, shows and hides with the controls, and stands
 });
 
 test('screenshot with the controls shown', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('./');
   await started(page);
   await page.mouse.move(640, 360);

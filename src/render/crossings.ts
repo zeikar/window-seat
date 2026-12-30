@@ -370,6 +370,7 @@ function signalAssembly(kit: SignalKit): SignalAssembly {
   arm.name = 'crossing-arm';
   pivot.add(arm, createOutline(arm, kit.outline));
   const outline = createOutline(post, kit.outline);
+  outline.name = 'outline-crossing-post';
   group.add(post, outline, lit[0], lit[1], unlit[0], unlit[1], pivot);
   group.visible = false;
   const assembly: SignalAssembly = { group, post: [post, outline], lit, unlit, pivot };

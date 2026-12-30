@@ -63,6 +63,7 @@ function paddyInView() {
 
 test('frozen on a bridge, the lower part of the window shows the river below', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
+  await page.setViewportSize(SMALL_VIEWPORT);
   const at = riverCrossing();
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
@@ -95,6 +96,7 @@ test('frozen on the coast, the sea meets the sky at the horizon', async ({ page 
   const at = coastCore();
   expect(at).toBeGreaterThan(0);
   // Ungraded: the sky's and the sea's own colours, one against the other.
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto(`./?seed=7&freeze=${at}&${UNGRADED}`);
   await ready(page);
   expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).coast, at)).toBe(1);

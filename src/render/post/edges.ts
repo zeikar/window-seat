@@ -1,4 +1,4 @@
-import { AddEquation, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, ZeroFactor, type PerspectiveCamera } from 'three';
+import { AddEquation, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, SrcAlphaFactor, ZeroFactor, type PerspectiveCamera, type Vector3 } from 'three';
 import {
   EDGE_CONCAVE,
   EDGE_CREASE_FROM_DEG,
@@ -7,6 +7,7 @@ import {
   EDGE_FADE_NEAR_M,
   EDGE_FOLIAGE,
   EDGE_JUMP_TAN,
+  EDGE_LIGHT,
   EDGES_PARAM,
 } from '../../config';
 
@@ -61,12 +62,23 @@ export function inkLens(camera: PerspectiveCamera, width: number, height: number
   return [0.5 * height * e[5]!, 0.5 * width * (1 - e[8]!), 0.5 * height * (1 - e[9]!)];
 }
 
+/**
+ * Which way on the screen the light falls from, seen by `camera`, for `uInkSun`: along it and up it (each how far
+ * an edge turned that way takes it, 0–1), a low sun's share of the sky's light on what looks up included.
+ */
+export function inkSun(camera: PerspectiveCamera, sun: Readonly<Vector3>, target: Vector3): Vector3 {
+  const e = camera.matrixWorldInverse.elements;
+  const x = e[0]! * sun.x + e[4]! * sun.y + e[8]! * sun.z;
+  const y = e[1]! * sun.x + e[5]! * sun.y + e[9]! * sun.z;
+  return target.set(Math.min(Math.max(x * EDGE_LIGHT.side, -1), 1), Math.min(Math.max(y * EDGE_LIGHT.top, -1), 1), target.z);
+}
+
 const glslFloat = (value: number): string => (Number.isInteger(value) ? value.toFixed(1) : String(value));
 const glslCos = (deg: number): string => glslFloat(Math.cos((deg * Math.PI) / 180));
 
 /**
  * `inkLine(coverage)`: how much ink (0–1) this pixel takes, given its mask (1 − the image's
- * alpha). Reads the image as `tDiffuse` and the scene's depth as `tDepth`, `cameraNear` and
+ * alpha), and how much of it a low sun turns to light (Palette.edgeLight). Reads the image as `tDiffuse` and the scene's depth as `tDepth`, `cameraNear` and
  * `cameraFar`, the final pass's names.
  */
 export const EDGES_GLSL = /* glsl */ `
@@ -74,6 +86,8 @@ export const EDGES_GLSL = /* glsl */ `
   uniform vec3 uInkShadowTint;
   // Focal length and principal point (px).
   uniform vec3 uInkLens;
+  // Which way on the screen the light comes from, and how strongly it lights an edge: 0 for none.
+  uniform vec3 uInkSun;
 
   float inkInverseDepth(const in ivec2 texel) {
     float d = texelFetch(tDepth, texel, 0).r;
@@ -130,28 +144,38 @@ export const EDGES_GLSL = /* glsl */ `
     return max(1.0 - abs(at), 0.0) * sign(bend);
   }
 
-  float inkLine(const in float coverage) {
+  // How open the space is past a silhouette: only far beyond it is the light's way to the edge free.
+  float inkOpen(const in float beyond, const in float near) {
+    return 1.0 - smoothstep(${glslFloat(EDGE_LIGHT.open[0])}, ${glslFloat(EDGE_LIGHT.open[1])}, beyond / near);
+  }
+
+  // The ink's share of this pixel, and how much of that is no ink but the light of a low sun, on the
+  // side of a thing turned to it.
+  vec2 inkLine(const in float coverage) {
     ivec2 last = textureSize(tDepth, 0) - 1;
     ivec2 p = ivec2(gl_FragCoord.xy);
     float w0 = inkInverseDepth(p);
     float nearest = w0;
     vec2 silhouette, crossing, own, other;
+    float lit = 0.0;
     for (int axis = 0; axis < 2; axis++) {
       ivec2 s = axis == 0 ? ivec2(1, 0) : ivec2(0, 1);
       ivec2 a = max(p - 2 * s, ivec2(0)), b = max(p - s, ivec2(0)), c = min(p + s, last), d = min(p + 2 * s, last);
       vec4 w = vec4(inkInverseDepth(a), inkInverseDepth(b), inkInverseDepth(c), inkInverseDepth(d));
       vec4 t = 1.0 - vec4(texelFetch(tDiffuse, a, 0).a, texelFetch(tDiffuse, b, 0).a, texelFetch(tDiffuse, c, 0).a, texelFetch(tDiffuse, d, 0).a);
       nearest = max(nearest, max(w.y, w.z));
-      silhouette[axis] = max(
-        inkSilhouette(w.x, vec4(w.y, w0, w.z, w.w), vec4(t.y, coverage, t.z, t.w)),
-        inkSilhouette(w.w, vec4(w.z, w0, w.y, w.x), vec4(t.z, coverage, t.y, t.x))
-      );
+      float ahead = inkSilhouette(w.x, vec4(w.y, w0, w.z, w.w), vec4(t.y, coverage, t.z, t.w));
+      float back = inkSilhouette(w.w, vec4(w.z, w0, w.y, w.x), vec4(t.z, coverage, t.y, t.x));
+      silhouette[axis] = max(ahead, back);
+      vec2 turned = max(vec2(uInkSun[axis], -uInkSun[axis]), 0.0) * uInkSun.z;
+      lit = max(lit, max(turned.x * ahead * inkOpen(w.w, w0), turned.y * back * inkOpen(w.x, w0)));
       float ownSlope, otherSlope;
       crossing[axis] = inkCrossing(w, w0, t, ownSlope, otherSlope);
       own[axis] = ownSlope;
       other[axis] = otherSlope;
     }
     float line = min(length(silhouette), 1.0);
+    lit = min(lit, line);
 
     float crease = abs(crossing.x) > abs(crossing.y) ? crossing.x : crossing.y;
     if (crease != 0.0) {
@@ -162,7 +186,7 @@ export const EDGES_GLSL = /* glsl */ `
       float fold = 1.0 - smoothstep(${glslCos(EDGE_CREASE_FULL_DEG)}, ${glslCos(EDGE_CREASE_FROM_DEG)}, dot(here, beyond));
       line = max(line, fold * (crease > 0.0 ? crease : -crease * ${glslFloat(EDGE_CONCAVE)}));
     }
-    return line * (1.0 - smoothstep(${glslFloat(EDGE_FADE_NEAR_M)}, ${glslFloat(EDGE_FADE_FAR_M)}, 1.0 / nearest));
+    return vec2(line, lit) * (1.0 - smoothstep(${glslFloat(EDGE_FADE_NEAR_M)}, ${glslFloat(EDGE_FADE_FAR_M)}, 1.0 / nearest));
   }
 #endif
 `;

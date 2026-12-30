@@ -23,6 +23,7 @@ export const HOUR_FIELDS = {
   ramp: 'ramp',
   rampSoft: 'number',
   rimIntensity: 'number',
+  edgeLight: 'number',
   specularIntensity: 'number',
   cloudSun: 'number',
   cloudShade: 'colour',
@@ -41,6 +42,9 @@ export const HOUR_FIELDS = {
   hazeSunward: 'colour',
   fogFalloff: 'number',
   fogMax: 'number',
+  mist: 'number',
+  mistAway: 'colour',
+  mistSunward: 'colour',
   aoTint: 'colour',
   aoStrength: 'number',
   bloomStrength: 'number',
@@ -88,6 +92,7 @@ export const HOUR_FIELDS = {
   cabinLamp: 'number',
   cabinSun: 'colour',
   cabinSunLevel: 'number',
+  cabinGlow: 'number',
   cabinPile: 'colour',
   cabinGilt: 'colour',
   cabinSky: 'colour',
@@ -111,6 +116,7 @@ export const HOUR_FIELDS = {
   glassDark: 'number',
   paneSky: 'colour',
   cloudCover: 'number',
+  cloudTorn: 'number',
   cloudShadow: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
 

@@ -4,8 +4,10 @@ import {
   CROSSING_BARRIER_PIVOT_HEIGHT,
   CROSSING_BLINK_PERIOD_S,
   CROSSING_LAMP_HEIGHT,
+  CRUISE_SPEED,
 } from '../src/config';
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../src/world/crossings';
+import { nextFeature } from '../src/world/line';
 import { RENDER_WAIT } from './timing';
 import { UNGRADED } from './views';
 
@@ -49,10 +51,7 @@ const isStripe = ([r, g, b]: Pixel): boolean =>
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
   await page.setViewportSize({ width: 1280, height: 720 });
-  // On Low, to ask where the crossing is.
-  await page.goto('./?seed=7&freeze=0&quality=low');
-  await ready(page);
-  const crossing = await page.evaluate(() => window.__windowSeat!.nextFeature('crossing', 0));
+  const crossing = nextFeature(7, 'crossing', 0);
   expect(crossing?.kind).toBe('crossing');
   if (crossing?.kind !== 'crossing') return;
   const signal = crossingSignal(crossing.roadStart, crossing.roadEnd);
@@ -61,7 +60,7 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   // riding on (at the ride's speed, which holds: no station is near) carries it as far right of
   // the middle (the train travels towards frame left), still in the window, and the train is
   // passing the crossing all the while.
-  const speed = await page.evaluate(() => window.__windowSeat!.speed);
+  const speed = CRUISE_SPEED;
   const halfPeriod = CROSSING_BLINK_PERIOD_S / 2;
   const at = (signal.postX + signal.tipX) / 2 - (halfPeriod * speed) / 2;
   // Ungraded: the arm's stripes, the lamps and the fields are told apart by their colours.

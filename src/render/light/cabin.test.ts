@@ -2,11 +2,11 @@ import { PerspectiveCamera, PlaneGeometry, Vector3, type Mesh, type ShaderMateri
 import { describe, expect, it } from 'vitest';
 import { BLOOM, CABIN_SUN, CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TRAIN_WINDOW_PITCH_M } from '../../config';
 import { CABIN } from '../../materials';
-import { GOLDEN_HOUR } from '../../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from '../../palette';
 import { getBakedTextures } from '../bake';
 import { BENCH, CABIN_OPENING, Carriage, POLES, WINDOW } from '../Carriage';
 import { createLook } from '../surface';
-import { benchSun, CABIN_OPEN, CabinLight, cabinOpenness, cabinSunlight, shadeContacts, type CabinWall } from './cabin';
+import { benchSun, CABIN_OPEN, CabinLight, cabinOpenness, cabinPast, cabinSunlight, shadeContacts, thrownSun, type CabinWall } from './cabin';
 
 const DEG = Math.PI / 180;
 const WALL_Z = -CARRIAGE_WALL_LATERAL;
@@ -119,6 +119,21 @@ describe('the sun through the window', () => {
     expect(benchSun(low, new Vector3()).distanceTo(low)).toBe(0);
   });
 
+  it('is thrown back by the panes across the aisle on its own bearing, from behind and low, onto the backs of the seats (#303)', () => {
+    const back = thrownSun(golden, new Vector3());
+    expect(back.length()).toBeCloseTo(1, 9);
+    expect(back.z).toBeGreaterThan(0);
+    expect(back.x / back.z).toBeCloseTo(golden.x / -golden.z, 6);
+    expect(Math.asin(back.y) / DEG).toBeCloseTo(CABIN.thrown.deg, 6);
+    // Some of the backs lie in it, and some do not.
+    const backs = Array.from({ length: 60 }, (_, i) => lit(-3 + i * 0.1, 0.6, WALL_Z + 0.2, back));
+    expect(Math.max(...backs)).toBeGreaterThan(0.95);
+    expect(Math.min(...backs)).toBe(0);
+    // Only the clear golden hour has it.
+    expect(GOLDEN_HOUR.cabinGlow).toBe(1);
+    for (const hour of [SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(hour.cabinGlow).toBe(0);
+  });
+
   it('is softer the farther its shadow falls', () => {
     const width = (z: number): number => {
       let soft = 0;
@@ -180,6 +195,25 @@ describe('the sun through the window', () => {
     // One end of the bench before the other.
     const [left, right] = [-1.4, -0.4].map((x) => cabinSunlight(CABIN_OPENING, new Vector3(x, BENCH.cushionTop, WALL_Z + 0.4), sun, false, { from: sun.x * 3, to: 40, z: -2.6, out: 1, along: 0.2 }));
     expect(Math.abs(left! - right!)).toBeGreaterThan(0.3);
+  });
+
+  it('is thrown back whole while another train is beyond the window, and eases as its end comes over (#303)', () => {
+    // The way the shader follows it out: on the backs of the seats, to where the sun stands.
+    const back = thrownSun(golden, new Vector3());
+    const came = new Vector3(back.x, back.y, -back.z);
+    const seat = (x: number): Vector3 => new Vector3(x, 0.6, WALL_Z + 0.2);
+    const train = (to: number) => ({ from: to - 160, to, z: -2.6, out: 1, along: 0.35 });
+    // In the shader's range, 30 m off, it takes nothing yet, from the backs or from the wall the light streams over.
+    for (const x of [-3, 0, 3]) for (const to of [-34, -30, -20]) expect(cabinPast(seat(x), came, train(to))).toBe(1);
+    let last = 1;
+    let step = 0;
+    for (let to = -20; to < 40; to += 0.1) {
+      const now = cabinPast(seat(0), came, train(to));
+      step = Math.max(step, last - now);
+      last = now;
+    }
+    expect(last).toBeCloseTo(0.35, 6);
+    expect(step).toBeLessThan(0.25);
   });
 });
 

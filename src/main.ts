@@ -198,6 +198,7 @@ const engine = new Engine({
   // dev builds) turns them off, to compare and measure. Where they draw, the large objects drop
   // their hulls. The hulls' width is in the viewport's pixels.
   edgeShadowTint: testable && edgesParam(window.location.search) === false ? undefined : look.uniforms.uShadowTint.value,
+  edgeSun: { direction: look.uniforms.uSunDir.value, color: look.uniforms.uSunColor.value, strength: look.uniforms.uEdgeLight },
   onDepthEdgesChange: (on) => setDepthEdges(look, on),
   onResize: (width, height, pixelRatio) => setOutlineViewport(look, width, height, pixelRatio),
   palette: look.palette,
@@ -272,7 +273,7 @@ const sound = new SoundSetting({
 });
 sound.paused = engine.paused || frozen !== null;
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
-world.birds.still = world.fireworks.calm = world.seaLight.still = motion.reduced;
+world.birds.still = world.fireworks.calm = world.seaLight.still = world.postShade.calm = motion.reduced;
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
@@ -367,7 +368,7 @@ watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);
   engine.setSway(motion.sway);
   world.setPoleDensity(motion.nearDensity);
-  world.birds.still = world.fireworks.calm = world.seaLight.still = reduced;
+  world.birds.still = world.fireworks.calm = world.seaLight.still = world.postShade.calm = reduced;
   clock.crossingM = motion.sunCrossingM;
   engine.redraw();
 });

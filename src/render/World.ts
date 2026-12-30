@@ -9,6 +9,7 @@ import {
   FAR_PLAIN_OUTER,
   FENCE_POST_SPACING,
   KEEP_BEHIND_M,
+  LAND_MIST,
   MIDDLE_BAND_MAX,
   MIDDLE_BUILD_AHEAD_M,
   NEAR_BUILD_AHEAD_M,
@@ -17,6 +18,8 @@ import {
   VIEW_HALF_WIDTH_TAN,
 } from '../config';
 import { LeafLight } from './light/leafLight';
+import { LandShade } from './light/landShade';
+import { PostShade } from './light/postShade';
 import { SeaLight } from './light/seaLight';
 import { assertSeed } from '../sim/random';
 import { generateChunk, generateChunkRidges, type ChunkDescription, type ChunkRidges } from '../world/generate';
@@ -195,7 +198,12 @@ export class World {
   private readonly leaves: LeafLight;
   /** The sun off the water in the carriage, which lies `still` under reduced motion. */
   readonly seaLight: SeaLight;
+  /** The line's poles' shadows in the carriage. */
+  readonly postShade: PostShade;
+  /** The land's shade in the carriage. */
+  private readonly landShade: LandShade;
   private readonly cloudAt: Look['uniforms']['uCloudAt'];
+  private readonly mist: Look['uniforms']['uMist'];
   /** What layers see each frame, rewritten in place. */
   private readonly frame = { distance: 0, time: 0 };
 
@@ -215,7 +223,10 @@ export class World {
     this.kit = createChunkKit(look, textures, this.seed);
     this.leaves = new LeafLight(this.seed, look.uniforms.uLeafAt.value, look.uniforms.uLeafCabin.value);
     this.seaLight = new SeaLight(this.seed, look.uniforms.uSeaCabin.value);
+    this.postShade = new PostShade(this.seed, look.uniforms.uPostCabin.value, look.uniforms.uSunDir.value);
+    this.landShade = new LandShade(look.uniforms.uLandCabin, look.uniforms.uSunDir.value);
     this.cloudAt = look.uniforms.uCloudAt;
+    this.mist = look.uniforms.uMist;
 
     const seed = this.seed;
     this.land = new LandMirror(seed);
@@ -255,6 +266,7 @@ export class World {
           const chunk = generateChunk(seed, k);
           slot.build(chunk);
           this.land.hold(chunk);
+          this.landShade.hold(chunk);
         },
         release: hide,
         place,
@@ -320,8 +332,12 @@ export class World {
     this.mirrorLand(distance);
     this.otherTrain.update(distance);
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
+    // The low mist keeps to the land.
+    this.mist.value.y = distance % LAND_MIST.wrapM;
     this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
     this.seaLight.update(distance, dt, this.cloudAt.value.y);
+    this.postShade.update(distance, dt, this.density);
+    this.landShade.update(distance);
     this.birds.update(distance, this.frame.time);
     this.fireworks.update(distance, this.frame.time);
     advanceWaves(this.kit.groundMaterial, 'paddy', this.frame.time);

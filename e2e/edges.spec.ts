@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, MIDDLE_BAND_MAX } from '../src/config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FOV_DEG, CAMERA_HEIGHT, CHUNK_LENGTH, CRUISE_SPEED, MIDDLE_BAND_MAX } from '../src/config';
 import { generateChunk, polePosition } from '../src/world/generate';
 import { trackRise } from '../src/world/rise';
 import { REFERENCE_SEED as SEED } from './budgets';
@@ -9,7 +9,8 @@ import { openView, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames, watchPr
 // The ink lines (#56), at one device px to the CSS px. At Medium, the depth edges
 // (render/post/edges.ts) against the same frame without them (the debug handle's setDepthEdges,
 // which leaves the hulls they stand in for hidden, so the two differ by the lines alone); and the
-// near pole's inverted hull, at Low and Medium, against the same frame without it.
+// near pole's inverted hull, at Low and Medium, against the same frame without it. The ink is read by
+// day, when it is ink all round; at the golden hour the side turned to the low sun is light (#303).
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -52,6 +53,40 @@ async function freezeAt(page: Page, distance: number, preset: 'low' | 'medium', 
   await waitFrames(page, 2);
   await stopLoop(page);
 }
+
+/**
+ * The pixels a thing's hull makes lighter and golden, and how many of them lie `away` from the sun: with
+ * the thing itself close by on their right, where the golden hour's sun stands, and not on their left.
+ */
+async function goldOf(page: Page, name: 'crossing-post' | 'fence-posts'): Promise<{ gold: number; away: number; body: number }> {
+  return page.evaluate((thing) => {
+    const h = window.__windowSeat!;
+    const { width, height } = h;
+    const whole = h.sampleGrid(width, height);
+    h.setMeshesVisible(`outline-${thing}`, false);
+    const bare = h.sampleGrid(width, height);
+    h.setMeshesVisible(thing, false);
+    const gone = h.sampleGrid(width, height);
+    h.setMeshesVisible(thing, true);
+    h.setMeshesVisible(`outline-${thing}`, true);
+    const differs = (i: number): boolean => [0, 1, 2].some((c) => Math.abs(bare[3 * i + c]! - gone[3 * i + c]!) > 8);
+    let [gold, away, body] = [0, 0, 0];
+    for (let i = 4; i < width * height - 4; i++) {
+      if (differs(i)) body++;
+      const [r, g, b] = [whole[3 * i]!, whole[3 * i + 1]!, whole[3 * i + 2]!];
+      // Light where there was none, and the sun's: ink and what stands behind it are neither.
+      if (r - bare[3 * i]! < 24 || r < 170 || r - b < 60 || g < b) continue;
+      gold++;
+      const near = (side: number): boolean => [1, 2, 3].some((k) => differs(i + side * k));
+      if (near(1) && !near(-1)) away++;
+    }
+    return { gold, away, body };
+  }, name);
+}
+
+/** Where seed 7's crossing at 5.2 km stands in the open window (m), and its fence in the shade of a hill by a portal. */
+const CROSSING_VIEW = 5188;
+const SHADED_FENCE_VIEW = 3374;
 
 for (const view of ['paddies', 'interior'] as const) {
   test(`at Medium, no line falls on the sky, clouds, ridges, wires, water, rice, poles or the carriage: ${view} is byte for byte as without the edges`, async ({ page }) => {
@@ -123,48 +158,52 @@ function clearRidges(distance: number): { at: [number, number, number]; depth: n
 test.describe('at 720p', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test('at Medium, a house’s silhouette is a line of 3 px or less, all but gone far down the hamlet', async ({ page }, testInfo) => {
-    const problems = watchProblems(page);
-    await freezeAt(page, HAMLET_VIEW, 'medium');
-    const { width, height, ink } = await inkOf(page, 'depth edges');
-    const ridges = clearRidges(HAMLET_VIEW);
-    const lines: { depth: number; px: number; peak: number }[] = [];
-    for (const { at, depth } of ridges) {
-      const p = await page.evaluate((q) => window.__windowSeat!.screenPoint(...q), at);
-      expect(p.hidden).toBe(false);
-      const x = Math.round(p.x * width);
-      const y = Math.round(p.y * height);
-      // Down across the ridge from the sky, from a metre above it: the first line met.
-      const metre = height / (2 * depth * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360));
-      const column = Array.from({ length: Math.ceil(2 * metre) }, (_, i) => ink[(y - Math.ceil(metre) + i) * width + x]!);
-      const from = column.findIndex((v) => v > 0.005);
-      const run = from < 0 ? [] : column.slice(from, column.findIndex((v, i) => i > from && v <= 0.005));
-      lines.push({ depth: Math.round(depth), px: run.length, peak: Math.max(0, ...run) });
-    }
-    const detail = JSON.stringify(lines);
-    await testInfo.attach('hamlet', { body: await page.screenshot({ path: testInfo.outputPath('hamlet.png') }), contentType: 'image/png' });
-    const near = lines.filter((l) => l.depth < 60);
-    const far = lines.filter((l) => l.depth > 125);
-    expect(near.length, detail).toBeGreaterThanOrEqual(1);
-    expect(far.length, detail).toBeGreaterThanOrEqual(2);
-    for (const l of lines) expect(l.px, detail).toBeLessThanOrEqual(3);
-    for (const l of near) {
-      expect(l.px, detail).toBeGreaterThanOrEqual(1);
-      expect(l.peak, detail).toBeGreaterThan(0.15);
-    }
-    // The lines are gone at EDGE_FADE_FAR_M (140 m): short of it, a hundredth or two of the colour.
-    for (const l of far) expect(l.peak, detail).toBeLessThan(0.03);
-    expect(problems).toEqual([]);
-  });
+  for (const hour of ['day', 'golden'] as const) {
+    test(`at Medium, a house’s silhouette is a line of 3 px or less, all but gone far down the hamlet, ${hour === 'day' ? 'ink by day' : 'its ridge no ink but light at the golden hour'}`, async ({ page }, testInfo) => {
+      const problems = watchProblems(page);
+      await freezeAt(page, HAMLET_VIEW, 'medium', `&time=${hour}`);
+      const { width, height, ink } = await inkOf(page, 'depth edges');
+      const ridges = clearRidges(HAMLET_VIEW);
+      const lines: { depth: number; px: number; peak: number; ink: number }[] = [];
+      for (const { at, depth } of ridges) {
+        const p = await page.evaluate((q) => window.__windowSeat!.screenPoint(...q), at);
+        expect(p.hidden).toBe(false);
+        const x = Math.round(p.x * width);
+        const y = Math.round(p.y * height);
+        // Down across the ridge from the sky, from a metre above it: the first line met.
+        const metre = height / (2 * depth * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360));
+        const column = Array.from({ length: Math.ceil(2 * metre) }, (_, i) => ink[(y - Math.ceil(metre) + i) * width + x]!);
+        const from = column.findIndex((v) => Math.abs(v) > 0.005);
+        const run = from < 0 ? [] : column.slice(from, column.findIndex((v, i) => i > from && Math.abs(v) <= 0.005));
+        lines.push({ depth: Math.round(depth), px: run.length, peak: Math.max(0, ...run.map((v) => (hour === 'day' ? v : Math.abs(v)))), ink: Math.max(0, ...run) });
+      }
+      const detail = JSON.stringify(lines);
+      await testInfo.attach('hamlet', { body: await page.screenshot({ path: testInfo.outputPath('hamlet.png') }), contentType: 'image/png' });
+      const near = lines.filter((l) => l.depth < 60);
+      const far = lines.filter((l) => l.depth > 125);
+      expect(near.length, detail).toBeGreaterThanOrEqual(1);
+      expect(far.length, detail).toBeGreaterThanOrEqual(2);
+      for (const l of lines) expect(l.px, detail).toBeLessThanOrEqual(3);
+      for (const l of near) {
+        expect(l.px, detail).toBeGreaterThanOrEqual(1);
+        if (hour === 'day') expect(l.peak, detail).toBeGreaterThan(0.15);
+        else expect(l.ink, detail).toBeLessThan(0.1);
+      }
+      // The lines are gone at EDGE_FADE_FAR_M (140 m): short of it, a hundredth or two of the colour.
+      // A line of light stands out more from what it lies on than the ink does.
+      for (const l of far) expect(l.peak, detail).toBeLessThan(hour === 'day' ? 0.03 : 0.06);
+      expect(problems).toEqual([]);
+    });
+  }
 
-  for (const preset of ['low', 'medium'] as const) {
-    test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each`, async ({ page }) => {
+  for (const [preset, hour] of [['low', 'day'], ['medium', 'day'], ['low', 'golden'], ['medium', 'golden']] as const) {
+    test(`at ${preset}, a pole’s outline shows on both sides, 3 px or less each, ${hour === 'day' ? 'ink by day' : 'light on the low sun’s at the golden hour'}`, async ({ page }) => {
       const problems = watchProblems(page);
       // A pole in the open pane left of the first grab pole, against the sky. Without the ambient
       // occlusion, which takes 2% off the pole beside its hull, about what counts as a line here.
       const across = 12 + CAMERA_ACROSS_AISLE;
       const pole = polePosition(SEED, 11);
-      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, '&ao=0');
+      await freezeAt(page, pole - 0.25 * 2 * Math.tan((CAMERA_FOV_DEG * Math.PI) / 360) * (16 / 9) * across, preset, `&ao=0&time=${hour}`);
       const { width, height, ink } = await inkOf(page, 'pole outlines');
       const poles = await page.evaluate(() => window.__windowSeat!.nearPoles(5));
       const at = poles.find((p) => Math.abs(p.x - 0.25) < 0.05);
@@ -179,9 +218,46 @@ test.describe('at 720p', () => {
       for (const side of [left, right]) {
         expect(side.length, detail).toBeGreaterThanOrEqual(1);
         expect(side.length, detail).toBeLessThanOrEqual(3);
-        expect(Math.max(...side.map((i) => row[i]!)), detail).toBeGreaterThan(0.1);
+        // The sun stands off frame right: the edge there takes nothing from what is behind it.
+        if (hour === 'golden' && side === right) expect(Math.max(...side.map((i) => row[i]!)), detail).toBeLessThan(0);
+        else expect(Math.max(...side.map((i) => row[i]!)), detail).toBeGreaterThan(0.1);
       }
       expect(problems).toEqual([]);
     });
   }
+
+  test('at Medium, the light on a crossing’s outlines keeps to the low sun’s side as the train goes by, frame by frame (#303)', async ({ page }) => {
+    const problems = watchProblems(page);
+    const shares: number[] = [];
+    const golds: string[] = [];
+    // Seed 7's crossing in the open window, a frame at cruising speed after another.
+    await page.goto(`./?seed=7&freeze=${CROSSING_VIEW}&quality=medium&time=golden&weather=clear`);
+    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+    await stopLoop(page);
+    for (let i = 0; i < 4; i++) {
+      if (i > 0) await page.evaluate((m) => window.__windowSeat!.fastForward(m, m), CRUISE_SPEED / 60);
+      const sides = await goldOf(page, 'crossing-post');
+      const detail = `frame ${i}: ${JSON.stringify(sides)}`;
+      expect(sides.gold, detail).toBeGreaterThan(40);
+      golds.push(JSON.stringify(sides));
+      // Hardly any of it on an edge that has the thing itself on its sunny side: the lamps' round crowns alone, the
+      // same few pixels in every frame.
+      shares.push(sides.away / sides.gold);
+      expect(shares[i], detail).toBeLessThan(0.08);
+    }
+    expect(Math.max(...shares) - Math.min(...shares), golds.join(' ')).toBeLessThan(0.03);
+    expect(new Set(golds).size, 'the train has moved').toBeGreaterThan(1);
+    expect(problems).toEqual([]);
+  });
+
+  test('at Medium, a fence’s posts take no gold in the shade of a hill, and keep their ink (#303)', async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.goto(`./?seed=7&freeze=${SHADED_FENCE_VIEW}&quality=medium&time=golden&weather=clear`);
+    await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
+    await stopLoop(page);
+    const posts = await goldOf(page, 'fence-posts');
+    expect(posts.body, JSON.stringify(posts)).toBeGreaterThan(200);
+    expect(posts.gold, JSON.stringify(posts)).toBe(0);
+    expect(problems).toEqual([]);
+  });
 });

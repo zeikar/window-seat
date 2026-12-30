@@ -2,6 +2,7 @@ import { BackSide, Color, InstancedMesh, Mesh, NoBlending, ShaderMaterial, Vecto
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
+  EDGE_LIGHT,
   OUTLINE_DARKEN,
   OUTLINE_FADE_FAR_M,
   OUTLINE_FADE_NEAR_M,
@@ -643,6 +644,11 @@ void main() {
   #endif
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
+  // The shape's own turn, before any map stirs it, and how round it is here: how fast it turns over the surface (1/m), 0 on a flat face.
+  vec3 turn = n;
+  // What is thinner than a drawn band, a pipe or a bolt, has none either: it would be a broken line of a pixel's parts.
+  float bend = length(fwidth(turn)) / max(length(fwidth(vWorld)), 1e-6);
+  float round = smoothstep(${EDGE_LIGHT.band.round.map((v) => v.toFixed(2)).join(', ')}, bend) * (1.0 - smoothstep(${EDGE_LIGHT.band.thin.map((v) => v.toFixed(2)).join(', ')}, bend));
   n = surfaceNormal(n);
   // Grown land in a map (LAND) lies in the light of the fields about it.
   bool land = false;
@@ -716,6 +722,9 @@ void main() {
   rim *= rim;
   rim *= smoothstep(-0.1, 0.3, nl) * (0.3 + 0.7 * clamp(dot(-v, l), 0.0, 1.0)) * shadow;
   color += rim * uRim * uRimIntensity * uSunColor * mix(vec3(1.0), base, 0.5);
+  // A low sun's own drawn band, down the side of what is round: a flat face keeps the ramp's light and its colours.
+  float side = uEdgeLight * round * smoothstep(${EDGE_LIGHT.band.from.toFixed(2)}, ${(EDGE_LIGHT.band.from + 0.05).toFixed(2)}, 1.0 - dot(turn, v)) * smoothstep(0.02, 0.1, dot(turn, l)) * shadow;
+  color = mix(color, uSunColor * mix(vec3(1.0), base, 0.45), side * ${EDGE_LIGHT.band.share.toFixed(2)});
 
   // Wet by the rain (render/rain/wet.ts): what lies open to the sky most, and its puddles mirror it.
   if (uWet > 0.0 && uEnvSky > 0.5) {
@@ -958,6 +967,8 @@ export interface ShadeOptions {
   readonly occlusion?: number;
   /** The sun's shadow, 0–1 (default 1: lit, as until #55). */
   readonly shadow?: number;
+  /** How round the shape is there (0–1): where it is, a low sun draws a band down its side (default 0, a flat face). */
+  readonly round?: number;
 }
 
 export function createSurfaceShading(): SurfaceShading {
@@ -1036,6 +1047,10 @@ export function shadeSurface(
     out.rim[c] = rim * sun[c] * (1 + (base[c] - 1) * 0.5);
   }
   out.color.copy(out.diffuse).add(out.specular).add(out.environment).add(out.rim);
+  // A low sun's band down the side of what is round.
+  const { from, share } = EDGE_LIGHT.band;
+  const side = look.uniforms.uEdgeLight.value * (options.round ?? 0) * smoothstep(from, from + 0.05, 1 - ndv) * smoothstep(0.02, 0.1, nl) * shadow * share;
+  for (const c of ['r', 'g', 'b'] as const) out.color[c] += (sun[c] * (1 + (base[c] - 1) * 0.45) - out.color[c]) * side;
   return out;
 }
 
@@ -1104,7 +1119,9 @@ uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
+varying vec3 vNormalW;
 ${NORMAL_GLSL}
+${SHADOW_VERTEX_GLSL}
 
 void main() {
   vec4 local = vec4(position, 1.0);
@@ -1139,6 +1156,8 @@ void main() {
   vec4 moved = clip + along * (width * 2.0 * clip.w / (uOutlineViewport.y * projectionMatrix[1][1]));
   clip.z = moved.z / moved.w * clip.w;
   vWorld = world.xyz;
+  vNormalW = worldNormal;
+  sunShadowVertex(vWorld, worldNormal, -(viewMatrix * world).z);
   gl_Position = clip;
 }
 `;
@@ -1151,13 +1170,22 @@ uniform float uWirePixel;
 varying vec3 vWorld;
 varying vec2 vWire;
 varying float vWood;
+varying vec3 vNormalW;
 uniform vec3 uWireWood;
+uniform float uOutlineSun;
 ${AERIAL_GLSL}
+${SHADOW_FRAGMENT_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
   vec3 color = uOutlineBase * uOutlineDarken * (0.5 + 0.5 * uShadowTint);
   color = mix(color, uWireWood * (0.5 + 0.5 * uShadowTint), vWood);
+  // On what is round, the side turned to a low sun is a line of its light and no ink, but in a cast shadow. The side is the
+  // world's, not the view's, or it would come and go as the thing goes by; and what is flat, whose hull stands off
+  // its corners in broken lines, keeps the ink: its normal is the same all over a face.
+  float gold = uEdgeLight * uOutlineSun * step(1e-4, dot(fwidth(vNormalW), vec3(1.0)));
+  if (gold > 0.0) gold *= smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, dot(normalize(vNormalW), uSunDir));
+  if (gold > 0.0) color = mix(color, uSunColor, gold * sunShadow());
   float alpha = 1.0;
   if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
@@ -1233,6 +1261,8 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
       ...(options.lightColors ? { uShadowTint: options.lightColors.uShadowTint } : {}),
       uOutlineBase: { value: new Color(baseColor) },
       uOutlineDarken: { value: OUTLINE_DARKEN },
+      // What has a light of its own, or none of the sun's, keeps its ink.
+      uOutlineSun: { value: options.lightColors ? 0 : 1 },
       uOutlineWidth: { value: options.width ?? OUTLINE_WIDTH_PX },
       uOutlineViewport: registry.viewport,
       uOutlineFadeNear: { value: OUTLINE_FADE_NEAR_M },
@@ -1246,6 +1276,8 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
     // As opaque as the default, which three would compile apart from the wires' blending.
     blending: NoBlending,
   });
+  // Every hull, and the wires, or they would be a program apart.
+  receiveShadows(look, material);
   if (options.large) {
     registry.largeOutlines.add(material);
     material.visible = !registry.depthEdges;
@@ -1266,6 +1298,7 @@ export function createOutlineMaterial(look: Look, baseColor: number, options: Ou
 export function createWireMaterial(look: Look, baseColor: number, wood = baseColor): ShaderMaterial {
   const material = createOutlineMaterial(look, baseColor);
   material.uniforms.uOutlineDarken!.value = 1;
+  material.uniforms.uOutlineSun!.value = 0;
   material.uniforms.uWirePixel = registryOf(look).targetPixel;
   material.uniforms.uWireWood!.value = new Color(wood);
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });

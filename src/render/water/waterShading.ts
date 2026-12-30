@@ -180,6 +180,19 @@ vec3 waterShade(vec2 slope, vec3 ray, vec3 body, vec4 finish, vec4 mirror, float
   #ifdef CLOUD_WASH
     // Behind a grove neither the sun nor the moon lays a path.
     lit *= uLandOpen;
+    // The path of a low sun beyond the window's edge reaches into it on still water too, in level strokes of gold, closer set towards it.
+    if (uEdgeLight > 0.0) {
+      // Two rows out of step, so that none is like the next, broken along by the waves; and how much of one a pixel spans, taken before any other way out, as derivatives must be.
+      float row = ${f(dash.still.rows)} * log2(max(-ray.z, 1.0)) + ${f(path.waver)} * (glinting.x - glinting.y);
+      float level = 0.5 + 0.28 * sin(row) + 0.22 * sin(1.63 * row + 2.0 - 60.0 * glinting.x) + ${f(dash.still.broken)} * (glinting.x + glinting.y);
+      float grain = fwidth(level);
+      if (sunward > ${f(dash.still.from)}) {
+        float open = ${f(dash.still.open)} * smoothstep(${f(dash.still.from)}, ${f(dash.still.full)}, sunward) * smoothstep(${f(dash.still.nearM[0])}, ${f(dash.still.nearM[1])}, dist);
+        // Its edge is soft by a pixel at least, and it is gone where it is thinner than one.
+        float stroke = smoothstep(1.0 - open, 1.0 - open + max(${f(dash.still.soft)}, grain), level) * (1.0 - smoothstep(${f(dash.still.grain[0])}, ${f(dash.still.grain[1])}, grain));
+        color += uSunGlow * (${f(dash.still.level)} * uEdgeLight * lit * stroke * (1.0 - smoothstep(${f(dash.still.goneM[0])}, ${f(dash.still.goneM[1])}, dist)));
+      }
+    }
   #endif
   if (sunward > 0.0 || allRound > 0.0) {
     vec3 h = uSunDir - dir;

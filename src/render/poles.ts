@@ -135,6 +135,10 @@ function cableBoxGeometry(): BufferGeometry {
   coil.translate(POLE_RADIUS + 0.2, height - 0.32, z);
   parts.push(paint(coil, POLE_FITTINGS.cable));
   const pipe = seen([[0.032, -TRACK_RISE_MAX_M], [0.032, height]], 2);
+  // It is lit as the shaft it lies on: its own side towards that is always in the shaft's shade, and thinner than the shadow
+  // map can tell, so a low sun drew a broken line of light down it.
+  const facing = pipe.getAttribute('normal');
+  for (let i = 0; i < facing.count; i++) facing.setXYZ(i, 0.5, 0, Math.sqrt(0.75));
   pipe.translate(POLE_RADIUS * 0.75, 0, POLE_RADIUS * 0.75);
   parts.push(paint(pipe, POLE_FITTINGS.steel));
   // The plate wrapped round the shaft: white, a coloured band across its foot.

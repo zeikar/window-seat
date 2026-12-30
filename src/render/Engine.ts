@@ -22,6 +22,7 @@ import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
 import { createGradeUniforms, type GradeParams, type GradeUniforms, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './post/grade';
 import { GradeLut } from './post/lut';
+import type { EdgeSun } from './post/FinalPass';
 import { type AoLook, PostChain, type RenderPath, type ShaftLook } from './post/PostChain';
 import { threeToneMapping, type ToneMappingName } from './post/toneMapping';
 import { AUTO_PRESET, PRESETS, type QualityPreset } from './quality';
@@ -101,6 +102,8 @@ export interface EngineOptions {
    * none (`?edges=0`, to compare and measure).
    */
   readonly edgeShadowTint?: Color;
+  /** The low sun that lights the edges turned to it (render/post/FinalPass.ts); none where left out. */
+  readonly edgeSun?: EdgeSun;
   /**
    * Called when a preset change turns the depth-edge lines on or off (and at construction where
    * the first preset has them), before anything is drawn: the large objects' hulls give way to
@@ -183,6 +186,7 @@ export class Engine {
   private lut: GradeLut | null = null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
   private readonly edgeShadowTint: Color | undefined;
+  private readonly edgeSun: EdgeSun | undefined;
   private readonly onDepthEdgesChange: ((on: boolean) => void) | undefined;
   private readonly onViewport: ((width: number, height: number, pixelRatio: number) => void) | undefined;
   private depthEdgesOn = false;
@@ -227,6 +231,7 @@ export class Engine {
     this.setHour(options.palette);
     this.onRenderPathChange = options.onRenderPathChange;
     this.edgeShadowTint = options.edgeShadowTint;
+    this.edgeSun = options.edgeSun;
     this.onDepthEdgesChange = options.onDepthEdgesChange;
     this.onViewport = options.onResize;
     this.uploads = options.uploads;
@@ -589,6 +594,7 @@ export class Engine {
         bloomStrength: this.bloomStrength ?? undefined,
         shaftLook: this.shaftLook ?? undefined,
         edgeShadowTint: this.edgeShadowTint,
+        edgeSun: this.edgeSun,
       });
     }
     this.chain?.setAo(this.aoLook ? settings.gtao : null);

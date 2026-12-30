@@ -606,6 +606,7 @@ export const CABIN_OPENING: CabinOpening = {
   backZ: WALL_Z + BENCH.backTopRadius * 0.9,
   seatTop: BENCH.cushionTop,
   seatZ: WALL_Z + BENCH.cushionFront - 0.1,
+  poles: [POLES.x[0], POLES.x[1], WALL_Z + POLES.out],
 };
 
 /**

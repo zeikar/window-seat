@@ -26,6 +26,7 @@ import {
   CLOUD_LANES,
   CLOUD_LIGHT_BODY,
   CLOUD_LIGHT_EDGE,
+  CLOUD_ROSE,
   CLOUD_LIGHT_TOP,
   CLOUD_SHADOW,
   CLOUD_SUN_CLEARANCE_DEG,
@@ -179,6 +180,12 @@ void main() {
     gl_Position = vec4(2.0);
     return;
   }
+  // The torn ones are there as far as the hour has them.
+  bool torn = int(aPlace.w) == ${CLOUD_LANES.findIndex((lane) => lane.torn)};
+  if (torn && uCloudTorn <= 0.0) {
+    gl_Position = vec4(2.0);
+    return;
+  }
   float soft = rain || tile >= ${FIRST_SHRED} ? 1.0 : 0.0;
   vec2 trim = uTrim[tile * ${CLOUD_COLUMNS + 1} + int(uv.x * ${CLOUD_COLUMNS}.0 + 0.5)];
   vec2 at = vec2(uv.x, mix(trim.x, trim.y, uv.y));
@@ -217,8 +224,12 @@ void main() {
     if (tile >= ${FIRST_SHRED}) vUp.y = 9.0;
     vLook = vec3(0.0, vLook.y / aLook.y * smoothstep(aLook.x, aLook.x + ${glsl(CLOUD_CLOSE_OVER)}, uOvercast), 2.0 + clamp(aLook.y + 0.035 * (9.0 - up), 0.0, 1.0));
   }
+  else if (torn) {
+    vLook.y *= uCloudTorn;
+    vLook.z = 0.75;
+  }
   // Those of a clear sky go behind them.
-  else vLook.y *= 1.0 - smoothstep(${CLOUD_GONE_BY.map(glsl).join(', ')}, uOvercast);
+  if (!rain) vLook.y *= 1.0 - smoothstep(${CLOUD_GONE_BY.map(glsl).join(', ')}, uOvercast);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
   vAir = mix(behind, uCloudHaze, ${glsl(CLOUD_HAZE.tint)});
   float sunward = max(toSun, 0.0);
@@ -251,6 +262,8 @@ void main() {
     // A heap's foot sinks into the air over the horizon, more here and less there.
     cover *= ${eased(-0.3, 1.9, 'vUp.y + 1.6 * t.b - 0.64')} * ${eased(-0.65, -0.1, 'vUp.y')};
   }
+  bool torn = vLook.z > 0.5 && vLook.z < 0.9;
+  if (torn) cover = eased((t.a - 0.14) * 3.2);
   bool rain = vLook.z > 1.5;
   if (rain) {
     // All soft, its foot too: one mass passes into the next.
@@ -272,9 +285,12 @@ void main() {
       color = mix(color, uCloudTop, ${eased(0.7, 1, 'tone')});
     } else {
       color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.42, 't.b')});
-      color = mix(color, uCloudEdge, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
+      // Low down, and on a torn one, which is thin enough for the low sun to colour it from below, the light's edge is rosy.
+      vec3 rose = mix(uCloudEdge, uCloudShade, ${glsl(CLOUD_ROSE.share)} * uCloudTorn * (torn ? 1.0 : 1.0 - ${eased(CLOUD_ROSE.upDeg[0], CLOUD_ROSE.upDeg[1], 'vUp.y')}));
+      color = mix(color, rose, ${eased(CLOUD_LIGHT_EDGE[0], CLOUD_LIGHT_EDGE[1], 'light')});
       color = mix(color, uCloudLit, ${eased(CLOUD_LIGHT_BODY[0], CLOUD_LIGHT_BODY[1], 'light')});
       color = mix(color, uCloudTop, ${eased(CLOUD_LIGHT_TOP[0], CLOUD_LIGHT_TOP[1], 'light')});
+      if (torn) color = mix(color, rose, 0.7 * (1.0 - ${eased(0.35, 0.6, 'light')}));
     }
     // Towards the sun it shines through what is thin: the outline burns.
     color += vBurn * (1.0 - t.a);
