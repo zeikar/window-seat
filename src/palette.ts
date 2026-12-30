@@ -1230,7 +1230,7 @@ export type FireworkLight = keyof typeof FIREWORK_LIGHTS;
  */
 export const GLASS_REFLECTION_MAX_OPACITY = 0.08;
 /** The same by night, over an open view, where the outside is not black and the ghost has to stand on it. */
-export const GLASS_REFLECTION_NIGHT_OPACITY = 0.065;
+export const GLASS_REFLECTION_NIGHT_OPACITY = 0.045;
 
 /**
  * The advertisements' inks (render/posters/sheets.ts): a table for each sheet, and `print`, what all of
