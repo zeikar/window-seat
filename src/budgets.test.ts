@@ -40,6 +40,7 @@ import {
   REFERENCE_SEED,
   SKY_LIGHT_ADDS,
   SKY_LIGHT_RENDER_TARGETS,
+  START_PROGRAMS,
   SURFACE_PROGRAMS,
   REFERENCE_VIEWS,
   referenceQuery,
@@ -209,15 +210,15 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1.2, 2, 2.08, 2.08]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1, 1.56, 1.64, 1.64]);
     expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.92, 3.34, 3.42]);
     // High and Ultra hold the maps, the clouds, the post (bloom and the shafts), the sky light, the
     // grass (#64) and the leaf cards (#65), less the near band's (#67), the carriage's (#66) and the
-    // painted sky's (#134): 49 programs at every view; and the grade's LUT (#59) and every texture
+    // painted sky's (#134): 49 programs at every view, less the lighter start's (#316); and the grade's LUT (#59) and every texture
     // from the first frame (#42): 38 textures at the interior on High, 39 on Ultra.
     for (const view of NAMES) {
-      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(49);
-      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(49);
+      expect(RENDER_BUDGETS.high[view].programs, view).toBeGreaterThanOrEqual(49 + START_PROGRAMS.high);
+      expect(RENDER_BUDGETS.ultra[view].programs, view).toBeGreaterThanOrEqual(49 + START_PROGRAMS.ultra);
     }
     expect(RENDER_BUDGETS.high.interior.textures).toBeGreaterThanOrEqual(38);
     expect(RENDER_BUDGETS.ultra.interior.textures).toBeGreaterThanOrEqual(39);
@@ -230,10 +231,10 @@ describe('render budgets', () => {
     expect(SKY_LIGHT_RENDER_TARGETS.low).toBe(0);
   });
 
-  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136), the rain (#190) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
+  it('fit #51’s baked maps, #60’s cloud layers, #58’s bloom, the sky light (#54), the grass (#64), the painted trees (#136), the rain (#190), the lighter start (#316) and the grade’s LUT (#59) on Medium, the preset nearest its budget: its programs and textures with them within its factors, and the factors no higher than needed', () => {
     const bloom = bloomAdds(QUALITY_PRESETS.medium.bloom.levels);
     const programs = (view: FirstViewName): number =>
-      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + RAIN_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs;
+      MEDIUM_BEFORE_MAPS[view].programs + MAPS_ADDS.programs + bloom.programs + SKY_LIGHT_ADDS[view].programs + GRASS_PROGRAMS + TREE_PROGRAMS + RAIN_PROGRAMS + NEAR_BAND_PROGRAMS + CARRIAGE_PROGRAMS + PAINTED_SKY_ADDS.programs + START_PROGRAMS.medium;
     const textures = (view: FirstViewName): number =>
       MEDIUM_BEFORE_MAPS[view].textures + MAPS_ADDS.textures + CLOUD_LAYERS_TEXTURES[view] + bloom.textures + SKY_LIGHT_ADDS[view].textures + GRADE_LUT_ADDS.textures + FIRST_FRAME_TEXTURES[view] + PAINTED_SKY_ADDS.textures + TREE_TEXTURES;
     for (const view of FIRST_NAMES) {
@@ -320,7 +321,7 @@ describe('render budgets', () => {
     }
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
-    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1.2, textures: 1.25, renderTargets: 0 });
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {
@@ -333,7 +334,7 @@ describe('render budgets', () => {
       expect(SURFACE_PROGRAMS.outputs[preset], preset).toBe(QUALITY_PRESETS[preset].renderPath === 'direct' ? 2 : 1);
       expect(added, preset).toBeGreaterThanOrEqual(0);
       expect(added, preset).toBeLessThanOrEqual((SURFACE_PROGRAMS.combinations[preset] - 1) * 2 * SURFACE_PROGRAMS.outputs[preset]);
-      for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
+      for (const view of NAMES) expect(SURFACE_PROGRAMS.after[preset] + START_PROGRAMS[preset], `${preset} ${view}`).toBeLessThanOrEqual(RENDER_BUDGETS[preset][view].programs);
     }
     // Before #50, the programs were the pre-epic baseline's on Low (its path then).
     expect(SURFACE_PROGRAMS.before.low).toBe(PRE_EPIC_BASELINE.counts.paddies.programs);

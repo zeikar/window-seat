@@ -1,4 +1,4 @@
-import { BackSide, Color, InstancedMesh, Mesh, NoBlending, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type PerspectiveCamera, type Texture } from 'three';
+import { BackSide, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, NoBlending, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type Material, type PerspectiveCamera, type Texture } from 'three';
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
@@ -1305,6 +1305,22 @@ export function createWireMaterial(look: Look, baseColor: number, wood = baseCol
   material.uniforms.uWireWood!.value = new Color(wood);
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
   return material;
+}
+
+/** Where every {@link createSingle} stands: in its own place. One buffer for them all. */
+const IN_PLACE = new InstancedBufferAttribute(new Float32Array(new Matrix4().elements), 16);
+
+/**
+ * A mesh that stands once, drawn as one instance: in the program of its material's instanced meshes. Drawn plainly,
+ * three would compile the same again without the instance, a good part of a page's start for each. It is culled by
+ * the geometry's own bounds, as a plain mesh is, so refill them in place.
+ */
+export function createSingle<M extends Material>(geometry: BufferGeometry, material: M): InstancedMesh<BufferGeometry, M> {
+  const mesh = new InstancedMesh(geometry, material, 1);
+  mesh.instanceMatrix = IN_PLACE;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  mesh.boundingSphere = geometry.boundingSphere;
+  return mesh;
 }
 
 /**

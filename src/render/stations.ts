@@ -33,7 +33,7 @@ import { MAX_STATION_PROPS, type StationBoardProp } from '../world/stations';
 import type { FeatureLayer, LayerContext, LayerFactory, LayerKind } from './ChunkBuilder';
 import { STATION_FONT_FAMILY, STATION_FONT_WEIGHT, stationFontLoaded } from './fonts';
 import { FACE_GAP_M, MAX_STATION_QUADS, STATION_LAMPS, TrimWriter, writeStation, type StationParts } from './stationMesh';
-import { createOutlineMaterial, createSurfaceMaterial, type Look } from './surface';
+import { createOutlineMaterial, createSingle, createSurfaceMaterial, type Look } from './surface';
 
 /*
  * The stations (#27, #69): a near-band feature layer drawing the props world/stations.ts places
@@ -283,7 +283,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
       return m;
     };
     this.trim = add('station-trim', new InstancedMesh(geometry, kit.trim, 1));
-    this.hull = add('', new Mesh(geometry, kit.outline));
+    this.hull = add('', createSingle(geometry, kit.outline));
     this.trim.onBeforeRender = () => this.drawFirst(writer.count);
     this.hull.onBeforeRender = () => this.drawFirst(this.parts.outlined);
     // The shadow maps leave out the laid surfaces and the thin fittings, whose shadows nobody sees.

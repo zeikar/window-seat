@@ -33,7 +33,7 @@ import type { MachineMake } from './fronts/machines';
 import type { GroundKind } from './roads';
 import { flatCell, paintCell } from './stationAtlas';
 import { PLINTH_M, STATION_LAMP_KIND, STATION_LAMPS } from './stationMesh';
-import { createOutlineMaterial, createSurfaceMaterial, lampOnAt, lampU, surfaceNormalMaps } from './surface';
+import { createOutlineMaterial, createSingle, createSurfaceMaterial, lampOnAt, lampU, surfaceNormalMaps } from './surface';
 
 /*
  * The village layer (middle band): rural houses under dark kawara roofs, the vending machines
@@ -484,7 +484,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         };
         // One instance each, so they draw, and cast their shadow, with the instanced layers' programs.
         const houses = own('houses-body', new InstancedMesh(geometry, material, 1));
-        const hull = own('houses-body-outline', new Mesh(geometry, outlineMaterial));
+        const hull = own('houses-body-outline', createSingle(geometry, outlineMaterial));
         const fittings = own('houses-fittings', new InstancedMesh(geometry, fittingMaterial, 1));
         // Each pass draws its own run of the one index, set as it comes to it.
         const [solid, face, relief, fitting] = [0, 1, 2, 3] as const;
@@ -501,7 +501,7 @@ export const villageLayer: LayerKind<ChunkDescription> = {
         // as the houses' does, so its shader and atlas are ready from the first frame, not made when the ride first reaches a village.
         const row = new VendingWriter(machines);
         const vending = own('vending', new InstancedMesh(row.geometry, vendingMaterial, 1));
-        const vendingHull = own('vending-outline', new Mesh(row.geometry, outlineMaterial));
+        const vendingHull = own('vending-outline', createSingle(row.geometry, outlineMaterial));
         // Never drawn (it has no material), but in every frame's scene, so the renderer has each slot's
         // buffers from the first frame on, and makes none when a slot first holds a house.
         for (const g of [geometry, row.geometry]) {
