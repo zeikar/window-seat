@@ -293,8 +293,8 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const paint = (at: number, more: number): void => {
       if (painter.unpainted === 0) return;
       const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length));
-      // The ridges stand in view everywhere.
-      painter.pictures.forEach((p, i) => p.style === 'canopy' && (needs[i] = 0));
+      // The ridges stand in view everywhere, and beyond the fields a village's trees, one or two in flower (render/vegetation/ridgeCrowns.ts).
+      painter.pictures.forEach((p, i) => (p.style === 'canopy' || p.style === 'hydrangea') && (needs[i] = 0));
       const waiting = [...needs.keys()].filter((i) => !painter.isPainted(i)).sort((a, b) => needs[a]! - needs[b]!);
       const now = waiting.filter((i) => needs[i] === 0);
       painter.paint([...now, ...waiting.slice(now.length, now.length + more)]);
