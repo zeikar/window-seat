@@ -6,7 +6,9 @@ import {
   STATION_SPACING_MAX_M,
   WINDOW_HALF_WIDTH_M,
 } from '../src/config';
+import { nextFeature } from '../src/world/line';
 import { RENDER_WAIT } from './timing';
+import { COUNTS_VIEWPORT, SMALL_VIEWPORT } from './views';
 
 // Station stops: the ride brakes into the first station for the test seed, stands for the
 // dwell and departs again. Every wait on the ride is debug-driven: `simulate` steps the real
@@ -32,16 +34,12 @@ async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
 }
 
-/** The seed's first station, and a distance 100 m before its braking point at cruise speed. */
-async function firstStation(page: Page): Promise<{ start: number; end: number; stop: number; before: number }> {
-  await page.goto(`./?seed=${SEED}&freeze=0`);
-  await ready(page);
-  const station = await page.evaluate(() => window.__windowSeat!.nextFeature('station', 0));
-  expect(station?.kind).toBe('station');
-  const { start, end } = station!;
-  const stop = station!.kind === 'station' ? station!.stop : Number.NaN;
-  const brakingPoint = stop - CRUISE_SPEED ** 2 / (2 * STATION_BRAKE_DECEL);
-  return { start, end, stop, before: brakingPoint - 100 };
+/** The seed's first station, and a distance 100 m before its braking point at cruise speed: asked of the world, not of a page loaded for it. */
+function firstStation(): { start: number; end: number; stop: number; before: number } {
+  const station = nextFeature(SEED, 'station', 0);
+  if (station?.kind !== 'station') throw new Error('no station on the line');
+  const { start, end, stop } = station;
+  return { start, end, stop, before: stop - CRUISE_SPEED ** 2 / (2 * STATION_BRAKE_DECEL) - 100 };
 }
 
 const simulate = (page: Page, seconds: number) =>
@@ -51,8 +49,10 @@ test('at the first station the ride brakes, stops with the window on the platfor
   page,
 }, testInfo) => {
   const errors = collectErrors(page);
-  const station = await firstStation(page);
+  const station = firstStation();
 
+  // States and distances only (the screenshot is for people): draw small.
+  await page.setViewportSize(SMALL_VIEWPORT);
   await page.goto(`./?seed=${SEED}&freeze=${station.before}`);
   await ready(page);
   const start = await page.evaluate(() => {
@@ -106,8 +106,9 @@ test('at the first station the ride brakes, stops with the window on the platfor
 });
 
 test('fast-forwarding away from a stop resets the stop planner', async ({ page }) => {
-  const station = await firstStation(page);
-  // On Low: every step of the arrival draws a frame, and the planner is the same on every preset.
+  const station = firstStation();
+  // On Low, and small, as nothing is looked at: the planner is the same on every preset.
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto(`./?seed=${SEED}&freeze=${station.before}&quality=low`);
   await ready(page);
   await simulate(page, ARRIVAL_S);
@@ -151,7 +152,7 @@ test('the Wake Lock stays held while the train stands at a station', async ({ pa
   });
   const wakeLog = () => page.evaluate(() => (window as unknown as { __wakeLog: string[] }).__wakeLog);
 
-  const station = await firstStation(page);
+  const station = firstStation();
   await page.goto(`./?seed=${SEED}&freeze=${station.before}`);
   await ready(page);
   await expect.poll(wakeLog).toEqual(['request:screen']);

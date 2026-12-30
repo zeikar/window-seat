@@ -47,6 +47,7 @@ test('the debug handle finds the next feature of each kind and the biome mix for
   expect(crossing?.kind).toBe('crossing');
   // The page's line is the generator's, which the tests may so ask themselves.
   expect(crossing).toEqual(nextFeature(7, 'crossing', 0));
+  expect(station).toEqual(nextFeature(7, 'station', 0));
   expect(tunnel?.kind).toBe('tunnel');
   expect(station?.kind).toBe('station');
   // The opening: a crossing, then a tunnel, then the first stop, all within the opening stretch.

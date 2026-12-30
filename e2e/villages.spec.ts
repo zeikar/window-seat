@@ -7,6 +7,7 @@ import { biomeWeights } from '../src/world/biomes';
 import { generateChunk, type ChunkDescription } from '../src/world/generate';
 import type { RoofFinish } from '../src/world/houseLooks';
 import { landUseIn, parcelRow } from '../src/world/landuse';
+import { nextFeature } from '../src/world/line';
 import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { drawFrozen, expectFrozenFramesIdentical, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
@@ -166,13 +167,11 @@ async function shoot(page: Page, testInfo: import('@playwright/test').TestInfo, 
 test('frozen in a village, tiled roofs stand where the houses are', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
   const seed = 7;
-  await page.goto(`./?seed=${seed}&freeze=0`);
-  await ready(page);
-  // Stations stand in villages: look out a little past the first one.
-  const station = await page.evaluate(() => window.__windowSeat!.nextFeature('station', 0));
+  // Stations stand in villages: look out a little past the first one, asked of the world, not of a page loaded for it.
+  const station = nextFeature(seed, 'station', 0);
   expect(station?.kind).toBe('station');
   const distance = Math.round(station!.end + 70);
-  expect(await page.evaluate((d) => window.__windowSeat!.biomeAt(d).village, distance)).toBe(1);
+  expect(biomeWeights(seed, distance).village).toBe(1);
 
   const frame = await look(page, distance, seed);
   const points = roofPoints(chunksAround(seed, distance), distance, frame);
@@ -189,24 +188,12 @@ test('frozen in a village, tiled roofs stand where the houses are', async ({ pag
 test('frozen in a forest, foliage stands where the trees are', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
   const seed = 7;
-  await page.goto(`./?seed=${seed}&freeze=0`);
-  await ready(page);
-  // The first forest core: 400 m with nothing but forest, early on the line.
-  const distance = await page.evaluate(() => {
-    const h = window.__windowSeat!;
-    for (let d = 0; d < 30_000; d += 50) {
-      let core = true;
-      for (let e = 0; e <= 400 && core; e += 50) core = h.biomeAt(d + e).forest === 1;
-      if (core) return d + 200;
-    }
-    return null;
-  });
-  expect(distance).not.toBeNull();
+  const distance = forestCore(seed);
 
-  const frame = await look(page, distance!, seed);
-  const crowns = chunksAround(seed, distance!).flatMap((c) =>
+  const frame = await look(page, distance, seed);
+  const crowns = chunksAround(seed, distance).flatMap((c) =>
     c.middle.trees
-      .map((t) => project(c.seed, distance!, frame.horizonY, frame.aspect, c.start + t.x, t.height * 0.7, t.lateral))
+      .map((t) => project(c.seed, distance, frame.horizonY, frame.aspect, c.start + t.x, t.height * 0.7, t.lateral))
       .filter((p) => p.depth < 110 && inOpenWindow(p)),
   );
   expect(crowns.length, 'trees in view').toBeGreaterThanOrEqual(20);
