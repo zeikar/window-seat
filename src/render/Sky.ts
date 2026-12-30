@@ -104,7 +104,11 @@ float moonSeas(vec2 p) {
 void main() {
   // The painted sky (below the horizon, the painted ground haze), read from the sky-view table.
   vec3 color = skyColor(vDir);
-  if (uStars > 0.0) color += uStars * stars(vDir);
+  if (uStars > 0.0) {
+    color += uStars * stars(vDir);
+    // Dusk's sky is too light for it.
+    if (uStars > 0.5) color += (2.0 * uStars - 1.0) * milkyWay(vDir);
+  }
 
   // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.
   // Found from the interpolated direction with a margin, then measured on the unit one. Its
