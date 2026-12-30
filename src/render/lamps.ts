@@ -25,7 +25,7 @@ import { hidden, litWindows, watersIn, watersUnder } from './waterLamps';
  * draws a slot, and none at an hour without lamps.
  */
 
-const MAX_POOLS = 128;
+const MAX_POOLS = 192;
 const MAX_HALOS = 640;
 const MAX_STREET = 32;
 /** Farther out than this (m) a street lamp is drawn by its light alone: its post is under a pixel wide. */
@@ -88,10 +88,14 @@ class GlowWriter {
   /** Which of them swell and sink with a lighthouse's turn, and how strong each is at its height. */
   readonly turning: { i: number; strength: number }[] = [];
   constructor(readonly mesh: InstancedMesh, readonly room: number) {}
-  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0, torn = 0): void {
+  add(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number, clip: Glow['clip'] = null, ground = 0, torn = 0, late = false): void {
     if (this.count >= this.room) return;
-    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground, torn });
+    writeGlow(this.mesh.instanceMatrix.array as Float32Array, this.count++, { shape, light, moment, x, y, z, w, h, strength, clip, ground, torn, late });
     if (shape !== GLOW.wet) this.dry = this.count;
+  }
+  /** A light that is there by night alone. */
+  late(shape: GlowShape, light: LampLight, moment: number, x: number, y: number, z: number, w: number, h: number, strength: number): void {
+    this.add(shape, light, moment, x, y, z, w, h, strength, null, 0, 0, true);
   }
   /** Start again, empty. */
   clear(): void {
@@ -143,6 +147,8 @@ function roadBefore(chunk: ChunkDescription, x: number, z: number, height: numbe
   return null;
 }
 
+/** What a street lamp lights of the things about its foot, as a square before them: how far on this side of it, its half width and height (m), and how strongly; and how far out (m), past which a lane's lamps lie one behind another in the view and would add up. */
+const LAMP_LIT = { before: 1.4, w: 4.6, h: 2.4, strength: 0.1, within: 48 } as const;
 /** How strong a lamp's strokes in the water are: a window's, and a bare lamp's. */
 const STROKE = { window: 0.95, lamp: 1 } as const;
 /** How far along the line of the chunk its lamps' water is looked for (m): past it a lamp is out of the window before its light is there. */
@@ -194,6 +200,8 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     halos.add(GLOW.halo, 'street', l.moment, x, height - 0.03, z + 0.25, 1.1, 1.1, 1);
     pools.add(GLOW.pool, 'street', l.moment, x, OVER_M, z, 6, 6, 0.75);
     streak('street', l.moment, x, height, z, 0.35, 0.35);
+    // And what stands about its foot: the hedge or the wall, a machine's side, the grass.
+    if (l.lateral < LAMP_LIT.within) pools.late(GLOW.wall, 'street', l.moment, x, 0.32 * height, z + LAMP_LIT.before, LAMP_LIT.w, LAMP_LIT.h, LAMP_LIT.strength);
   }
 
   for (const m of chunk.middle.vendingMachines) {

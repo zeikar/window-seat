@@ -29,6 +29,9 @@ const COLOURS = Object.keys(LIGHTS) as Light[];
 const TAG = 16;
 /** The hour's lampsOn over which the lamps' night comes: none of it at dusk. */
 const NIGHT_FROM = [0.45, 0.7] as const;
+/** By night a pool is this much stronger and wider than at dusk. */
+const NIGHT_POOL = { stronger: 0.15, wider: 0.25 } as const;
+const f = (x: number): string => x.toFixed(3);
 
 export interface Glow {
   shape: GlowShape;
@@ -49,6 +52,8 @@ export interface Glow {
   ground?: number;
   /** For strokes, how this one is torn (0–1): below a half in one strand, from there in two, a window's panes. */
   torn?: number;
+  /** There by night alone, and not yet at dusk. */
+  late?: boolean;
 }
 
 /**
@@ -79,7 +84,7 @@ export function writeGlow(out: Float32Array, i: number, g: Glow): void {
   out[o + GLOW_STRENGTH] = g.strength;
   out[o + 9] = g.ground ?? 0;
   out[o + 10] = g.torn ?? 0;
-  out[o + 11] = 0;
+  out[o + 11] = g.late ? 1 : 0;
   out[o + 12] = g.x;
   out[o + 13] = g.y;
   out[o + 14] = g.z;
@@ -127,6 +132,12 @@ void main() {
   float power = on * uLampPool * instanceMatrix[2].x;
   // As dusk ends: the lamps are what one sees the ground by, and still water draws them out in strokes.
   float night = smoothstep(${NIGHT_FROM[0].toFixed(2)}, ${NIGHT_FROM[1].toFixed(2)}, uLampsOn);
+  if (instanceMatrix[2].w > 0.5) power *= night;
+  // Its pools are wider then, and stronger in their middle.
+  if (shape < 1.5) {
+    power *= 1.0 + ${f(NIGHT_POOL.stronger)} * night;
+    size *= 1.0 + ${f(NIGHT_POOL.wider)} * night;
+  }
   if (shape > 5.5 && shape < 6.5) power *= uWet;
   vec3 at = instanceMatrix[3].xyz;
   // The eye, in the slot's frame (which mirrors the line: World.ts).
@@ -180,7 +191,10 @@ void main() {
   vWall = shape > 4.5 && shape < 5.5 ? vec2(local.x - eye.x, local.z) : local.xz;
   vLight = uLampLights[int(mod(tag, ${TAG}.0) + 0.5)] * power;
   // What is drawn is the surface's own colour in the shade's light: by the lamp's, over that.
-  vLight /= mix(vec3(1.0), uShadowTint + uAmbient, uLampOver);
+  // The night's shade is so blue that over it all of it a lamp's white would be a red: not all of that.
+  vec3 shade = uShadowTint + uAmbient;
+  shade = mix(shade, vec3(dot(shade, vec3(0.2126, 0.7152, 0.0722))), 0.3 * night); // palette-guard: not a colour
+  vLight /= mix(vec3(1.0), shade, uLampOver);
   vShape = shape;
   vClip = instanceMatrix[1];
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
