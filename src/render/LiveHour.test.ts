@@ -17,6 +17,7 @@ import { createGradeUniforms } from './post/grade';
 import { GradeLut } from './post/lut';
 import type { Sky } from './Sky';
 import { createLook, sunDirection } from './toon';
+import { shownUnder } from '../world/fireworks';
 import { TunnelView, type GlassReflection } from './tunnelGlass';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
@@ -232,6 +233,55 @@ describe('the live hour', () => {
     const loaded = ride(SUMMER_DAY);
     loaded.frame();
     expect(one.drawn()).toBe(loaded.drawn());
+  });
+
+  it('puts nothing in force and draws nothing out of sight, through a passing hour and a weather that comes, and is all there as soon as it is seen (#334)', () => {
+    const DAY = { clear: DUSK, rainy: RAINY_GOLDEN };
+    const EVE = { clear: NIGHT, rainy: RAINY_DAY };
+    /** Hidden, or seen with the loop stopped (paused) or running. */
+    const show = (one: ReturnType<typeof ride>, hidden: boolean, looping: boolean) => Object.assign(one.engine, { isHidden: hidden, rafId: looping ? 1 : 0 });
+    /** What an update out of sight does: the day's and the weather's clocks tell the hour, and no more. */
+    const unseen = (one: ReturnType<typeof ride>, share: number, cover: number): void => {
+      one.live.pass(DAY, EVE, share, share);
+      one.live.overcast(cover);
+      one.live.update();
+    };
+    for (const looping of [true, false]) {
+      const one = ride(DUSK, true, DAY);
+      one.live.pass(DAY, EVE, 0.1, 0.1);
+      one.settle();
+      const before = one.drawn();
+      const { changes } = one.look;
+      show(one, true, false);
+      for (let i = 1; i <= 300; i++) unseen(one, 0.1 + i / 500, i / 750);
+      // Pausing now asks for a whole hour too.
+      one.live.settle();
+      expect([one.counts.draws, one.look.changes, one.skyLight.busy, one.engine.gradeBusy]).toEqual([0, changes, false, false]);
+      expect(one.drawn()).toBe(before);
+      const stars = one.live.starsNow;
+      show(one, false, looping);
+      one.live.settle();
+      expect([one.live.busy, one.counts.draws]).toEqual([false, looping ? 0 : 1]);
+      expect(one.look.palette.stars).toBeCloseTo(stars, 9);
+      one.frame();
+      const loaded = ride(DUSK, true, DAY);
+      loaded.live.pass(DAY, EVE, 0.7, 0.7);
+      loaded.live.overcast(0.4);
+      loaded.settle();
+      expect(one.drawn() === loaded.drawn()).toBe(true);
+
+      // And where it has come to the hour itself.
+      show(one, true, false);
+      unseen(one, 0.9, 0);
+      one.live.put(NIGHT);
+      expect(shownUnder(one.live.starsNow)).toBe(1);
+      show(one, false, looping);
+      one.live.settle();
+      one.frame();
+      const night = ride(NIGHT);
+      night.frame();
+      expect(one.drawn() === night.drawn()).toBe(true);
+    }
   });
 
   describe('as the day passes', () => {
