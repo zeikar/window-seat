@@ -124,6 +124,11 @@ export interface EngineOptions {
    * resize, and locked to the ride's distance every frame. None by default.
    */
   readonly sun?: Sun;
+  /**
+   * Called when a page that was out of sight is seen again, before anything is drawn: what drew nothing
+   * meanwhile ({@link Engine.hidden}) comes up to now.
+   */
+  readonly onSeen?: () => void;
 }
 
 /**
@@ -155,6 +160,10 @@ export class Engine {
   private isPaused = false;
   private swayAmount: number;
   private isFrozen: boolean;
+  private isHidden = false;
+  /** The canvas shows no picture, as a new size empties it, or one the ride has left behind out of sight: to be drawn before it is next seen. */
+  private stale = false;
+  private readonly onSeen: (() => void) | undefined;
   private frameCount = 0;
   /** Matches the current device pixel ratio, so it fires `change` when that ratio changes. */
   private dprQuery: MediaQueryList | null = null;
@@ -237,6 +246,7 @@ export class Engine {
     this.edgeSun = options.edgeSun;
     this.onDepthEdgesChange = options.onDepthEdgesChange;
     this.onViewport = options.onResize;
+    this.onSeen = options.onSeen;
     this.uploads = options.uploads;
     this.renderer.toneMapping = threeToneMapping(options.toneMapping ?? TONE_MAPPING);
     // renderer.info counts a whole frame (the scene and every pass): reset by renderFrame.
@@ -352,6 +362,11 @@ export class Engine {
     return this.rafId !== 0;
   }
 
+  /** Whether the page is out of sight. Nothing is drawn then, though the ride may go on ({@link rideUnseen}). */
+  get hidden(): boolean {
+    return this.isHidden;
+  }
+
   /**
    * Change the grade alone (the debug hooks): every material reads the new one at its next draw, and the
    * LUT, if there is one, is baked again in place. Allocates nothing; never from the frame callback.
@@ -371,7 +386,7 @@ export class Engine {
    * shadow cascades, one frame is drawn here as well, which compiles the shadow pass's depth
    * programs for it (three keeps them, so a later switch to that number needs none). Call it
    * from input, never from the frame callback.
-   * A paused or hidden view shows the change at once.
+   * A paused view shows the change at once, a hidden one as soon as it is seen.
    */
   setQuality(preset: QualityPreset): void {
     if (preset === this.preset) return;
@@ -386,7 +401,11 @@ export class Engine {
     // another chance where they starved).
     this.feed?.restart();
     if (this.started && this.rafId === 0) this.redraw();
-    else if (this.sun && this.shadowPassNew(PRESETS[preset].shadows.cascades)) this.renderFrame();
+    else if (this.sun && this.shadowPassNew(PRESETS[preset].shadows.cascades)) {
+      this.renderFrame();
+      // For its programs alone: what follows the preset after the engine is not in it.
+      this.stale = true;
+    }
   }
 
   /** Whether a shadow pass of this many cascades has yet to be drawn (and compiled). */
@@ -405,7 +424,7 @@ export class Engine {
   /**
    * The browser has given a lost graphics context back, empty. The page is put as it was at its start:
    * the renderer's own state, what is drawn once, the programs and the textures, all before the next
-   * frame, which a stopped loop (paused, hidden) draws here.
+   * frame, which a stopped loop draws here (or, hidden, when the page is seen).
    */
   restoreContext(): void {
     this.renderer.setClearColor(this.clearColour);
@@ -417,6 +436,7 @@ export class Engine {
     this.gpuTimer?.restore();
     // These frames are slow for once: a new run for auto quality.
     this.feed?.restart();
+    this.stale = true;
     this.redraw();
   }
 
@@ -424,6 +444,8 @@ export class Engine {
   start(): void {
     if (this.started) return;
     this.started = true;
+    // Nobody expects a picture yet: the loop looks at the display first.
+    this.stale = false;
     window.addEventListener('resize', this.onResize);
     this.watchPixelRatio();
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -503,7 +525,9 @@ export class Engine {
    * happens where the loop runs or the ride rests: paused, frozen or not yet started.
    */
   rideUnseen(dt: number): void {
-    if (this.started && !this.looping && !this.isPaused && !this.isFrozen) this.advance(dt);
+    if (!this.started || this.looping || this.isPaused || this.isFrozen) return;
+    this.stale = true;
+    this.advance(dt);
   }
 
   /** Carriage sway amount: 1 full, 0 off (reduced motion). Values clamp to 0–1. */
@@ -516,12 +540,14 @@ export class Engine {
   }
 
   /**
-   * Show a change made outside the loop (the sway amount, the world) now: while the loop is
-   * stopped (paused or hidden) draw one frame without advancing time; a running loop draws
-   * it on its next frame anyway.
+   * Show a change made outside the loop (the sway amount, the world) now: while the ride is
+   * paused draw one frame without advancing time; a running loop draws it on its next frame
+   * anyway, and a hidden page when it is seen again.
    */
   redraw(): void {
-    if (this.started && this.rafId === 0) this.draw(0);
+    if (!this.started || this.rafId !== 0) return;
+    if (this.isHidden) this.stale = true;
+    else this.draw(0);
   }
 
   /**
@@ -532,6 +558,7 @@ export class Engine {
    * shadows hold still on the world. Allocates nothing.
    */
   renderFrame(): void {
+    this.stale = false;
     this.sun?.update(this.ride.distance);
     this.renderer.info.reset();
     if (this.post) this.post.render();
@@ -643,9 +670,10 @@ export class Engine {
    * Match the viewport: drawing-buffer size, pixel ratio (the device's, capped by the preset
    * and DPR_CAP, and by MAX_DRAWN_PIXELS in a large window), camera aspect (a window wider
    * than VIEW_WIDEST sees no more to the sides, and less above and below) and the HDR targets
-   * (resized in place, so their memory is reallocated only here).
+   * (resized in place, so their memory is reallocated only here). It empties the canvas.
    */
   private resize(): void {
+    this.stale = true;
     const width = window.innerWidth;
     const height = window.innerHeight;
     const most = Math.max(1, Math.sqrt(MAX_DRAWN_PIXELS / Math.max(1, width * height)));
@@ -680,7 +708,8 @@ export class Engine {
 
   /** Run the loop exactly when started, visible and not paused. */
   private sync(): void {
-    const shouldRun = this.started && !this.isPaused && document.visibilityState !== 'hidden';
+    this.isHidden = document.visibilityState === 'hidden';
+    const shouldRun = this.started && !this.isPaused && !this.isHidden;
     if (shouldRun) {
       this.clock.start();
       if (this.rafId === 0) {
@@ -722,27 +751,38 @@ export class Engine {
     this.onFrame(now);
   };
 
-  /** One rAF callback of the loop, at `now` (its timestamp). */
+  /**
+   * One rAF callback of the loop, at `now` (its timestamp). One that is left undrawn, by the fps cap or for a look at the
+   * display, still draws where the canvas would else be shown empty, without advancing time: the next frame's dt spans it.
+   */
   private onFrame(now: number): void {
     this.rafId = requestAnimationFrame(this.frame);
-    if (this.clock.measuring && this.clock.listen(now)) return;
+    if (this.clock.measuring && this.clock.listen(now)) {
+      if (this.stale) this.draw(0);
+      return;
+    }
     // Every callback, skipped or drawn: the display's refresh period for auto quality.
     this.feed?.tick(now);
     // Auto quality's probe of an ambiguous refresh: this callback stays undrawn, and the clock
     // never sees it (the next frame's dt spans it). A frozen view draws every frame.
-    if (!this.isFrozen && this.feed?.probe(now)) return;
+    if (!this.isFrozen && !this.stale && this.feed?.probe(now)) return;
     const dt = this.clock.tick(now);
-    if (dt === SKIP) return;
+    if (dt === SKIP) {
+      if (this.stale) this.draw(0);
+      return;
+    }
     // Before the draw: GPU samples read back during it are stamped with this frame's time.
     this.feed?.frame(now, this.clock.heldMs, this.clock.dueMs);
     this.draw(dt);
   }
 
-  private readonly onResize = (): void => {
+  private readonly onResize = (): void => this.resized();
+
+  private resized(): void {
     this.resize();
-    // While stopped, or waiting for the display's refresh, nothing redraws, so draw the resized frame now (without advancing time).
-    if (this.rafId === 0 || this.clock.measuring) this.draw(0);
-  };
+    // A running loop draws it at its next callback, which comes before the browser shows the page.
+    this.redraw();
+  }
 
   private readonly onPixelRatioChange = (): void => {
     // Another display, most often.
@@ -751,10 +791,17 @@ export class Engine {
     this.onResize();
   };
 
-  private readonly onVisibilityChange = (): void => {
+  private readonly onVisibilityChange = (): void => this.lookOut();
+
+  /** The page has gone out of sight, or is seen again. */
+  private lookOut(): void {
     if (document.visibilityState === 'hidden') this.clock.doubt();
     this.sync();
-  };
+    if (this.isHidden) return;
+    this.onSeen?.();
+    // At once, not after the loop has looked at the display: the picture there is of where the ride was left.
+    if (this.stale) this.draw(0);
+  }
 }
 
 /**

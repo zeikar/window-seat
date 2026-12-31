@@ -283,6 +283,143 @@ describe('Engine', () => {
     redraw.call(engine);
     expect(drawn).toEqual([0]);
   });
+
+  describe('and what is on the canvas (#334)', () => {
+    /** An engine whose canvas is empty, or holds what was last drawn, on a display of `hz`. */
+    function shown(hz: number, sun = false) {
+      const page = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
+      const doc = { visibilityState: 'visible' };
+      vi.stubGlobal('window', page);
+      vi.stubGlobal('document', doc);
+      vi.stubGlobal('requestAnimationFrame', () => 1);
+      vi.stubGlobal('cancelAnimationFrame', () => undefined);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const { engine } = qualityEngine('low', { sun });
+      const canvas = { empty: true, frames: 0, seen: 0 };
+      const { setSize, render } = engine.renderer;
+      engine.renderer.setSize = (...size) => {
+        setSize(...size);
+        canvas.empty = true;
+      };
+      engine.renderer.render = (...frame) => {
+        render(...frame);
+        canvas.empty = false;
+        canvas.frames++;
+      };
+      const clock = new FrameClock({ fpsCap: 60, maxDt: 0.1, earlyToleranceMs: 4, resyncMs: 1 });
+      Object.assign(engine, { started: true, drawnOnce: [], clock, frame: () => undefined, onSeen: () => canvas.seen++ });
+      const own = engine as unknown as { onFrame(now: number): void; resized(): void; lookOut(): void };
+      let now = 1000;
+      const callback = (): boolean => {
+        own.onFrame((now += 1000 / hz));
+        return !canvas.empty;
+      };
+      return {
+        engine,
+        canvas,
+        callback,
+        clock,
+        resize: (width: number) => {
+          page.innerWidth = width;
+          own.resized();
+        },
+        show: (state: 'visible' | 'hidden') => {
+          doc.visibilityState = state;
+          own.lookOut();
+        },
+      };
+    }
+
+    it('fills it at the very next callback after a new size, one the fps cap would skip too, and time runs on as evenly', () => {
+      for (const hz of [60, 120, 144, 240]) {
+        const { engine, canvas, callback, resize, show } = shown(hz);
+        show('visible');
+        for (let i = 0; i < 40; i++) callback();
+        const [from, { frames }] = [engine.ride.distance, canvas];
+        const filled = Array.from({ length: hz }, (_, i) => {
+          if (i % 7 === 3) resize(1280 + i);
+          return callback();
+        });
+        expect(filled.every(Boolean), `${hz} Hz`).toBe(true);
+        expect((engine.ride.distance - from) / engine.ride.speed).toBeCloseTo(1, 1);
+        // No more is drawn for it than those.
+        expect(canvas.frames - frames).toBeLessThanOrEqual(62 + hz / 7);
+      }
+    });
+
+    it('fills it while the display is looked at too, and after a preset change or a new graphics context', () => {
+      const { engine, canvas, callback, clock, resize, show } = shown(120);
+      show('visible');
+      expect(clock.measuring).toBe(true);
+      resize(1000);
+      expect([callback(), clock.measuring]).toEqual([true, true]);
+      for (let i = 0; i < 40; i++) callback();
+      for (const preset of ['medium', 'low', 'medium'] as const) {
+        for (let skipped = 0; skipped < 2; skipped++) {
+          callback();
+          engine.setQuality(preset);
+          expect(callback()).toBe(true);
+          engine.setQuality('high');
+          callback();
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        callback();
+        canvas.empty = true;
+        engine.restoreContext();
+        expect(callback()).toBe(true);
+      }
+    });
+
+    it('draws again after the frame a preset change draws for its shadow programs alone: what follows the preset after the engine is not in it', () => {
+      for (let skipped = 0; skipped < 2; skipped++) {
+        const { engine, callback, show } = shown(120, true);
+        show('visible');
+        for (let i = 0; i < 40 + skipped; i++) callback();
+        const draw = vi.spyOn(engine, 'renderFrame');
+        engine.setQuality('medium');
+        expect(draw).toHaveBeenCalledTimes(1);
+        callback();
+        expect(draw).toHaveBeenCalledTimes(2);
+      }
+    });
+
+    it('draws nothing out of sight, however the ride goes on and whatever changes, and where it is now as soon as it is seen', () => {
+      const { engine, canvas, callback, resize, show } = shown(60);
+      show('visible');
+      for (let i = 0; i < 40; i++) callback();
+      show('hidden');
+      expect(engine.hidden).toBe(true);
+      // Seen again with nothing changed: the picture there is stands, and the loop goes on by itself.
+      let { frames } = canvas;
+      show('visible');
+      expect(canvas.frames).toBe(frames);
+      const changes = [() => engine.rideUnseen(0.05), () => engine.redraw(), () => resize(900), () => engine.setQuality('medium')];
+      for (const change of changes) {
+        show('hidden');
+        ({ frames } = canvas);
+        const { seen } = canvas;
+        for (let i = 0; i < 3; i++) change();
+        expect(canvas.frames).toBe(frames);
+        show('visible');
+        expect([canvas.seen, canvas.empty]).toEqual([seen + 1, false]);
+        expect(canvas.frames).toBeGreaterThan(frames);
+        engine.setQuality('low');
+      }
+      // Paused, it is drawn at once while it is seen, and once on its return else.
+      engine.pause();
+      ({ frames } = canvas);
+      engine.redraw();
+      expect(canvas.frames).toBe(frames + 1);
+      show('hidden');
+      engine.redraw();
+      expect(canvas.frames).toBe(frames + 1);
+      show('visible');
+      expect([canvas.frames, engine.looping]).toEqual([frames + 2, false]);
+    });
+  });
 });
 
 /**

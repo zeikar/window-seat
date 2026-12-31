@@ -206,10 +206,13 @@ export class TreePainter implements DrawnOnce {
     return { width: this.target?.width ?? 1, height: this.target?.height ?? 1 };
   }
 
+  /** The page is out of sight: nothing is painted until an update that is seen asks for what is in view. */
+  resting = false;
+
   /** Paint these pictures now (those painted already are skipped). */
   paint(which: readonly number[]): void {
     const { renderer, target, library } = this;
-    if (!renderer || !target || !library || this.measure === 'off') return;
+    if (this.resting || !renderer || !target || !library || this.measure === 'off') return;
     const from = performance.now();
     const list: number[] = [];
     const boxes: number[] = [];
