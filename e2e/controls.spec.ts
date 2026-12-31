@@ -818,7 +818,9 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   // An open settings menu holds the bar; once it closes, the bar hides after the usual delay.
   await page.locator('#settings-button').click();
   await expect(page.locator('#settings-menu')).toBeVisible();
-  await page.mouse.move(100, 100);
+  // Beside the menu, which lies in two halves over most of so low a page: the mouse resting on it would hold the bar as well.
+  await page.mouse.move(40, 100);
+  expect(await page.locator('#controls').evaluate((el) => el.contains(document.elementFromPoint(40, 100)))).toBe(false);
   await page.clock.fastForward(3000);
   await expect(controls).toBeVisible();
   await page.keyboard.press('Escape');
