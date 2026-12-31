@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import {
+  BufferGeometry,
   Color,
   DataTexture,
+  Group,
   LinearToneMapping,
   Mesh,
   NearestFilter,
   PerspectiveCamera,
   RepeatWrapping,
   Scene,
+  ShaderMaterial,
   Texture,
-  type BufferGeometry,
   type Object3D,
   type WebGLRenderer,
   Vector3,
@@ -248,6 +250,21 @@ describe('Engine', () => {
     calls.length = 0;
     compile.call({ renderer, scene, camera, gradeUniforms, post: null });
     expect(calls).toEqual(['canvas']);
+  });
+
+  it('gives what stands outside the window the glass’s tint in its grade, and the room the plain one (#327)', () => {
+    const scene = new Scene();
+    const material = (): ShaderMaterial => new ShaderMaterial();
+    const [land, seat] = [new Mesh(new BufferGeometry(), material()), new Mesh(new BufferGeometry(), material())];
+    const room = new Group();
+    room.add(seat);
+    scene.add(land, room);
+    const engine = { renderer: { compile: () => {} }, scene, camera: {}, post: null, gradeUniforms: createGradeUniforms(GOLDEN_HOUR), outsideUniforms: createGradeUniforms(), pane: null };
+    Engine.prototype.setWindow.call(engine, room, { color: { r: 0, g: 0, b: 0 }, opacity: 0.5 });
+    Engine.prototype.compile.call(engine);
+    expect(seat.material.uniforms.uLowCurve).toBe(engine.gradeUniforms.uLowCurve);
+    expect(land.material.uniforms.uLowCurve).toBe(engine.outsideUniforms.uLowCurve);
+    expect(engine.outsideUniforms.uLowCurve.value.x).toBeCloseTo(engine.gradeUniforms.uLowCurve.value.x / 2, 9);
   });
 
   it('redraws without advancing time only while started and stopped', () => {

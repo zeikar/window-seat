@@ -206,6 +206,8 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 /** The trees' cards: after what is solid, before the slopes and the land they stand on. */
 export const TREE_RENDER_ORDER = 0.1;
 export const GROUND_RENDER_ORDER = 0.25;
+/** The embankment's on Low ({@link NearSlot.nearestFirst}): after the fields, which stand before it wherever the two overlap in the view. */
+const HIDDEN_EMBANKMENT_ORDER = 0.26;
 export const FAR_RENDER_ORDER = 0.5;
 
 /**
@@ -543,6 +545,11 @@ export class NearSlot {
     refreshGeometry(g, (quads * 3 + q) * 6);
   }
 
+  /** Draw the embankment after the fields that hide it, or among them ({@link MiddleSlot.nearestFirst}). */
+  nearestFirst(on: boolean): void {
+    this.ground.renderOrder = on ? HIDDEN_EMBANKMENT_ORDER : GROUND_RENDER_ORDER;
+  }
+
   dispose(): void {
     // Shared geometries and materials belong to the kit; outlines share the source's instances.
     this.poles.dispose();
@@ -572,6 +579,10 @@ export class MiddleSlot {
   private readonly coverDraw: GroundCoverDraw;
   private readonly arrays: GroundArrays;
   private readonly writer: GroundWriter;
+  /** The quads of the strips in the last build, and of the levees after them. */
+  private strips = 0;
+  private levees = 0;
+  private leveesFirst = false;
 
   constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.coverDraw = coverDraw;
@@ -587,6 +598,7 @@ export class MiddleSlot {
       { position: 3, normal: 3, uv: 2, aLocal: 2, aSize: 2, aKind: 1, aShade: 1 },
       index,
     );
+    (g.index as BufferAttribute).setUsage(DynamicDrawUsage);
     this.arrays = {
       position: float32(g, 'position'),
       normal: float32(g, 'normal'),
@@ -616,8 +628,11 @@ export class MiddleSlot {
       // A cover drawn by its own layer leaves no strip here, and a bank is raised, below.
       if (draw !== 'none' && draw !== 'bank') writeStrip(w, strip, groundKind(draw));
     }
+    this.strips = w.count;
     w.capacity = w.count + MAX_LEVEE_QUADS;
     for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'paddy') writeLevees(w, strip, chunk.length);
+    this.levees = w.count - this.strips;
+    if (this.leveesFirst) this.orderQuads();
     w.capacity = w.count + MAX_BANK_QUADS;
     for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'bank') writeBank(w, strip, chunk.length);
     w.capacity = w.count + MAX_LAND_QUADS;
@@ -627,6 +642,34 @@ export class MiddleSlot {
     refreshGeometry(g, q * 6);
     for (const layer of this.layers) layer.build(chunk);
     this.group.visible = true;
+  }
+
+  /**
+   * Draw the paddies' levees before the strips, and so before the water they hide, whose every pixel is
+   * dear on Low; or after them. Where a levee's foot meets its strip, the later of the two is what shows in some
+   * pixels, so the other presets, which must keep their pictures to the last bit, draw the levees after.
+   */
+  nearestFirst(on: boolean): void {
+    if (on === this.leveesFirst) return;
+    this.leveesFirst = on;
+    this.orderQuads();
+  }
+
+  /** Write the index in the order in force: the vertices never move for it. Allocates nothing. */
+  private orderQuads(): void {
+    const index = this.ground.geometry.index as BufferAttribute;
+    const triangles = index.array as Uint16Array | Uint32Array;
+    const { strips, levees } = this;
+    for (let at = 0; at < triangles.length; at += 6) {
+      const nth = at / 6;
+      const quad = !this.leveesFirst || nth >= strips + levees ? nth : nth < levees ? strips + nth : nth - levees;
+      const v = quad * 4;
+      triangles[at] = triangles[at + 3] = v;
+      triangles[at + 1] = v + 1;
+      triangles[at + 2] = triangles[at + 4] = v + 2;
+      triangles[at + 5] = v + 3;
+    }
+    index.needsUpdate = true;
   }
 
   dispose(): void {

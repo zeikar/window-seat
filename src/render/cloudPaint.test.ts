@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BAKE_SEED } from '../config';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, paintCloudAtlas, trimClouds, type CloudTile } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, paintCloudAtlas, snugClouds, trimClouds, type CloudTile } from './cloudPaint';
 
 const atlas = paintCloudAtlas(BAKE_SEED);
 const at = (t: CloudTile, x: number, y: number, c: number): number => atlas.data[((t.y + y) * CLOUD_ATLAS_WIDTH + t.x + x) * 4 + c]!;
@@ -130,8 +130,11 @@ describe('the clouds’ atlas', () => {
     }
   });
 
-  it('are drawn as strips trimmed to them: nothing of a cloud cut off, and a third of a heap’s clear sky or more left out', () => {
-    const trims = trimClouds(atlas);
+  it.each([
+    ['trimmed to them: nothing of a cloud cut off, and a third of a heap’s clear sky or more left out', (wide: Float32Array) => wide, 0.67],
+    ['drawn in further on Low: nothing cut off there either, and over half of it left out (#327)', (wide: Float32Array) => snugClouds(atlas, wide), 0.45],
+  ] as const)('are drawn as strips %s', (_, strips, most) => {
+    const trims = strips(trimClouds(atlas));
     const edges = CLOUD_COLUMNS + 1;
     for (const [i, t] of CLOUD_TILES.entries()) {
       let clear = 0;
@@ -151,7 +154,7 @@ describe('the clouds’ atlas', () => {
         }
       }
       expect(cut, `tile ${i}`).toBe(0);
-      if (i < FIRST_SHRED) expect(drawn / clear, `tile ${i}`).toBeLessThan(0.67);
+      if (i < FIRST_SHRED) expect(drawn / clear, `tile ${i}`).toBeLessThan(most);
     }
   });
 });

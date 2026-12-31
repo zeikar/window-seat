@@ -185,6 +185,54 @@ export function trimClouds({ width, data }: CloudAtlas): Float32Array<ArrayBuffe
   return trims;
 }
 
+/** How far a cloud's outline is held inside its strip (texels): what the filter reads beside a texel. */
+const SNUG_TEXELS = 1.5;
+
+/**
+ * {@link trimClouds}' strips drawn in as far as they go with straight lines from edge to edge, for Low, which feels
+ * every clear pixel: each edge down to where the lines to its neighbours still pass over all the cloud between them,
+ * half the way at a time, so that none keeps its neighbour out. An eighth less of a tower's strip.
+ */
+export function snugClouds({ width, data }: CloudAtlas, trims: Float32Array): Float32Array<ArrayBuffer> {
+  const edges = CLOUD_COLUMNS + 1;
+  const snug = new Float32Array(trims);
+  for (const [i, t] of CLOUD_TILES.entries()) {
+    // Per column of texels, how high its cloud reaches (0: none), and how far down from the top (each a share of the tile's height).
+    const reach = [new Float32Array(t.width), new Float32Array(t.width)] as const;
+    for (let x = 0; x < t.width; x++) {
+      for (let y = 0; y < t.height; y++) {
+        if (data[((t.y + y) * width + t.x + x) * 4 + 3]! < 2) continue;
+        reach[0][x] = Math.min(y + 1 + SNUG_TEXELS, t.height) / t.height;
+        reach[1][x] ||= Math.min(t.height - y + SNUG_TEXELS, t.height) / t.height;
+      }
+    }
+    for (const [side, held] of reach.entries()) {
+      const at = (e: number): number => (i * edges + e) * 2 + 1 - side;
+      const line = Float32Array.from({ length: edges }, (_, e) => (side ? 1 - snug[at(e)]! : snug[at(e)]!));
+      for (let round = 0; round < 16; round++) {
+        for (let e = 0; e < edges; e++) {
+          let least = 0;
+          const from = Math.max(Math.floor(((e - 1) / CLOUD_COLUMNS) * t.width) - 2, 0);
+          const to = Math.min(Math.ceil(((e + 1) / CLOUD_COLUMNS) * t.width) + 2, t.width);
+          for (let x = from; x < to; x++) {
+            if (held[x] === 0) continue;
+            for (const beside of [x - SNUG_TEXELS, x + 1 + SNUG_TEXELS]) {
+              const off = clamp01(beside / t.width) * CLOUD_COLUMNS - e;
+              const share = 1 - Math.abs(off);
+              // Another quad's, or its neighbour's own to hold.
+              if (share <= 1e-3) continue;
+              least = Math.max(least, (held[x]! - (1 - share) * line[off < 0 ? e - 1 : e + 1 < edges ? e + 1 : e]!) / share);
+            }
+          }
+          if (least < line[e]!) line[e] = (line[e]! + least) / 2;
+        }
+      }
+      for (let e = 0; e < edges; e++) snug[at(e)] = side ? 1 - line[e]! : line[e]!;
+    }
+  }
+  return snug;
+}
+
 export interface CloudAtlas {
   readonly width: number;
   readonly height: number;

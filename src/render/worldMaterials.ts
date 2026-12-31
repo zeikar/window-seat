@@ -58,7 +58,7 @@ import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { CLOUD_WASH_DEFINE } from './water/cloudMirror';
 import { landMirrorUniforms } from './water/landMirror';
-import { LOOK_UNIFORMS_GLSL, RAMP_GLSL, type Look } from './toon';
+import { LOOK_UNIFORMS_GLSL, LAND_RAMP_GLSL, type Look } from './toon';
 
 // Materials of the streamed world beyond the toon family: the middle band's paddies (with their
 // raised levees), fields and verge with the lanes, farm tracks and ditches between them (paddy and
@@ -179,7 +179,7 @@ varying float vShade;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 flat varying vec3 vSky;
-${RAMP_GLSL}
+${LAND_RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
@@ -252,7 +252,7 @@ float riceLines(float row, float out0, float wide) {
 ${RICE_TUFTS_GLSL}
 #endif
 
-// What the wind's waves (vegetation/wind.ts) make of a crop's colour, \`share\` of the rice's.
+// What the wind's waves (vegetation/wind.ts) make of a dry crop's colour, \`share\` of the rice's.
 vec3 waved(vec3 leaf, float share) {
   return windPale(leaf, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)), share);
 }
@@ -359,6 +359,8 @@ void main() {
   vec3 ray = vWorld - cameraPosition;
   vec2 slope = vec2(0.0);
   bool ditch = vKind > 4.5 && vKind < 5.5;
+  // How high a wave of the wind stands over a paddy here.
+  float wave = 0.0;
   if (vKind < 0.5 || ditch) {
     // The water of a paddy and of a ditch, in one: each call of waterShade written out is compiled whole again.
     // A paddy's: mud close by, and more and more of the sky with distance.
@@ -368,7 +370,8 @@ void main() {
       body = uDitchWater * light * 0.8 + lift;
     } else {
       // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
-      ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
+      wave = windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z));
+      ruffled = smoothstep(RUFFLES.x, RUFFLES.y, wave);
       slope *= 1.0 + 2.0 * ruffled;
     }
     color = waterShade(slope, ray, body, uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);
@@ -403,32 +406,38 @@ void main() {
       }
     #endif
     float planted = step(1e-3, growth);
-    vec3 rice = waved(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(RICE_DEEP, RICE_LIT, riceTone(vShade)), growth) * light + lift;
-    #ifdef SURFACE_ENV_MAP
-      // Blades stand here as far out as the preset grows them, and in a full one little water
-      // shows between their feet; past them the field is painted, a full one all but closed.
-      float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
-      color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
-      color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
-      float closed = planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth);
-    #else
-      // Low has no blades: tufts painted as they would stand there close by (vegetation/riceRows.ts), and then only a breath of green.
-      float lines = 0.4 * mix(ROWS_YOUNG.x, ROWS_FULL.x, growth) * (1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z));
+    #ifndef SURFACE_ENV_MAP
       // A pixel's width there: the window never turns, so what lies side by side on the screen lies as far off.
       float px = length(dFdx(vWorld.xz));
-      float drawn = planted * (1.0 - smoothstep(TUFTS_FAR.x, TUFTS_FAR.y, -vWorld.z)) * (1.0 - smoothstep(TUFTS_THIN.x, TUFTS_THIN.y, px / mix(TUFTS_TALL.x, TUFTS_TALL.y, growth)));
-      if (drawn > 0.0) {
-        // The world is drawn mirrored: along the line is -x.
-        vec2 tufts = riceTufts(vLocal, vSize, vec2(-ray.x, -ray.z), -ray.y, vShade, growth, px, 0.6 * slope.x);
-        lines = mix(lines, tufts.x, drawn);
-        rice = mix(rice, mix(0.6 * uRice[0] * light + lift, 1.12 * rice, tufts.y), tufts.x * drawn);
-      }
-      float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines);
+      // On Low nothing is asked of a field still open water.
+      if (planted > 0.0)
     #endif
-    // No more than the whole of a row (Low’s strongest add up to more): over light water the rest would leave it black (#322).
-    closed = min(closed, 1.0);
-    color = mix(color, rice, closed);
-    gapTakes = mix(gapTakes, 1.0, closed);
+    {
+      vec3 rice = windPale(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(RICE_DEEP, RICE_LIT, riceTone(vShade)), wave, growth) * light + lift;
+      #ifdef SURFACE_ENV_MAP
+        // Blades stand here as far out as the preset grows them, and in a full one little water
+        // shows between their feet; past them the field is painted, a full one all but closed.
+        float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
+        color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
+        color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
+        float closed = planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth);
+      #else
+        // Low has no blades: tufts painted as they would stand there close by (vegetation/riceRows.ts), and then only a breath of green.
+        float lines = 0.4 * mix(ROWS_YOUNG.x, ROWS_FULL.x, growth) * (1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z));
+        float drawn = planted * (1.0 - smoothstep(TUFTS_FAR.x, TUFTS_FAR.y, -vWorld.z)) * (1.0 - smoothstep(TUFTS_THIN.x, TUFTS_THIN.y, px / mix(TUFTS_TALL.x, TUFTS_TALL.y, growth)));
+        if (drawn > 0.0) {
+          // The world is drawn mirrored: along the line is -x.
+          vec2 tufts = riceTufts(vLocal, vSize, vec2(-ray.x, -ray.z), -ray.y, vShade, growth, px, 0.6 * slope.x);
+          lines = mix(lines, tufts.x, drawn);
+          rice = mix(rice, mix(0.6 * uRice[0] * light + lift, 1.12 * rice, tufts.y), tufts.x * drawn);
+        }
+        float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines);
+      #endif
+      // No more than the whole of a row (Low’s strongest add up to more): over light water the rest would leave it black (#322).
+      closed = min(closed, 1.0);
+      color = mix(color, rice, closed);
+      gapTakes = mix(gapTakes, 1.0, closed);
+    }
     // RICE_ROWS_END
   } else if (vKind < 1.5) {
     // Dry fields: flat colours with the grass strokes softened into them, in broad patches of

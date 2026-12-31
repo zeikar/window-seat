@@ -7,7 +7,7 @@ import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { gapCast } from './render/atmosphere/rainAir';
 import { getBakedTextures } from './render/bake';
-import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
+import { Carriage, createTrainShadowBody, GLASS_TINT, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { loadPosterFonts, loadStationFont } from './render/fonts';
 import { importAgain, keepLoading } from './render/loading';
@@ -184,8 +184,8 @@ const engine = new Engine({
     glassReflection.setDirect(path === 'direct');
   },
   // The surfaces' textures, in view or not, and their baked maps, baked when a preset first draws
-  // them: uploaded as it compiles.
-  uploads: () => surfaceTextures(look),
+  // them: uploaded as it compiles. And the ramp, which on Low only the hills over the tunnels read.
+  uploads: () => [look.ramp, ...surfaceTextures(look)],
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
@@ -242,6 +242,8 @@ const carriage = new Carriage(look, textures, engine.camera, (distance) => strik
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
+engine.setWindow(carriage.object, GLASS_TINT);
+carriage.nearestFirst(initialPreset === 'low');
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
@@ -276,6 +278,7 @@ const sound = new SoundSetting({
 });
 sound.paused = engine.paused || frozen !== null;
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
+world.nearestFirst(initialPreset === 'low');
 world.birds.still = world.fireworks.calm = world.seaLight.still = world.postShade.calm = motion.reduced;
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -390,6 +393,8 @@ const applyPreset = (preset: QualityPreset): void => {
   setTreeQuality(look, preset);
   rain.setQuality(preset);
   posters.setQuality(preset);
+  carriage.nearestFirst(preset === 'low');
+  world.nearestFirst(preset === 'low');
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   glassReflection.compile();

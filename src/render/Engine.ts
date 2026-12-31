@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, WebGLRenderer, type Color, type Texture, type Vector3 } from 'three';
+import { PerspectiveCamera, Scene, WebGLRenderer, type Color, type Object3D, type Texture, type Vector3 } from 'three';
 import {
   AUTO_QUALITY_GPU_STARVED_FRAMES,
   CAMERA_FAR_M,
@@ -20,7 +20,7 @@ import { Ride, type RideState } from '../sim/Ride';
 import { FrameClock, SKIP } from './frameClock';
 import type { Sun } from './light/Sun';
 import { FrameTimeFeed, GpuTimer, type FrameTimeSink } from './gpuTimer';
-import { createGradeUniforms, type GradeParams, type GradeUniforms, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './post/grade';
+import { createGradeUniforms, type GradeParams, type GradeUniforms, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, type PaneTint, writeGrade, writeThroughPane } from './post/grade';
 import { GradeLut } from './post/lut';
 import type { EdgeSun } from './post/FinalPass';
 import { type AoLook, PostChain, type RenderPath, type ShaftLook } from './post/PostChain';
@@ -182,6 +182,9 @@ export class Engine {
    * path.
    */
   private readonly gradeUniforms: GradeUniforms;
+  /** The window ({@link setWindow}), and on the `direct` path the grade of all that is seen through it. */
+  private pane: { readonly room: Object3D; readonly glass: PaneTint } | null = null;
+  private readonly outsideUniforms: GradeUniforms = createGradeUniforms();
   /** The grade's LUT, baked when a preset first draws through the final pass (Low never does). */
   private lut: GradeLut | null = null;
   private readonly onRenderPathChange: ((path: RenderPath) => void) | undefined;
@@ -310,9 +313,23 @@ export class Engine {
       this.chain?.setBloomStrength(palette.bloomStrength);
     }
     if (this.shaftLook) this.shaftLook.strength = palette.shaftStrength;
-    writeGrade(this.gradeUniforms, this.graded ? palette : IDENTITY_GRADE);
+    this.writeGrades(this.graded ? palette : IDENTITY_GRADE);
     // Without a chain nothing reads the LUT: applyQuality brings it up to the hour when one does.
     if (table) this.startGrade();
+  }
+
+  private writeGrades(grade: GradeParams): void {
+    writeGrade(this.gradeUniforms, grade);
+    if (this.pane) writeThroughPane(this.outsideUniforms, this.gradeUniforms, this.pane.glass);
+  }
+
+  /**
+   * What stands on this side of the window's glass, and that glass's tint: straight to the canvas the glass
+   * is not drawn, and all the rest of the scene carries its tint in its grade. Call before the start.
+   */
+  setWindow(room: Object3D, glass: PaneTint): void {
+    this.pane = { room, glass };
+    writeThroughPane(this.outsideUniforms, this.gradeUniforms, glass);
   }
 
   /** Start baking the LUT for the hour in force, on the presets that draw with it: {@link renewGrade} goes on. */
@@ -340,7 +357,7 @@ export class Engine {
    * LUT, if there is one, is baked again in place. Allocates nothing; never from the frame callback.
    */
   setGrade(grade: GradeParams): void {
-    writeGrade(this.gradeUniforms, grade);
+    this.writeGrades(grade);
     this.lut?.bake(this.gradeUniforms);
     this.redraw();
   }
@@ -531,7 +548,10 @@ export class Engine {
   compile(): void {
     if (this.post) this.post.compile();
     else {
-      shareGradeUniforms(this.scene, this.gradeUniforms);
+      if (this.pane) {
+        shareGradeUniforms(this.scene, this.outsideUniforms);
+        shareGradeUniforms(this.pane.room, this.gradeUniforms);
+      } else shareGradeUniforms(this.scene, this.gradeUniforms);
       this.renderer.compile(this.scene, this.camera);
     }
     for (const texture of this.uploads?.() ?? []) this.renderer.initTexture(texture);

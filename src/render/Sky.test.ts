@@ -47,6 +47,32 @@ describe('Sky', () => {
     expect(sky.outputDither).toBe(true);
   });
 
+  it('is one triangle over the whole view, and its clouds’ strips snug, only when drawn straight to the canvas (#327)', () => {
+    const sky = new Sky(look, textures);
+    const { geometry } = sky.dome;
+    const position = geometry.getAttribute('position');
+    const drawn = (): number[][] => Array.from({ length: geometry.drawRange.count }, (_, k) => geometry.index!.getX(geometry.drawRange.start + k)).map((v) => [position.getX(v), position.getY(v), position.getZ(v)]);
+    const [a, b, c] = drawn() as [number[], number[], number[]];
+    expect(geometry.drawRange.count).toBe(3);
+    // Every corner of the canvas lies in it, on the inner side of each edge.
+    const side = (p: number[], q: number[], x: number, y: number): number => (q[0]! - p[0]!) * (y - p[1]!) - (q[1]! - p[1]!) * (x - p[0]!);
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const sides = [side(a, b, x, y), side(b, c, x, y), side(c, a, x, y)].map(Math.sign);
+      expect(new Set(sides.filter((s) => s !== 0)).size, `${x} ${y}`).toBe(1);
+    }
+    const trim = sky.clouds.material.uniforms.uTrim!;
+    const snug = trim.value as Float32Array;
+    sky.setOutputDither(false);
+    // The sphere alone: the triangle's corners are none of its.
+    const corners = drawn();
+    expect(corners.length).toBe(geometry.index!.count - 3);
+    for (const p of corners) expect(Math.hypot(...p)).toBeCloseTo(SKY_RADIUS_M, 0);
+    expect(trim.value).not.toBe(snug);
+    sky.setOutputDither(true);
+    expect(geometry.drawRange.count).toBe(3);
+    expect(trim.value).toBe(snug);
+  });
+
   it('draws the clouds in view at once, from one atlas, behind all else that is transparent', () => {
     const sky = new Sky(look, textures);
     const { clouds } = sky;

@@ -317,6 +317,54 @@ describe('lanes, farm tracks and ditches', () => {
     kit.dispose();
   });
 
+  it('comes after the paddies’ levees, and these on Low before the strips whose water they hide, by the index alone (#327)', () => {
+    const kit = createChunkKit(createLook(GOLDEN_HOUR), getBakedTextures());
+    const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
+    const { geometry } = slot.ground;
+    const position = geometry.getAttribute('position').array;
+    const drawn = (): number[] => {
+      const index = geometry.index!;
+      const quads: number[] = [];
+      for (let i = 0; i < geometry.drawRange.count; i += 6) {
+        const v = index.getX(i);
+        expect(Array.from({ length: 6 }, (_, k) => index.getX(i + k))).toEqual([v, v + 1, v + 2, v, v + 2, v + 3]);
+        quads.push(v / 4);
+      }
+      return quads;
+    };
+    const order = (chunk: ReturnType<typeof generateChunk>, low: boolean): void => {
+      const quads = drawn();
+      const counter = { count: 0, quad: () => counter.count++ };
+      for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
+      const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank').length;
+      expect(counter.count).toBeGreaterThan(0);
+      // The levees lie after the strips in the vertices, whatever the order.
+      const inOrder = quads.map((_, i) => i);
+      const levees = inOrder.slice(strips, strips + counter.count);
+      const kind = geometry.getAttribute('aKind').array;
+      for (const q of levees) expect(kind[q * 4]).toBe(GROUND_KIND.levee);
+      expect(quads).toEqual(low ? [...levees, ...inOrder.slice(0, strips), ...inOrder.slice(strips + levees.length)] : inOrder);
+    };
+    const [a, b] = [generateChunk(7, 2), generateChunk(7, 5)];
+    slot.build(a);
+    order(a, false);
+    slot.nearestFirst(true);
+    order(a, true);
+    const written = position.slice();
+    slot.build(b);
+    order(b, true);
+    slot.build(a);
+    order(a, true);
+    slot.nearestFirst(false);
+    order(a, false);
+    slot.build(b);
+    order(b, false);
+    slot.build(a);
+    expect(position).toEqual(written);
+    slot.dispose();
+    kit.dispose();
+  });
+
   it('takes its colours from the palette', () => {
     for (const c of [...GOLDEN_HOUR.track, ...LAND.ditch, LAND.ditchWater]) expect(Number.isInteger(c) && c >= 0 && c <= 0xffffff).toBe(true);
   });

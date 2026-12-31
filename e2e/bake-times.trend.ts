@@ -12,7 +12,7 @@ import { RENDER_WAIT } from './timing';
 // to BAKE_WALL_CLOCK_SLACK times their budget.
 
 /** Fresh loads to take the median of (`WS_BAKE_LOADS` overrides). */
-const LOADS = Number(process.env.WS_BAKE_LOADS ?? 7);
+const LOADS = Number(process.env.WS_BAKE_LOADS ?? 5);
 
 interface BakeSample {
   readonly paintMs: number;

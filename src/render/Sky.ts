@@ -1,5 +1,7 @@
 import {
   BackSide,
+  BufferAttribute,
+  BufferGeometry,
   DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
@@ -45,7 +47,7 @@ import type { BakedTextures } from './bake';
 import { GAP_SKY } from '../materials';
 import { GAP_GLSL } from './atmosphere/rainAir';
 import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, GAP_LANE, SKY_LANES } from './cloudField';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, snugClouds, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
 import { drawAlone } from './light/drawAlone';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { STARS_GLSL } from './stars';
@@ -66,10 +68,17 @@ const DOME_VERTEX = /* glsl */ `
 varying vec3 vDir;
 
 void main() {
+#ifdef OUTPUT_DITHER
+  // Low's one triangle over the whole view (domeGeometry): the way its corners are looked in,
+  // out of the lens, shift and all. It runs straight between them, and each pixel makes it unit.
+  vDir = transpose(mat3(modelViewMatrix)) * vec3((position.xy + projectionMatrix[2].xy) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.0);
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+#else
   // The view direction, unit at the vertices: across a facet it is within a percent of unit,
   // which the sky's lookup allows (it normalises the azimuth itself), so no pixel normalises it.
   vDir = position * ${(1 / SKY_RADIUS_M).toExponential(8)};
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+#endif
   // Depth pinned just short of the far plane, as for the clouds: the dome is drawn after the
   // opaque scene, and only where nothing else is.
   gl_Position.z = gl_Position.w * 0.999999;
@@ -104,19 +113,24 @@ float moonSeas(vec2 p) {
 }
 
 void main() {
+#ifdef OUTPUT_DITHER
+  vec3 dir = normalize(vDir);
+#else
+  vec3 dir = vDir;
+#endif
   // The painted sky (below the horizon, the painted ground haze), read from the sky-view table.
-  vec3 color = skyColor(vDir);
+  vec3 color = skyColor(dir);
   if (uStars > 0.0) {
-    color += uStars * stars(vDir);
+    color += uStars * stars(dir);
     // Dusk's sky is too light for it.
-    if (uStars > 0.5) color += (2.0 * uStars - 1.0) * milkyWay(vDir);
+    if (uStars > 0.5) color += (2.0 * uStars - 1.0) * milkyWay(dir);
   }
 
   // The sun's disc in HDR, limb-darkened (cooler and dimmer towards its edge), with a soft rim.
   // Found from the interpolated direction with a margin, then measured on the unit one. Its
   // radiance clips every channel until #58's bloom spreads it (config.ts, SUN_DISC_RADIANCE), so
   // the limb darkening shows only then.
-  if (dot(vDir, uSunDir) > uSunDiscCos - ${MOON_GLOW_COS.toFixed(3)}) {
+  if (dot(dir, uSunDir) > uSunDiscCos - ${MOON_GLOW_COS.toFixed(3)}) {
     float cosSun = dot(normalize(vDir), uSunDir);
     float x = sqrt(max(1.0 - cosSun, 0.0) / (1.0 - uSunDiscCos));
     vec3 limb = pow(vec3(sqrt(max(1.0 - x * x, 0.0))), vec3(${SUN_LIMB_DARKENING.join(', ')}));
@@ -408,6 +422,8 @@ export class Sky {
   readonly clouds: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   /** The clouds all round, drawn only into a capture. */
   private readonly cloudsRound: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  /** How far the clouds' strips reach: snug on the direct path. */
+  private readonly trims: { readonly wide: Float32Array; readonly snug: Float32Array };
   private readonly field: CloudField;
   private readonly instances: readonly InstancedBufferAttribute[];
   private readonly instancesRound: readonly InstancedBufferAttribute[];
@@ -445,7 +461,7 @@ export class Sky {
       depthWrite: false,
     });
     domeMaterial.defines = { OUTPUT_DITHER: '' };
-    this.dome = new Mesh(new SphereGeometry(SKY_RADIUS_M, 48, 32), domeMaterial);
+    this.dome = new Mesh(domeGeometry(), domeMaterial);
     this.dome.name = 'sky-dome';
     // Drawn after every opaque surface (render order 0), so the depth test skips the dome's
     // per-pixel sky lookup wherever the interior (or later the land) already covers it:
@@ -462,9 +478,12 @@ export class Sky {
       [places, tiles, looks].map((data) => new InstancedBufferAttribute(data, CLOUD_PLACE_SIZE).setUsage(DynamicDrawUsage));
     this.instances = attributes(this.field.view);
     this.instancesRound = attributes(this.field);
+    const atlas = textures.clouds.image as CloudAtlas;
+    const wide = trimClouds(atlas);
+    this.trims = { wide, snug: snugClouds(atlas, wide) };
     const material = new ShaderMaterial({
       name: 'sky-cloud',
-      uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid }, uTrim: { value: trimClouds(textures.clouds.image as CloudAtlas) } },
+      uniforms: { ...skyColorUniforms(look), uClouds: { value: textures.clouds }, uSlid: { value: this.field.slid }, uTrim: { value: this.trims.wide } },
       vertexShader: CLOUD_VERTEX,
       fragmentShader: CLOUD_FRAGMENT,
       transparent: true,
@@ -474,6 +493,7 @@ export class Sky {
     this.clouds.name = 'clouds';
     this.cloudsRound = new Mesh(cloudGeometry(this.instancesRound, this.field.count), material);
     this.cloudsRound.name = 'clouds-round';
+    this.shapeSky(true);
     this.cloudsRound.visible = false;
     // Placed in the shader: no bounds to cull by, so they are one draw.
     for (const mesh of [this.clouds, this.cloudsRound]) {
@@ -507,14 +527,25 @@ export class Sky {
   /**
    * Whether the dome dithers its own output (it is drawn straight to the canvas) or leaves
    * that to the final pass (the HDR path). Set before the first compile, and again (before the
-   * recompile) when a preset change moves to the other path.
+   * recompile) when a preset change moves to the other path. There it is one triangle, too, and the clouds' strips
+   * are snugger: a software renderer spends as long on the sphere's fifteen hundred triangles as on the sky in them, and
+   * on clear sky as on cloud. The other path keeps its picture to the last bit.
    */
   setOutputDither(on: boolean): void {
     const material = this.dome.material as ShaderMaterial;
     if (('OUTPUT_DITHER' in material.defines) === on) return;
     if (on) material.defines.OUTPUT_DITHER = '';
     else delete material.defines.OUTPUT_DITHER;
+    this.shapeSky(on);
     material.needsUpdate = true;
+  }
+
+  /** Draw the dome as one triangle over the view, or as the sphere ({@link domeGeometry}); the clouds' strips drawn in as far as they go, or wider ({@link snugClouds}). */
+  private shapeSky(screen: boolean): void {
+    this.clouds.material.uniforms.uTrim!.value = screen ? this.trims.snug : this.trims.wide;
+    const { geometry } = this.dome;
+    const sphere = geometry.index!.count - 3;
+    geometry.setDrawRange(screen ? sphere : 0, screen ? 3 : sphere);
   }
 
   /** Whether the dome dithers its own output (see {@link setOutputDither}). */
@@ -600,6 +631,20 @@ export class Sky {
 /** How much wider than the view clouds are drawn (deg): the carriage's sway turns it a little. */
 const VIEW_MARGIN_DEG = 2;
 const TOWER_LANE = CLOUD_LANES.findIndex((lane) => lane.kind === 'tower');
+
+/** The dome's sphere, and after it a triangle that covers the view, its corners in clip space (DOME_VERTEX): in one geometry, so that a switch between them makes and frees nothing. */
+function domeGeometry(): BufferGeometry {
+  const sphere = new SphereGeometry(SKY_RADIUS_M, 48, 32);
+  const points = sphere.getAttribute('position');
+  const position = new Float32Array(points.array.length + 9);
+  position.set(points.array);
+  // Seen from behind, as the sphere is from inside it (BackSide).
+  position.set([-1, -1, 0, -1, 3, 0, 3, -1, 0], points.array.length);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(position, 3));
+  geometry.setIndex([...sphere.index!.array, points.count, points.count + 1, points.count + 2]);
+  return geometry;
+}
 
 /** A piece of the sky for each cloud: bent round it, so of a few quads (its uv alone is read). */
 function cloudGeometry(instances: readonly InstancedBufferAttribute[], count: number): InstancedBufferGeometry {

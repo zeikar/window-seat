@@ -112,6 +112,8 @@ const outlineRows = (of: 'up' | 'half' | 'mid'): string => `vec3[](${OUTLINE_NAM
 
 /** How deep a tree's foot stands in the ground (m). */
 const FOOT_M = 0.05;
+/** How far past its own width the wind, its crown's bulge and the carriage's roll can bring a card back into the window (m). */
+const CLEAR_M = 4;
 /** How high up a culm (share of it) its plumes begin (render/vegetation/standPictures.ts, cane). */
 const CANE_BARE = 0.4;
 /** How much of the light a grove's leaves let through to their shaded side: how far its second green goes towards its middle one. The darkest, between its plumes, stays as dark as any wood's, or they would run into one sheet. */
@@ -198,6 +200,14 @@ void main() {
   vec4 b = instanceMatrix[1];
   vec4 c = instanceMatrix[2];
   vec4 r = instanceMatrix[3];
+  #if !defined(TREE_DEPTH) && !defined(TREE_GUSTS)
+    // Low draws whole chunks of them, half beyond the window's edges: none of those is worked out any further.
+    vec4 foot = projectionMatrix * viewMatrix * modelMatrix * vec4(a.xyz, 1.0);
+    if (abs(foot.x) > foot.w + projectionMatrix[0][0] * (0.5 * b.x + ${f(CLEAR_M)})) {
+      gl_Position = vec4(vec3(2.0), 1.0);
+      return;
+    }
+  #endif
   // Its place on the card: a card cut to its tree's outline numbers its rows from 1.
   vec2 at = position.xy;
   if (position.z > 0.5) {

@@ -217,6 +217,17 @@ describe('the painted trees (#136)', () => {
     setTreeCardQuality(material, treeSettings('high'));
     expect(JSON.stringify(material.defines)).toBe(first);
   });
+
+  it('are worked out no further on Low where they stand beyond the window’s sides, and never cut from the shadows or from the gusts’ presets (#327)', () => {
+    const { vertexShader } = createTreeCardMaterials(createLook(GOLDEN_HOUR), { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 }).card;
+    const [from, to] = [vertexShader.indexOf('#if !defined(TREE_DEPTH) && !defined(TREE_GUSTS)'), vertexShader.indexOf('return;')];
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    expect(vertexShader.slice(from, to)).not.toContain('#endif');
+    const slack = /0\.5 \* b\.x \+ ([\d.]+)/.exec(vertexShader.slice(from, to));
+    // More than the widest crown bulges and the wind bends it.
+    expect(Number(slack?.[1])).toBeGreaterThanOrEqual(4);
+  });
 });
 
 describe('the ridges\' crowns (#136)', () => {

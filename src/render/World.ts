@@ -374,6 +374,15 @@ export class World {
     this.birds.setPoleDensity(d);
   }
 
+  /**
+   * Draw the ground's nearer parts before what they hide, for Low, whose pixels are what it costs. The other
+   * presets keep the order, and so the pictures, they had.
+   */
+  nearestFirst(on: boolean): void {
+    for (const slot of this.near.slots) slot.nearestFirst(on);
+    for (const slot of this.middle.slots) slot.nearestFirst(on);
+  }
+
   get stats(): WorldStats {
     return {
       builds: { near: this.near.buildCount, middle: this.middle.buildCount, far: this.far.buildCount },
