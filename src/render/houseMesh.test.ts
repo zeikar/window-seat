@@ -6,7 +6,7 @@ import { HOUSE_FORMS, type HouseForm } from '../world/houseLooks';
 import { houseBox, spotBox, type House } from '../world/villages';
 import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_BANDS, type KawaraBand, type Raster } from './bake';
 import { depthStep } from './depthSteps';
-import { houseBand, houseCell, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
+import { houseBand, houseCell, housePaint, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
 import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
 import { lampOnAt } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
@@ -102,6 +102,43 @@ describe('the houses’ mesh', () => {
         const ridge = h.height + (h.look.aerial && h.lateral < HOUSE_DETAIL.nearM ? HOUSE_AERIAL_M * h.scale : 0);
         expect(top, form).toBeLessThanOrEqual(ridge + 0.05);
         expect(top, form).toBeGreaterThan(ridge - 0.5);
+      }
+    }
+  });
+
+  it('ends every wall and timber under the roof over it, on all four sides (#331)', () => {
+    const bandsOf = (of: Record<string, KawaraBand>): readonly (readonly [number, number])[] => Object.values(of).map((b) => [houseBand(b).v0 - 1e-6, houseBand(b).v1 + 1e-6]);
+    const [walls, roofs] = [bandsOf(WALL_BANDS), bandsOf(ROOF_BANDS)];
+    const timber = housePaint('woodDark');
+    const { position: p, normal: n, uv } = writer;
+    const within = (v: number[], bands: typeof walls): boolean => bands.some(([v0, v1]) => v.every((i) => uv[i * 2 + 1]! > v0 && uv[i * 2 + 1]! < v1));
+    for (const [form, houses] of HOUSES) {
+      const looks = new Map(houses.map((h) => [`${h.look.walls} ${h.look.roof}`, h]));
+      for (const h of looks.values()) for (const quarter of [0, 1, 2, 3]) {
+        // A porch's own roof runs into the wall: the house by itself, each side of it to the line in turn.
+        write([{ ...h, lateral: 30, rotation: h.rotation + (quarter * Math.PI) / 2, look: { ...h.look, porch: null }, laundry: null }]);
+        const all = HOUSE_PARTS.flatMap((_, part) => trianglesOf(writer, part));
+        const over = all.filter((v) => n[v[0]! * 3 + 1]! > 0.3 && within(v, roofs)).map((v) => v.map((i) => [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!] as const));
+        expect(over.length, form).toBeGreaterThan(1);
+        const stands = all.filter((v) => Math.abs(n[v[0]! * 3 + 1]!) < 0.01 && (within(v, walls) || v.every((i) => Math.abs(uv[i * 2]! - timber[0]) + Math.abs(uv[i * 2 + 1]! - timber[1]) < 1e-6)));
+        // Its corners, and three places along each of its edges.
+        for (const v of stands) for (let s = 0; s < 12; s++) {
+          const [i, j, t] = [v[Math.floor(s / 4)]!, v[(Math.floor(s / 4) + 1) % 3]!, (s % 4) / 4];
+          const [x, y, z] = [0, 1, 2].map((k) => p[i * 3 + k]! + (p[j * 3 + k]! - p[i * 3 + k]!) * t) as [number, number, number];
+          // The heights of the roofs over the point, a hand's breadth in from their edges.
+          const heights = over.flatMap(([a, b, c]) => {
+            const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = [a!, b!, c!];
+            const area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+            const u = ((x - ax) * (cz - az) - (z - az) * (cx - ax)) / area;
+            const v = ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / area;
+            const height = [Math.hypot(cx - bx, cz - bz), Math.hypot(cx - ax, cz - az), Math.hypot(bx - ax, bz - az)].map((side) => Math.abs(area) / side);
+            // From each side, but the one two triangles of a slope share.
+            return Math.min((1 - u - v) * height[0]!, u * height[1]!, v * height[2]!) > 0.1 * h.scale ? [ay + (by - ay) * u + (cy - ay) * v] : [];
+          }).sort((s, t) => s - t);
+          // A wall that comes up through a lower roof goes on to the one above, as in the corner of two wings.
+          const next = heights.find((y1) => y1 > y - 0.002);
+          if (heights.length > 0) expect(next, `${form} ${h.look.walls} ${quarter}: ${(y - heights.at(-1)!).toFixed(3)} m over its roof`).toBeDefined();
+        }
       }
     }
   });
@@ -249,6 +286,24 @@ describe('the houses’ atlas', () => {
         expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), `${a} and ${b}`).toBeGreaterThan(20);
       }
     }
+  });
+
+  it('lets the glint across a window’s glass come and go over a few texels, so its slant has no steps on a large screen (#331)', () => {
+    const { u0, u1, v0, v1 } = houseCell('sash2');
+    const [x0, x1, y0, y1] = [u0 * atlas.width, u1 * atlas.width, (1 - v1) * atlas.height, (1 - v0) * atlas.height].map(Math.round) as [number, number, number, number];
+    const luma = (x: number, y: number): number => atlas.data[(y * atlas.width + x) * 4]! + atlas.data[(y * atlas.width + x) * 4 + 1]! + atlas.data[(y * atlas.width + x) * 4 + 2]!;
+    // Its one pane and the other, inside the frame and the bar between them; the dark half, where the glint stands out.
+    const middle = (x0 + x1) / 2;
+    let rows = 0;
+    for (let y = Math.round((y0 + y1) / 2) + 2; y < y1 - 6; y++) {
+      const row = Array.from({ length: x1 - x0 }, (_, i) => x0 + i).filter((x) => x > x0 + 4 && x < x1 - 5 && Math.abs(x + 0.5 - middle) > 3);
+      const lit = row.map((x) => luma(x, y));
+      const most = Math.max(...lit) - Math.min(...lit);
+      if (most < 30) continue;
+      rows++;
+      row.forEach((x, i) => row[i + 1] === x + 1 && expect(Math.abs(lit[i + 1]! - lit[i]!) / most, `${x}, ${y}`).toBeLessThan(0.6));
+    }
+    expect(rows).toBeGreaterThan(5);
   });
 
   it('gives off light from the lit windows (its alpha), warm and brightest at the lamp, and faintly from a greenhouse’s film, alone', () => {

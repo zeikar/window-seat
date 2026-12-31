@@ -440,9 +440,9 @@ export class HouseWriter {
   /**
    * A roof slope over `points`, the eave's two ends first, its courses along the eave: its top, and
    * unless it is `bare`, the eave's edge of tile ends and its underside of rafters back to the wall,
-   * `eaves` m in from the edge.
+   * `eaves` m in from the edge, or up to `wall` there, where that ends lower.
    */
-  slope(points: readonly P3[], finish: RoofFinish, out: P3, eaves: number, bare = false): void {
+  slope(points: readonly P3[], finish: RoofFinish, out: P3, eaves: number, bare = false, wall = Infinity): void {
     if (this.lit) return;
     const [o, q] = points as [P3, P3];
     const run = Math.hypot(q[0] - o[0], q[2] - o[2]);
@@ -471,7 +471,7 @@ export class HouseWriter {
     // The underside shows only from near, or from the middle distance on the sides towards the line.
     if (this.far || (!this.near && !this.seen(out))) return;
     const r = run / RAFTERS_REPEAT_M;
-    const rise = eaves * pitch - thick;
+    const rise = Math.min(eaves * pitch - thick, wall - o[1]);
     this.face(SOLID, [down(o, -thick, 0), down(q, -thick, 0), down(q, rise, eaves), down(o, rise, eaves)], [[0, RAFTERS.v0], [r, RAFTERS.v0], [r, RAFTERS.v1], [0, RAFTERS.v1]], [0, -1, 0]);
   }
 
@@ -705,8 +705,19 @@ function hipRoof(w: HouseWriter, b: Body, r: Roof, gablet = 0): void {
   w.at(0, 0);
 }
 
+/**
+ * How high a wall of `outer` may stand under the skirt (skirtRoof) that runs from it in to `inner`: up to where the
+ * flattest of its four slopes passes over it. The farther in the upper wall stands on a side, the flatter that side's
+ * slope is and the lower over the wall, and at a corner the lower of two is the roof (#331).
+ */
+function skirtWall(outer: Body, inner: Body, top: number, eave: number, reach: number): number {
+  const gaps = [outer.x1 - inner.x1, inner.x0 - outer.x0, outer.z1 - inner.z1, inner.z0 - outer.z0];
+  return eave + ((top - eave) * reach) / (reach + Math.max(...gaps)) - 0.01;
+}
+
 /** A lean-to roof all round, from `inner`'s walls at `top` out past `outer`'s to its eaves at `eave`. */
 function skirtRoof(w: HouseWriter, outer: Body, inner: Body, finish: RoofFinish, top: number, eave: number, reach: number): void {
+  const wall = skirtWall(outer, inner, top, eave, reach);
   const o: Body = { x0: outer.x0 - reach, x1: outer.x1 + reach, z0: outer.z0 - reach, z1: outer.z1 + reach };
   const corners = (b: Body, y: number): P3[] => [[b.x0, y, b.z1], [b.x1, y, b.z1], [b.x1, y, b.z0], [b.x0, y, b.z0]];
   const low = corners(o, eave);
@@ -717,7 +728,7 @@ function skirtRoof(w: HouseWriter, outer: Body, inner: Body, finish: RoofFinish,
     // A side where the two walls are one has no roof.
     const depth = Math.abs((high[side]![0] - low[side]![0]) * n[0] + (high[side]![2] - low[side]![2]) * n[2]);
     if (depth < 0.1) continue;
-    w.slope([low[side]!, low[j]!, high[j]!, high[side]!], finish, n, Math.min(reach, depth * 0.9));
+    w.slope([low[side]!, low[j]!, high[j]!, high[side]!], finish, n, Math.min(reach, depth * 0.9), false, wall);
     if (!w.far) w.cap(high[side]!, [low[side]![0], low[side]![1] + 0.02, low[side]![2]], 0.24, 0.14, CAPS[finish]);
   }
 }
@@ -837,7 +848,8 @@ function timbers(w: HouseWriter, b: Body, y0: number, y1: number): void {
     const count = Math.round((2 * half) / 2.7);
     for (let i = 0; i <= count; i++) {
       const a = -half + ((2 * half - 0.16) * i) / count;
-      strip(a, a + 0.16, y0, y1);
+      // They stand off the wall, where a roof is a little lower than over it.
+      strip(a, a + 0.16, y0, y1 - 0.03);
     }
   }
 }
@@ -1137,10 +1149,12 @@ const FORMS: Readonly<Record<House['look']['form'], FormWriter>> = {
     const b = body(s.width, s.depth);
     const up = body(5.4, 4.7, -0.9, -0.55);
     const eave = 2.6;
-    w.storey(b, 0, 2.9, look.walls, look.foot);
-    if ((look.walls === 'plaster' || look.walls === 'ochre') && w.roll(74) < 0.6) timbers(w, b, 0.32, 2.9);
+    const top = 3.55;
+    const wall = skirtWall(b, up, top, eave, s.overhang);
+    w.storey(b, 0, wall, look.walls, look.foot);
+    if ((look.walls === 'plaster' || look.walls === 'ochre') && w.roll(74) < 0.6) timbers(w, b, 0.32, wall);
     openings(w, { h, body: b, floor: 0, storey: 0, door: doorX('gabled', look.form, false), wide: true });
-    skirtRoof(w, b, up, look.roof, 3.55, eave, s.overhang);
+    skirtRoof(w, b, up, look.roof, top, eave, s.overhang);
     w.storey(up, 3.4, 5.6, look.upper);
     openings(w, { h, body: up, floor: 2.95, storey: 1 });
     const r: Roof = { finish: look.roof, wall: 5.6, pitch: 0.5, eaves: 0.7, verge: 0.6, cap: CAP };
