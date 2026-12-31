@@ -52,7 +52,7 @@ describe('formatReport', () => {
       '- Auto picks: High (as on a first visit, it started at Medium and went to High after 12 s; watched for 18 s)',
       "  - Went to High on: GPU timer p90 9.43 ms, under the 10.00 ms for a step up to High; at least 0.0% of the display's slots without a frame (late: over 5%)",
       "  - Last read on High: GPU timer p90 14.50 ms, limit 10.00 ms; at least 1.0% of the display's slots without a frame (late: over 5%)",
-      "- High's budget of 10 ms: within it at every view (worst p90 9.90 ms at most, station)",
+      "- High's gate, 60 fps with no late frame: can't tell on a display of about 144 Hz (2 of 480 late, 59.9 fps)",
     ]) {
       expect(head.split('\n')).toContain(line);
     }
@@ -115,13 +115,49 @@ describe('formatReport', () => {
     }
   });
 
-  it('says where High is over its budget, or where that is not known', () => {
-    const views = (p90: number, samples = 100) => [REPORT.views[0]!, { preset: 'high' as const, view: 'coast' as const, time: time(9, p90, samples), wall: time(9.5, p90 + 1, samples) }];
-    expect(formatReport({ ...REPORT, views: views(10.4) })).toContain("- High's budget of 10 ms: over it at coast (worst p90 10.40 ms at most, coast)");
-    expect(formatReport({ ...REPORT, views: views(Number.NaN, 0) })).toContain("- High's budget of 10 ms: can't tell, nothing was timed at coast");
+  it('judges High by its ride: 60 fps with no late frame', () => {
+    const verdict = (late: number, frames: number, fps: number, hz: number, more: Partial<MeasureReport> = {}) =>
+      formatReport({ ...REPORT, display: { hz, held: 0 }, rides: [{ preset: 'high', gpu: time(19.5, 20.2), pace: { fps, frames, late, longest: 33.4, changes: 0 } }], ...more })
+        .split('\n')
+        .find((line) => line.startsWith("- High's gate"));
+    // The M4's ride of 2026-12-31, by whatever clock and however long its standing frames took.
+    const met = "- High's gate, 60 fps with no late frame: met (0 of 420 late, 60.0 fps)";
+    expect(verdict(0, 420, 60, 60)).toBe(met);
+    expect(verdict(0, 420, 60, 60, { source: 'cpu' })).toBe(met);
+    expect(verdict(0, 420, 59.94, 119.88)).toBe("- High's gate, 60 fps with no late frame: met (0 of 420 late, 59.9 fps)");
+    for (const hz of [59.94, 60, 120, 240]) expect(verdict(1, 419, 59.9, hz)).toBe("- High's gate, 60 fps with no late frame: not met (1 of 419 late, 59.9 fps)");
+    expect(verdict(210, 210, 30, 60)).toContain('not met (210 of 210 late, 30.0 fps)');
   });
 
-  it('says where the timer reads more than a frame took, and judges High by the clock there', () => {
+  it('never takes a display’s fault for High’s', () => {
+    const verdict = (late: number, fps: number, hz: number, held = 0) =>
+      formatReport({ ...REPORT, display: { hz, held }, rides: [{ preset: 'high', gpu: time(8, 9), pace: { fps, frames: 420, late, longest: 27, changes: 0 } }] });
+    // Too slow for 60 fps, and in time by its own refresh.
+    expect(verdict(0, 50, 50)).toContain("no late frame: can't tell on a display of about 50 Hz (0 of 420 late, 50.0 fps)");
+    // 75 Hz on the cap's grid, 13.3 and 26.7 ms apart; and a frame a refresh late where each is due after 13.3 ms.
+    expect(verdict(105, 60, 75)).toContain("can't tell on a display of about 75 Hz (105 of 420 late, 60.0 fps)");
+    expect(verdict(3, 74.5, 75, 1)).toContain("can't tell on a display of about 75 Hz");
+    // In time at 75 fps is more than was asked.
+    expect(verdict(0, 75, 75, 1)).toContain('met (0 of 420 late, 75.0 fps)');
+    expect(verdict(3, 59.6, Number.NaN)).toContain("can't tell, as the display's refresh is unknown (3 of 420 late, 59.6 fps)");
+    expect(verdict(0, 60, Number.NaN)).toContain('met (0 of 420 late, 60.0 fps)');
+    for (const hz of [50, 75, 90, 100, 144, 165]) for (const late of [0, 1, 420]) expect(verdict(late, 45, hz)).not.toContain('not met');
+  });
+
+  it('gives no verdict on High without a whole ride of it', () => {
+    const ride = REPORT.rides[0]!;
+    for (const more of [
+      { short: true },
+      { failed: 'stopped' },
+      { rides: [] },
+      { rides: [{ ...ride, preset: 'medium' as const }] },
+      { rides: [{ ...ride, pace: { fps: Number.NaN, frames: 0, late: 0, longest: Number.NaN, changes: 0 } }] },
+    ]) {
+      expect(formatReport({ ...REPORT, ...more })).not.toContain("High's gate");
+    }
+  });
+
+  it('says where the timer reads more than a frame took', () => {
     const at = (view: 'paddies' | 'coast', p50: number, p90: number, clock50: number, clock90: number) => ({
       preset: 'high' as const, view, time: time(p50, p90), wall: time(clock50, clock90),
     });
@@ -129,11 +165,7 @@ describe('formatReport', () => {
     const rides = [{ preset: 'high' as const, gpu: time(20, 22), pace: { fps: 60, frames: 420, late: 0, longest: 17.6, changes: 0 } }];
     const text = formatReport({ ...REPORT, rides, views: [at('paddies', 20, 21.4, 12, 13), at('coast', 7, 8, 8, 9)] });
     expect(text).toContain('**The GPU timer reads too high here**: more than the whole frame took by the clock, High at paddies; High riding.');
-    expect(text).toContain("- High's budget of 10 ms: can't tell at paddies, where the timer reads too high and the clock is over it (worst p90 13.00 ms at most, paddies)");
-    // Where the clock itself is within the budget, so is the GPU.
-    const fits = formatReport({ ...REPORT, views: [at('paddies', 20, 21.4, 8, 9.5), at('coast', 20, 21.4, 8, 9)] });
-    expect(fits).toContain('High at every view.');
-    expect(fits).toContain('within it at every view (worst p90 9.50 ms at most, paddies)');
+    expect(formatReport({ ...REPORT, views: [at('paddies', 20, 21.4, 8, 9.5), at('coast', 20, 21.4, 8, 9)] })).toContain('High at every view.');
     expect(formatReport(REPORT)).not.toContain('reads too high');
   });
 
@@ -144,7 +176,7 @@ describe('formatReport', () => {
     expect(head).toContain('**A shortened run');
     expect(head).toContain('**The window changed size during the run**');
     expect(text).toContain('- Tab hidden: 2 times; each time the step under way was measured again from its start');
-    expect(text).not.toContain('budget');
+    expect(text).not.toContain("High's gate");
   });
 
   it('is only a header when nothing was measured', () => {

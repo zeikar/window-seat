@@ -29,7 +29,7 @@ export interface MeasurePlan {
   /** High is timed with this many levels of bloom in turn, at the paddies; none to leave that out. */
   readonly bloomLevels: readonly number[];
   readonly ride: { readonly warmMs: number; readonly ms: number };
-  /** Auto's ride: at least `settleMs`, at most `ms` without a switch, and `afterMs` past its last one; null for none. */
+  /** Auto's ride: without a switch at least `settleMs` and at most `ms`, else `afterMs` past its last one; null for none. */
   readonly auto: { readonly settleMs: number; readonly ms: number; readonly afterMs: number } | null;
 }
 
@@ -49,8 +49,9 @@ export const FULL_PLAN: MeasurePlan = {
   // many passes are what cuts the frame's command buffer in two (sampling.ts).
   bloomLevels: [5, 4, 3, 2],
   ride: { warmMs: 1500, ms: 7000 },
-  // Auto (config.ts, AUTO_QUALITY_*) steps down after 4 s over budget and up after 12 s with room.
-  auto: { settleMs: 8000, ms: 15_000, afterMs: 5000 },
+  // Auto (config.ts, AUTO_QUALITY_*) steps up after 12 s at the soonest, the first 2 its warm-up, and some
+  // seconds later where the timer reads about its limit. A preset too heavy it leaves within 4 to 6 s.
+  auto: { settleMs: 12_000, ms: 20_000, afterMs: 8000 },
 };
 
 /** `?measure=short`: the same steps with a handful of frames, by default at Low alone. */

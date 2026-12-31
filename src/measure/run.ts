@@ -295,7 +295,10 @@ class Run {
       engine.measureFrames(null);
       engine.pause();
     }
-    return { gpu: summarize(times), pace: summarizePace(intervals, engine.clock.heldMs || 1000 / FPS_CAP) };
+    const { heldMs, pacing } = engine.clock;
+    // Frames are due once a hold, else at the cap's rate, or the display's where that is slower.
+    const slotMs = heldMs || 1000 / (pacing.hz < FPS_CAP ? pacing.hz : FPS_CAP);
+    return { gpu: summarize(times), pace: summarizePace(intervals, slotMs) };
   }
 
   /** Let the page's own auto quality choose, as on a first visit; nothing is stored. */
@@ -322,8 +325,8 @@ class Run {
       for (let end = ms; now() - start < end; ) {
         await this.wait(RIDE_POLL_MS);
         const lastMove = moves.at(-1);
-        // After a switch, long enough to see it switch back.
-        if (lastMove) end = Math.max(end, lastMove.atS * 1000 + afterMs);
+        // After a switch, long enough to see it switch back, or stay.
+        if (lastMove) end = lastMove.atS * 1000 + afterMs;
         // Neither overloaded nor with room for the next preset: it has nothing left to decide.
         else if (now() - start >= settleMs && quality.auto.phase === 'measuring') break;
       }

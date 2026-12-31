@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS, AUTO_QUALITY_WARMUP_MS } from '../config';
 import { aboutTime, FULL_PLAN, measurePlan, PASSES, planSteps, remainingMs, SHORT_PLAN } from './plan';
 
 describe('the measuring plan', () => {
@@ -15,6 +16,18 @@ describe('the measuring plan', () => {
     const presets = steps.flatMap((s) => (s.kind === 'auto' ? [] : [s.preset]));
     expect(presets.filter((p, i) => p !== presets[i - 1])).toEqual(['low', 'medium', 'high', 'ultra']);
     expect(remainingMs(steps, 0, 0)).toBeLessThan(230_000);
+  });
+
+  it('watches auto long enough to see it step up, and settle after', () => {
+    const { settleMs, ms, afterMs } = FULL_PLAN.auto!;
+    const up = AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS;
+    expect(settleMs).toBeGreaterThanOrEqual(up);
+    // Room for a timer that reads over the limit for a while first.
+    expect(ms).toBeGreaterThanOrEqual(up + 5000);
+    // A step back down takes a warm-up and up to twice the overload's time.
+    expect(afterMs).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS + 2 * AUTO_QUALITY_OVERLOAD_MS);
+    // What is announced for it holds the usual ride: a step up, and what comes after.
+    expect(planSteps(FULL_PLAN)[0]!.ms).toBeGreaterThanOrEqual(up + afterMs);
   });
 
   it('is shortened only where testable, and only when asked', () => {

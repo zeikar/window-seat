@@ -35,6 +35,8 @@ describe('statistics', () => {
     expect(summarizePace(new Array(60).fill(slot), slot).fps).toBeCloseTo(60);
     // A 144 Hz display under the cap: 13.9 and 20.8 ms in turn, none of them late.
     expect(summarizePace([13.9, 20.8, 13.9, 20.8], slot).late).toBe(0);
+    // One refresh late at 120 Hz, 25 ms, is late whichever way its stamp errs.
+    expect(summarizePace([16.7, 24.9, 25.1, 16.7], slot).late).toBe(2);
     const pace = summarizePace([10, 10, 50, 30], slot);
     expect(pace).toEqual({ fps: 40, frames: 4, late: 2, longest: 50, changes: 1 });
     // 30 fps: even, and with single refreshes among the double ones.

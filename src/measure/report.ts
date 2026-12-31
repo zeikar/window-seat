@@ -1,4 +1,4 @@
-import { AUTO_QUALITY_GPU_BUDGET_MS, AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, FPS_CAP } from '../config';
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, FPS_CAP, REFRESH_NEAR } from '../config';
 import type { ReferenceViewName } from '../referenceViews';
 import type { AutoQualityStatus } from '../render/autoQuality';
 import type { QualityPreset } from '../render/quality';
@@ -208,27 +208,22 @@ function overReads(r: MeasureReport): string[] {
 }
 
 /**
- * High's gate (#71): its worst p90 over the reference views against its budget; null where the run
- * can't tell. A view over it by a timer that reads too high there is not over it for sure: within it
- * where the clock is, and unknown elsewhere.
+ * High's gate (#71): that it rides at 60 fps with no late frame; null where the run holds no such ride.
+ * What a rider sees decides, so it needs no timer. A frame that comes late is only High's fault where the display
+ * shows an even 60 fps: a slower one can't show that rate, and at 75 Hz the cap's grid is uneven, or a frame is
+ * due sooner than at 60.
  */
 function highVerdict(r: MeasureReport): string | null {
-  const views = r.views.filter((v) => v.preset === 'high');
-  if (r.source !== 'gpu' || r.short || r.failed !== null || views.length === 0) return null;
-  const budget = AUTO_QUALITY_GPU_BUDGET_MS.high;
-  const empty = views.filter((v) => v.time.samples === 0).map((v) => v.view);
-  if (empty.length > 0) return `High's budget of ${budget} ms: can't tell, nothing was timed at ${empty.join(', ')}`;
-  // No more than the clock's: the GPU's own time is under both.
-  const most = (v: (typeof views)[number]): number => Math.min(v.time.p90, v.wall.p90);
-  const worst = views.reduce((a, b) => (most(b) > most(a) ? b : a));
-  const beyond = views.filter((v) => most(v) > budget);
-  const over = beyond.filter((v) => !overRead(v.time, v.wall)).map((v) => v.view);
-  const unknown = beyond.filter((v) => overRead(v.time, v.wall)).map((v) => v.view);
-  const verdicts = [
-    ...(over.length > 0 ? [`over it at ${over.join(', ')}`] : []),
-    ...(unknown.length > 0 ? [`can't tell at ${unknown.join(', ')}, where the timer reads too high and the clock is over it`] : []),
-  ];
-  return `High's budget of ${budget} ms: ${verdicts.join('; ') || 'within it at every view'} (worst p90 ${ms(most(worst))} ms at most, ${worst.view})`;
+  const pace = r.rides.find(({ preset }) => preset === 'high')?.pace;
+  if (r.short || r.failed !== null || pace === undefined || pace.frames === 0) return null;
+  const { hz } = r.display;
+  // As the frame clock takes a refresh for a multiple of the cap (frameClock.ts).
+  const even = Math.abs(hz / (Math.max(1, Math.round(hz / FPS_CAP)) * FPS_CAP) - 1) <= REFRESH_NEAR;
+  let verdict = Number.isNaN(hz) ? "can't tell, as the display's refresh is unknown" : `can't tell on a display of about ${Math.round(hz)} Hz`;
+  // (59.94 Hz is 60.)
+  if (pace.late === 0 && pace.fps >= FPS_CAP - 1) verdict = 'met';
+  else if (pace.late > 0 && even) verdict = 'not met';
+  return `High's gate, ${FPS_CAP} fps with no late frame: ${verdict} (${pace.late} of ${pace.frames} late, ${pace.fps.toFixed(1)} fps)`;
 }
 
 function autoText({ from, to, moves, seconds }: AutoResult): string {
