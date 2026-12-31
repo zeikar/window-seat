@@ -259,8 +259,7 @@ test('Q cycles the quality presets; switching back frees what the switch made', 
 // The settings menu in two tests (#78): picking and keeping a preset, which switches the
 // renderer to Medium and draws its frames from then on, and closing the menu, which switches
 // nothing, so its many waits for the bar run on Low's cheap frames. Every preset's switch is
-// covered by the Q cycle above. Both draw at 640×360, where the menu
-// scrolls above the bar, so the frames each action waits for stay cheap on SwiftShader.
+// covered by the Q cycle above. Both draw at 640×360, so the frames each action waits for stay cheap on SwiftShader.
 test('the settings menu picks the quality, moves by the arrows and persists the choice', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
@@ -276,11 +275,20 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   await gear.click();
   await expect(menu).toBeVisible();
   await expect(gear).toHaveAttribute('aria-expanded', 'true');
-  // The e2e build starts on Low: it is marked, and has focus.
+  // The hour's current choice, the menu's first, has focus. The e2e build starts on Low: it is marked.
+  const firstItem = page.locator('#settings-time-auto');
+  await expect(firstItem).toBeFocused();
   await expect(item('low')).toHaveAttribute('aria-checked', 'true');
-  await expect(item('low')).toBeFocused();
-  // The arrows move inside the list (not the speed), wrapping.
+  // The arrows move inside the list (not the speed), wrapping: Left and Right in its rows as Up and Down.
   const speed = (await ride(page)).targetSpeed;
+  const back = ['settings-save', 'settings-share', 'settings-quality-ultra', 'settings-quality-high', 'settings-quality-medium', 'settings-quality-low'];
+  for (const id of back) {
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator(`#${id}`)).toBeFocused();
+  }
+  await page.keyboard.press('ArrowRight');
+  await expect(item('medium')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowDown');
   await expect(item('medium')).toBeFocused();
   await page.keyboard.press('ArrowUp');
@@ -313,10 +321,12 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowDown');
-  await expect(item('auto')).toBeFocused();
+  await expect(firstItem).toBeFocused();
   expect(await ride(page)).toMatchObject({ targetSpeed: speed, paused: false });
   expect(await page.evaluate(() => window.__windowSeat!.quality.choice)).toBe('medium');
   // Space on an option picks it; Auto then shows the preset it is on.
+  for (let i = 0; i <= back.length; i++) await page.keyboard.press('ArrowUp');
+  await expect(item('auto')).toBeFocused();
   await page.keyboard.press('Space');
   await expect(item('auto')).toHaveText('Auto (Medium)');
   await expect(item('auto')).toHaveAttribute('aria-checked', 'true');
@@ -367,12 +377,16 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
   await page.goto('./?seed=7&freeze=500&time=golden');
   await started(page);
   expect(await now()).toEqual({ auto: false, azimuth: golden, stored: 'day' });
+  // But not over one made after it, which stands through a reload (#335).
+  for (const key of ['t', 't', 't', 't']) await page.keyboard.press(key);
+  await page.reload();
+  await started(page);
+  expect(await now()).toEqual({ auto: false, azimuth: day, stored: 'day' });
   expect(errors).toEqual([]);
 });
 
 test('the weather is auto, picked in the menu or by W, at once where no time passes, and kept; ?weather= wins over it', async ({ page }) => {
   const errors = collectErrors(page);
-  // 640×360: the menu's last sections lie under its fold, and are scrolled to.
   // Frozen: auto is clear, whatever the line's weather there. How a choice comes while riding is held in
   // src/sim/Weather.test.ts and src/render/LiveHour.test.ts.
   await page.goto('./?seed=7&freeze=500');
@@ -522,7 +536,7 @@ test('the settings menu closes on Esc, Tab and a press outside, and stays on scr
   await wakeControls(page);
   await gear.click();
   await expect(menu).toBeVisible();
-  await expect(page.locator('#settings-quality-low')).toBeFocused();
+  await expect(page.locator('#settings-time-auto')).toBeFocused();
 
   // Esc closes the menu, focus back on the gear; Tab and a press outside close it too.
   await page.keyboard.press('Escape');
@@ -542,7 +556,8 @@ test('the settings menu closes on Esc, Tab and a press outside, and stays on scr
   await expect(gear).toHaveAttribute('aria-expanded', 'false');
   await gear.click();
   await expect(menu).toBeVisible();
-  await page.mouse.click(200, 200);
+  // Beside it: on so low a screen the menu lies in two halves, over most of the page.
+  await page.mouse.click(40, 200);
   await expect(menu).toBeHidden();
 
   // On a narrow phone the menu stays on screen. Rest the mouse on the gear again, so the bar
@@ -807,6 +822,25 @@ test('the UI and the cursor hide after 2.5 s without input and return on input',
   await expect(page.locator('#settings-menu')).toBeHidden();
   await page.clock.fastForward(2600);
   await expect(controls).toBeHidden();
+
+  // What T, W or Q has chosen is said in words for two seconds, as the picture may not show it (#335); the open menu shows it itself.
+  const said = page.locator('#setting-said');
+  await expect(said).toBeHidden();
+  await page.keyboard.press('t');
+  await expect(said).toHaveText('Time: Day');
+  await expect(said).toBeVisible();
+  await page.clock.fastForward(1000);
+  await page.keyboard.press('w');
+  await expect(said).toHaveText('Weather: Clear');
+  await page.clock.fastForward(1900);
+  await expect(said).toBeVisible();
+  await page.clock.fastForward(200);
+  await expect(said).toBeHidden();
+  await expect(controls).toBeVisible();
+  await page.locator('#settings-button').click();
+  await page.keyboard.press('w');
+  await expect(page.locator('#settings-weather-rain')).toHaveAttribute('aria-checked', 'true');
+  await expect(said).toBeHidden();
   expect(errors).toEqual([]);
 });
 
@@ -1118,6 +1152,8 @@ test('the credit links to the hub, shows and hides with the controls, and stands
   await wakeControls(page);
   const credit = page.locator('#credit');
   await expect(credit.getByRole('link')).toHaveAttribute('href', 'https://zeikar.dev/');
+  // A slip of the thumb, two pixels under the buttons, ends no ride.
+  await expect(credit.getByRole('link')).toHaveAttribute('target', '_blank');
   for (const [width, height] of [
     [1280, 720],
     [600, 360],

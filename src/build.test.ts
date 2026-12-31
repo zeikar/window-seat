@@ -29,10 +29,10 @@ describe('build', () => {
     expect(BASE).toBe('/window-seat/');
     const files = await bundle('production');
     const html = files.find((f) => f.fileName === 'index.html')?.text ?? '';
-    // The canonical link names the page itself by its whole address, and the credit links to the hub; every
+    // The canonical link names the page itself by its whole address, and the credit links to the hub, in a tab of its own; every
     // other URL is under the base.
     const canonical = '<link rel="canonical" href="https://zeikar.dev/window-seat/" />';
-    const hub = '<a href="https://zeikar.dev/">';
+    const hub = '<a href="https://zeikar.dev/" target="_blank" rel="noopener" title="Opens in a new tab">';
     expect(html).toContain(canonical);
     expect(html).toContain(hub);
     const urls = [...html.replace(canonical, '').replace(hub, '').matchAll(/\s(?:src|href)="([^"]+)"/g)].map((m) => m[1] ?? '');

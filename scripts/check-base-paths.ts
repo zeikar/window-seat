@@ -54,8 +54,8 @@ const KIND_BY_EXTENSION: Readonly<Record<string, Kind>> = {
 
 const HTML_ATTRIBUTE = /\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 const SITE_URL = new RegExp(`(${SITE.replaceAll('.', '\\.')}/[^\\s"'<>]*)`, 'g');
-/** The credit's link out of the page, to the hub. */
-const HUB_LINK = `<a href="${SITE}/">`;
+/** The credit's link out of the page, to the hub, whatever else the tag says. */
+const HUB_LINK = `<a href="${SITE}/"`;
 const HTML_SRCSET = /\bsrcset\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 const CSS_URL = /\burl\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"')]+))\s*\)/gi;
 const CSS_IMPORT = /@import\s+(?:"([^"]*)"|'([^']*)')/gi;

@@ -139,7 +139,7 @@ describe('the settings menu', () => {
   it('builds the weather section over the weather control, in one row, and says the weather chosen', () => {
     const calls: string[] = [];
     const section = weatherSection({ choice: 'rain', set: (next) => calls.push(next), cycle: () => {} });
-    expect([section.id, section.heading, section.current(), section.row]).toEqual(['weather', 'Weather', 'rain', true]);
+    expect([section.id, section.heading, section.current(), section.across]).toEqual(['weather', 'Weather', 'rain', 3]);
     expect(section.options.map((o) => [o, section.text(o)])).toEqual([
       ['auto', 'Auto'],
       ['clear', 'Clear'],
@@ -168,7 +168,8 @@ describe('the settings menu', () => {
       subscribe: () => nothing,
       setVolume: (next) => calls.push(next),
     });
-    expect([section.id, section.heading, section.current(), section.row]).toEqual(['sound', 'Sound', 'off', true]);
+    expect([section.id, section.heading, section.current(), section.across]).toEqual(['sound', 'Sound', 'off', 4]);
+    expect(section.across).toBe(section.options.length);
     expect(section.options.map((o) => section.text(o))).toEqual(['Off', 'Quiet', 'Medium', 'Full']);
     section.select('off');
     expect(calls).toEqual([]);
@@ -213,6 +214,11 @@ describe('the settings menu', () => {
     expect(menuFocusTarget('ArrowUp', 3, 5)).toBe(2);
     expect(menuFocusTarget('ArrowDown', -1, 5)).toBe(0);
     expect(menuFocusTarget('ArrowUp', -1, 5)).toBe(4);
+    // The options stand in rows: beside each other as under each other, and on from a row's end.
+    for (const index of [-1, 0, 2, 4]) {
+      expect(menuFocusTarget('ArrowRight', index, 5)).toBe(menuFocusTarget('ArrowDown', index, 5));
+      expect(menuFocusTarget('ArrowLeft', index, 5)).toBe(menuFocusTarget('ArrowUp', index, 5));
+    }
     expect(menuFocusTarget('Home', 3, 5)).toBe(0);
     expect(menuFocusTarget('End', 1, 5)).toBe(4);
     expect(menuFocusTarget('Enter', 1, 5)).toBeNull();
@@ -464,6 +470,12 @@ describe('controls stylesheet', () => {
   it('keeps clear of a notch and gives a finger 44 px', () => {
     expect(CONTROLS_CSS).toMatch(/#controls \{[^}]*right: max\(16px, env\(safe-area-inset-right\)\);\s*bottom: max\(16px, env\(safe-area-inset-bottom\)\);/);
     expect(CONTROLS_CSS).toMatch(/@media \(pointer: coarse\) \{\s*\.ws-button \{\s*width: 44px;\s*height: 44px;/);
+  });
+
+  it('marks a choice by an edge, which forced colours keep, and not by a fill, which they paint over', () => {
+    const checked = /\.ws-menu-item\[aria-checked="true"\]::before \{([^}]*)\}/.exec(CONTROLS_CSS)?.[1];
+    expect(checked).toContain('border-width');
+    expect(checked).not.toContain('background');
   });
 
   it('hides the cursor with the controls', () => {

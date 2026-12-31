@@ -99,6 +99,7 @@ describe('checkBasePaths', () => {
   it('lets a link to the hub, the bare root of our own site, through', () => {
     const page = (href: string): BuiltFile[] => [html(`<a href="${href}">the hub</a>`)];
     expect(checkBasePaths(page('https://zeikar.dev/'), BASE)).toEqual({ checked: 0, problems: [] });
+    expect(checkBasePaths([html('<a href="https://zeikar.dev/" target="_blank" rel="noopener">the hub</a>')], BASE)).toEqual({ checked: 0, problems: [] });
     expect(checkBasePaths(page('/'), BASE).problems).toHaveLength(1);
     // Only as a link: the page's own address must not become the hub's.
     expect(checkBasePaths([html('<link rel="canonical" href="https://zeikar.dev/">')], BASE).problems).toHaveLength(1);
