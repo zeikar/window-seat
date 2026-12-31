@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLADE_SHAPES, CAMERA_HEIGHT, RICE } from '../../config';
 import { generateChunk } from '../../world/generate';
 import { biomeWeights } from '../../world/biomes';
-import { riceAlong, riceAlongLean, riceGrowth, riceOffset } from './riceRows';
+import { RICE_TUFTS, riceAlong, riceAlongLean, riceGrowth, riceOffset } from './riceRows';
 
 describe('the rice rows', () => {
   it('stand far enough apart that a frame moves a row clearly less than half way to the next', () => {
@@ -35,6 +35,24 @@ describe('the rice rows', () => {
     expect(BLADE_SHAPES.youngRice.maxHeight / ((CAMERA_HEIGHT + 1) / lateral)).toBeLessThan(2 * RICE.along.rowM);
     // What the train's own way makes them slide out or in by in a frame, at 100 km/h and 30 a second, is far under half a row.
     expect(((100 / 3.6 / 30) * RICE.along.lean) / RICE.along.rowM).toBeLessThan(0.1);
+  });
+
+  it('have tufts on Low no taller than the rows its shader looks at for each place on the water (#324)', () => {
+    // Two rows before the place, and in a full field's rows away from the line three; each tuft stands up to `deepOff` nearer or farther than its place.
+    const { deepM, deepOff, lines } = RICE_TUFTS;
+    expect(lines[0]).toBeLessThanOrEqual(2);
+    expect(lines[0] * deepM[0]).toBeLessThanOrEqual(2 * deepM[0] - deepOff);
+    expect(lines[1] * deepM[1]).toBeLessThanOrEqual(3 * deepM[1] - 2 * deepOff);
+  });
+
+  it('stand unevenly on Low along the line, so that a frame’s step pairs no tuft up with its neighbour (#324)', () => {
+    const { everyM, sway } = RICE_TUFTS.along;
+    // Where they crowd and where they thin out; never one before the other.
+    const [far, waves] = sway;
+    expect(far * waves).toBeLessThan(1);
+    expect((1 + far * waves) / (1 - far * waves)).toBeGreaterThan(1.6);
+    // Over one place in the row a wave moves them by a good part of the way to the next.
+    expect(2 * far * Math.sin((waves * everyM) / 2)).toBeGreaterThan(0.25 * everyM);
   });
 
   it('pass open, just planted and full within a minute’s ride through the paddies', () => {
