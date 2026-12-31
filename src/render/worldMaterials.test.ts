@@ -5,7 +5,7 @@ import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
 import { createLook } from './toon';
-import { RICE_ROWS_GLSL } from './vegetation/riceRows';
+import { RICE_ROWS_GLSL, RICE_TUFTS_GLSL } from './vegetation/riceRows';
 import { GROVE_FLOOR } from './villages';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
@@ -25,6 +25,25 @@ describe('ground material', () => {
     expect(rows).toContain('(vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW');
     expect(rows).toContain('riceLines(row, vLocal.y,');
     expect(shader).toContain(RICE_ROWS_GLSL);
+  });
+
+  it('stands painted tufts in the rows on Low alone, where no blades do (#324)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    // The two ways, by the define every preset above Low has: which of them a line of the shader is on.
+    const side = (at: number): string | undefined => {
+      const open: string[] = [];
+      for (const [line] of shader.slice(0, at).matchAll(/^ *#(if|else|endif).*$/gm)) {
+        const what = line.trim();
+        if (what === '#endif') open.pop();
+        else if (what === '#else') open.push(`not ${open.pop()}`);
+        else open.push(what);
+      }
+      return open.at(-1);
+    };
+    const call = shader.indexOf('riceTufts(vLocal, vSize,');
+    expect(call).toBeGreaterThan(0);
+    for (const at of [shader.indexOf(RICE_TUFTS_GLSL), call]) expect(side(at)).toBe('not #ifdef SURFACE_ENV_MAP');
+    expect(side(shader.indexOf('riceLines(row, vLocal.y,'))).toBe('#ifdef SURFACE_ENV_MAP');
   });
 
   it('never lays more than the whole of a rice row over the water, which light water would leave black (#322)', () => {

@@ -57,6 +57,158 @@ float sunflowerField(float field) {
 }
 `;
 
+/**
+ * The tufts Low paints on a paddy's flat water, where no blades stand, so that they seem to stand up in the rows (#324; m unless it says otherwise,
+ * pairs just planted and full):
+ * - `deepM`: how far one stands behind the next in a row that runs away from the line, and `deepOff` how far nearer or farther than that;
+ * - `along`: in a row along the line, one to each so many, and the `sway` (how far, radians a metre) that crowds them here and thins them there: even ones, passing at
+ *   60 km/h at 30 frames a second, would pair up with their neighbours and seem to run back;
+ * - `aside`: how far out of its place along the line each stands; `tall`, and the `least` one's share of it; `foot`, `head`: half as wide as it is there;
+ * - `blades`: how many it has, the outer ones `lower` by that share, and `notch`: over what share of its height a blade tapers. Both of these go over to their second,
+ *   blunter value, and its edges grow `soft` by that share, as a pixel grows from the one to the other share of `head` in `coarse`: on a phone held sideways, where a
+ *   tuft is five pixels high, fine tips would be lost and leave a dot;
+ * - `lines`: how many rows (or tufts of one) deep the tallest may hide what is behind it: the shader looks no farther;
+ * - `room`: one near a levee is no taller than the water seen behind it, on which it is painted, and it is gone where that is the first of these shares of its height;
+ * - `mirror`: how strong it stands in the water at its foot;
+ * - `merge`: where one row (or tuft of one) lies fewer pixels behind the next than the first number of `px`, down to the second, they run together, in a row away
+ *   from the line into a stroke, half as wide as `wide` says and as strong as `cover`, and in rows along it into their average;
+ * - `thin`: from and to how large a share of its height a pixel is it goes over into the field's average, and `farM` between which distances out.
+ */
+export const RICE_TUFTS = {
+  deepM: [0.95, 1.3],
+  deepOff: 0.16,
+  along: { everyM: 0.64, sway: [0.2, 1.7] },
+  aside: 0.07,
+  tall: [0.34, 0.75],
+  least: 0.66,
+  foot: [0.05, 0.11],
+  head: [0.24, 0.42],
+  blades: 3,
+  lower: [0.5, 0.1],
+  notch: [0.75, 0.4],
+  coarse: [0.1, 0.28],
+  soft: 0.25,
+  lines: [1.7, 2.7],
+  room: [0.25, 0.5],
+  mirror: 0.34,
+  merge: { px: { young: [2.6, 1.1], full: [3.8, 1.9] }, wide: [0.07, 0.2], cover: 0.7 },
+  thin: [0.3, 0.6],
+  farM: [40, 62],
+} as const;
+
+const pair = (of: readonly [number, number]): string => of.map(f).join(', ');
+
+/**
+ * `riceTufts(place, size, eye, high, field, growth, px, stir)`: how much a tuft covers the water at `place` (0-1), and how light it is there (0 its foot, 1 its
+ * tips). `place`, `size`: the place in the parcel and the parcel's size; `eye`: how far the place lies from the eye, along the line and out, and `high`
+ * how far under it; `px`: how wide a pixel is there; `stir`: how far aside the waves push what the water mirrors. All in metres.
+ *
+ * A tuft is drawn where it would hide the water if it stood there. The ray from the eye to the water passes over a row of feet before the place at the height
+ * `high * t`, `t` being the share of the way back from the place to the eye, so that is the height at which it meets a tuft of that row; and as far behind the place as
+ * the next row lies, it meets, mirrored in the water, that row's tufts upside down. So each is fixed to its own foot, and passes as a thing that stands
+ * there does. Three rows are looked at, the nearest first: two before the place and the one behind it, or, in a full field's rows
+ * away from the line, whose tufts hide one another's feet, three before it, and nothing mirrored.
+ */
+export const RICE_TUFTS_GLSL = /* glsl */ `
+// A row away from the line whose tufts run together: a stroke as wide as they are, and as far as they stand up before the water behind (\`up\`, as a share of the height of the eye).
+vec2 riceStroke(vec2 place, vec2 eye, float high, float field, float growth, float px, float up) {
+  float wide = mix(${pair(RICE_TUFTS.merge.wide)}, growth);
+  // How far it runs aside on the way out to the place.
+  float slant = eye.x - eye.y * (riceOffset(place.y + 0.5, field) - riceOffset(place.y - 0.5, field));
+  float over = clamp(up * slant, ${f(-0.4 * RICE.rowM)}, ${f(0.4 * RICE.rowM)});
+  float off = abs(fract((place.x - 0.5 * over - riceOffset(place.y, field)) * ${f(1 / RICE.rowM)}) - 0.5) * ${f(RICE.rowM)};
+  float soft = px * length(vec2(1.0, slant / high));
+  float stroke = clamp((wide + 0.5 * abs(over) - off) / soft + 0.5, 0.0, 1.0) * min(2.0 * wide / soft, 1.0);
+  // Its average where the strokes are too close to draw.
+  stroke = mix(stroke, (1.4 * wide + 0.7 * abs(over)) * ${f(1 / RICE.rowM)}, smoothstep(${f(0.35 * RICE.rowM)}, ${f(0.7 * RICE.rowM)}, soft));
+  return vec2(${f(RICE_TUFTS.merge.cover)} * stroke, 0.4);
+}
+vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float growth, float px, float stir) {
+  bool along = riceAlong(field);
+  bool close = !along && growth > 0.5;
+  float lean = along ? riceAlongLean(field) : 0.0;
+  float deep = along ? ${f(RICE.along.rowM)} : close ? ${f(RICE_TUFTS.deepM[1])} : ${f(RICE_TUFTS.deepM[0])};
+  float cell = along ? ${f(RICE_TUFTS.along.everyM)} : ${f(RICE.rowM)};
+  float foot = mix(${pair(RICE_TUFTS.foot)}, growth);
+  float head = min(mix(${pair(RICE_TUFTS.head)}, growth), 0.5 * cell);
+  float tall = mix(${pair(RICE_TUFTS.tall)}, growth);
+  float lines = close ? ${f(RICE_TUFTS.lines[1])} : ${f(RICE_TUFTS.lines[0])};
+  float from = place.y - lean * place.x;
+  float way = eye.y - lean * eye.x;
+  // Where they run together, by how many pixels one lies behind the next.
+  float merged = 1.0 - smoothstep(mix(${pair([RICE_TUFTS.merge.px.young[1], RICE_TUFTS.merge.px.full[1]])}, growth), mix(${pair([RICE_TUFTS.merge.px.young[0], RICE_TUFTS.merge.px.full[0]])}, growth), deep * high / (way * px));
+  vec2 together = vec2(0.0);
+  if (merged > 0.0) {
+    together = along ? vec2(head / cell * min(tall * way / (high * deep), 1.0), 0.6) : riceStroke(place, eye, high, field, growth, px, min(tall / high, lines * deep / way));
+    if (merged == 1.0) return together;
+  }
+  float coarse = smoothstep(${pair(RICE_TUFTS.coarse)}, px / head);
+  float lower = mix(${pair(RICE_TUFTS.lower)}, coarse);
+  float taper = mix(${pair([1 / RICE_TUFTS.notch[0], 1 / RICE_TUFTS.notch[1]])}, coarse);
+  px *= 1.0 + ${f(RICE_TUFTS.soft)} * coarse;
+  float last = floor(from / deep + (close ? ${f(RICE_TUFTS.deepOff / RICE_TUFTS.deepM[1] - 0.5)} : 0.5));
+  float cover = 0.0;
+  float light = 0.0;
+  for (int i = 2; i >= 0; i--) {
+    float k = last - float(i);
+    float at = (k + 0.5) * deep;
+    float t = (from - at) / way;
+    // No taller than the rows looked at reach.
+    float most = min(tall, high * lines * deep / (way * (1.0 - t)));
+    if (high * abs(t) > most + ${f(RICE_TUFTS.deepOff)} * high / way) continue;
+    float x = place.x - t * eye.x;
+    float moved = along ? 0.618 * cell * k + ${f(RICE_TUFTS.along.sway[0])} * sin(${f(RICE_TUFTS.along.sway[1])} * x + 2.4 * k) : riceOffset(at, field);
+    float column = floor((x - moved) / cell);
+    vec3 dice = fract(vec3(column, k, column) * 0.1031);
+    dice += dot(dice, dice.yzx + 33.33);
+    float odd = fract((dice.x + dice.y) * dice.z);
+    float other = fract(odd * 57.0);
+    if (!along) {
+      at += (odd * 2.0 - 1.0) * ${f(RICE_TUFTS.deepOff)};
+      t = (from - at) / way;
+      x = place.x - t * eye.x;
+    }
+    // Its foot is round: its sides stand a little farther off.
+    vec2 stands = vec2((column + 0.5) * cell + moved, at + lean * place.x);
+    x -= stands.x + (other * 2.0 - 1.0) * ${f(RICE_TUFTS.aside)};
+    float z = high * t - min(0.1 * x * x / foot, 0.05);
+    vec2 inside = min(stands, size - stands);
+    if (min(inside.x, inside.y) < uLeveeWidth + 0.15 || (close && z < 0.0)) continue;
+    // None on the levees, nor taller than the water behind it, seen from the eye, reaches.
+    vec2 past = stands - place + eye;
+    vec2 water = (mix(stands, size - stands, step(0.0, past)) - uLeveeWidth) / max(abs(past), 1e-3);
+    float behind = min(water.x, water.y);
+    float height = most * mix(${f(RICE_TUFTS.least)}, 1.0, fract(odd * 131.0));
+    float room = high * behind / ((1.0 + behind) * height);
+    float left = min(room, 1.0);
+    float s = abs(z) / (height * left);
+    if (s > 1.0 || room < ${f(RICE_TUFTS.room[0])}) continue;
+    // Its blades fan out from the foot, each tapering to its own tip; where they are as thin as a pixel, all of them are one.
+    float wide = mix(foot, head * mix(0.8, 1.1, other), s * (0.75 + 0.25 * s)) * mix(0.3, 1.0, left);
+    float u = (x - 0.24 * (odd - 0.5) * s * s + (z < 0.0 ? stir : 0.0)) / wide;
+    float blade = clamp(floor((u * 0.5 + 0.5) * ${f(RICE_TUFTS.blades)}), 0.0, ${f(RICE_TUFTS.blades - 1)});
+    float mid = (blade + 0.5) * ${f(2 / RICE_TUFTS.blades)} - 1.0;
+    float narrow = wide * ${f(1 / RICE_TUFTS.blades)};
+    float fine = 1.0 - smoothstep(0.5, 1.0, 0.5 * px / narrow);
+    float own = mix(0.5, fract(odd * (17.0 + 23.0 * blade)), fine);
+    float tip = (1.0 - lower * mix(min(u * u, 1.0), mid * mid, fine)) * mix(0.62, 1.0, own);
+    float body = clamp((1.0 - s / tip) * taper, 0.0, 1.15);
+    float off = abs(u - mid) * ${f(RICE_TUFTS.blades)};
+    float one = min(body, 1.0) * clamp((1.0 - abs(u)) * wide / px + 0.5, 0.0, 1.0);
+    float each = clamp((body - off) * narrow / px + 0.5, 0.0, 1.0) * min(2.0 * body * narrow / px, 1.0);
+    float here = (1.0 - cover) * mix(one, each, fine) * smoothstep(${pair(RICE_TUFTS.room)}, room);
+    if (z < 0.0) {
+      here *= ${f(RICE_TUFTS.mirror)} * (1.0 - s);
+    } else {
+      light += here * clamp(1.2 * s + 0.6 * (own - 0.5) * clamp(2.0 - 2.5 * px / narrow, 0.0, 1.0) * max(1.0 - off * off, 0.0), 0.0, 1.0);
+    }
+    cover += here;
+    if (cover > 0.98) break;
+  }
+  return mix(vec2(cover, light / max(cover, 1e-3)), together, merged);
+}
+`;
+
 const fract = (x: number): number => x - Math.floor(x);
 
 /** `riceOffset` on the CPU. */

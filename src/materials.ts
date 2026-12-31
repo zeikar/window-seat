@@ -488,8 +488,8 @@ export type WaterKey = keyof typeof WATERS;
  * A paddy's rice as the ground paints it (render/worldMaterials.ts), in a just planted field and
  * a full one: `wide`, a row's width in rows; `far`, how far the plants hide the water past where the
  * preset's blades stand; and on Low, which has none, `tint`, the green over the whole water, and
- * `line`, how strong the rows are on it, faint enough to read as rice and not as stripes, gone
- * between `fadeM` out (m, lateral). `shade`: how much of the water their shade
+ * `line`, how strong its painted tufts are on it (render/vegetation/riceRows.ts, RICE_TUFTS), and their average where they are too small to
+ * draw, which is gone between `fadeM` out (m, lateral). `shade`: how much of the water their shade
  * and stems hide in a full field; `mirrored`: how dark the rows stand in the water at their own feet.
  */
 export const PADDY_ROWS = {

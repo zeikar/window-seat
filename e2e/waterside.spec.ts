@@ -188,12 +188,13 @@ test('the sea holds still while frozen, moves with the ride time, and glints und
   expect(errors).toEqual([]);
 });
 
-test('a flooded paddy mirrors more of the sky far off than close by (#62)', async ({ page }) => {
+test('a flooded paddy mirrors the pale sky over the horizon far off, and the deeper sky above it close by (#62)', async ({ page }) => {
   const errors = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
-  await page.goto(`./?${referenceQuery('paddies')}`);
+  await page.goto(`./?${referenceQuery('paddies')}&time=day`);
   await ready(page);
   await stopLoop(page);
+  // By day, when the sky pales evenly down to the horizon: at golden hour its colours lie in patches.
   // One paddy at two heights on the canvas, 2 m inside its near edge and 6 m inside its far one
   // (the far levee's reflection past), each averaged over 3 m out and 6 m along (over four rows of
   // rice), without the haze, which brightens the far one too, and without the land that stands in the
