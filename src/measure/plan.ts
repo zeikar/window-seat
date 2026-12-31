@@ -1,4 +1,6 @@
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS } from '../config';
 import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
+import type { AutoQualityStatus } from '../render/autoQuality';
 import { isQualityPreset, QUALITY_PRESET_NAMES, type QualityPreset } from '../render/quality';
 import type { SampleSpec } from './sampling';
 
@@ -29,7 +31,7 @@ export interface MeasurePlan {
   /** High is timed with this many levels of bloom in turn, at the paddies; none to leave that out. */
   readonly bloomLevels: readonly number[];
   readonly ride: { readonly warmMs: number; readonly ms: number };
-  /** Auto's ride: without a switch at least `settleMs` and at most `ms`, else `afterMs` past its last one; null for none. */
+  /** Auto's ride ({@link watchesAuto}): without a switch at least `settleMs` and at most `ms`, else `afterMs` past its last one; null for none. */
   readonly auto: { readonly settleMs: number; readonly ms: number; readonly afterMs: number } | null;
 }
 
@@ -49,9 +51,9 @@ export const FULL_PLAN: MeasurePlan = {
   // many passes are what cuts the frame's command buffer in two (sampling.ts).
   bloomLevels: [5, 4, 3, 2],
   ride: { warmMs: 1500, ms: 7000 },
-  // Auto (config.ts, AUTO_QUALITY_*) steps up after 12 s at the soonest, the first 2 its warm-up, and some
-  // seconds later where the timer reads about its limit. A preset too heavy it leaves within 4 to 6 s.
-  auto: { settleMs: 12_000, ms: 20_000, afterMs: 8000 },
+  // Auto (config.ts, AUTO_QUALITY_*) steps up after 12 s at the soonest, the first 2 its warm-up, and many
+  // seconds later where the timer reads about its limit, as on an Apple M4. A preset too heavy it leaves within 4 to 6 s.
+  auto: { settleMs: 12_000, ms: 40_000, afterMs: 8000 },
 };
 
 /** `?measure=short`: the same steps with a handful of frames, by default at Low alone. */
@@ -81,6 +83,29 @@ export function measurePlan(search: string, testable: boolean): MeasurePlan {
   return presets.length > 0 ? { ...SHORT_PLAN, presets } : SHORT_PLAN;
 }
 
+/** Up to this many times the limit for a step up, the timer may yet come to read under it. */
+const NEAR_LIMIT = 1.25;
+
+/**
+ * Whether auto's ride is watched on after `elapsedMs`, with its last switch at `movedMs` (null for none): after one, long
+ * enough to see it switch back, or stay; without one, while auto is about to decide something, or may still go up. Its p90
+ * can lie over the limit for a moment, or for the first seconds, and that alone is no end.
+ */
+export function watchesAuto(
+  { settleMs, ms, afterMs }: NonNullable<MeasurePlan['auto']>,
+  elapsedMs: number,
+  movedMs: number | null,
+  auto: Pick<AutoQualityStatus, 'preset' | 'phase' | 'source' | 'measured' | 'late'>,
+): boolean {
+  if (movedMs !== null) return elapsedMs < movedMs + afterMs;
+  if (elapsedMs < settleMs) return true;
+  if (elapsedMs >= ms) return false;
+  const next = QUALITY_PRESET_NAMES[QUALITY_PRESET_NAMES.indexOf(auto.preset) + 1];
+  const limit = (AUTO_QUALITY_STEP_UP_MS as Partial<Record<QualityPreset, number>>)[next ?? 'low'] ?? 0;
+  const mayGoUp = auto.source === 'gpu' && auto.measured < NEAR_LIMIT * limit && !(auto.late > AUTO_QUALITY_LATE_SHARE);
+  return auto.phase !== 'measuring' || mayGoUp;
+}
+
 /** One step of the run: the least that is measured again when it is interrupted. */
 export type Step = { readonly ms: number } & (
   | { readonly kind: 'auto' }
@@ -98,7 +123,8 @@ const FRAME_MS = { high: 14, ultra: 30 } as const;
 /** The run's steps, each with an estimate of its length (ms). Auto first, on a GPU as cool as a visit's. */
 export function planSteps(plan: MeasurePlan): Step[] {
   const steps: Step[] = [];
-  if (plan.auto) steps.push({ kind: 'auto', ms: SWITCH_MS + plan.auto.ms });
+  // (The usual ride: a step up as soon as may be, or none; `ms` is for the few that take longer.)
+  if (plan.auto) steps.push({ kind: 'auto', ms: SWITCH_MS + plan.auto.settleMs + plan.auto.afterMs });
   for (const preset of plan.presets) {
     plan.views.forEach((view, i) => {
       steps.push({ kind: 'view', preset, view, ms: plan.view.warmMs + plan.view.ms + (i === 0 ? SWITCH_MS : 0) });
