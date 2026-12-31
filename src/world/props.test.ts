@@ -22,13 +22,28 @@ const PARTS = [0, 1, 2, 3] as const;
 const SEEDS_PER_PART = 60;
 const CHUNKS = 32;
 
-function* chunksOf(part: number): Generator<ChunkDescription> {
+/** What the rules read of a chunk's middle band. */
+const READ = ['houses', 'vendingMachines', 'trees', 'props', 'greenhouses', 'farmThings', 'roads', 'ditches', 'parcels', 'hamletEdges', 'shrines'] as const;
+type Placed = Pick<ChunkDescription, 'seed' | 'index' | 'start' | 'length'> & { middle: Pick<ChunkDescription['middle'], (typeof READ)[number]> };
+
+const swept = new Map<number, Placed[]>();
+
+/** A part's chunks, made once for all the tests that read them (making them is most of the time), and of each only what is read. */
+function chunksOf(part: number): readonly Placed[] {
+  const made = swept.get(part);
+  if (made) return made;
+  const chunks: Placed[] = [];
   for (let i = 0; i < SEEDS_PER_PART; i++) {
     const n = part * SEEDS_PER_PART + i;
     // Each seed from a place of its own along the line, some before its start.
     const from = n * 7 - 60;
-    for (let k = from; k < from + CHUNKS; k++) yield generateChunk((Math.imul(n + 1, 0x9e3779b1) >>> 0) % 0xffffffff, k);
+    for (let k = from; k < from + CHUNKS; k++) {
+      const { seed, index, start, length, middle } = generateChunk((Math.imul(n + 1, 0x9e3779b1) >>> 0) % 0xffffffff, k);
+      chunks.push({ seed, index, start, length, middle: Object.fromEntries(READ.map((key) => [key, middle[key]])) as Placed['middle'] });
+    }
   }
+  swept.set(part, chunks);
+  return chunks;
 }
 
 const crown = (t: Tree): LandBox => ({ x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - treeDepth(t), lateral1: t.lateral + treeDepth(t) });
@@ -41,7 +56,7 @@ interface Standing {
 }
 
 /** Everything the chunk stands on the land. */
-function standing({ middle }: ChunkDescription): Standing[] {
+function standing({ middle }: Placed): Standing[] {
   return [
     ...middle.houses.map((h) => ({ what: 'house' as const, box: houseBox(h) })),
     ...middle.vendingMachines.map((m) => ({ what: 'machine' as const, box: vendingBox(m) })),
@@ -125,12 +140,14 @@ describe('placement by rule', () => {
         const { houses, vendingMachines, props, greenhouses, farmThings } = chunk.middle;
         if (houses.length + props.length + greenhouses.length === 0) continue;
         const boxes = (list: Footprint[]): { what: string; box: LandBox }[] => list.map((f) => ({ what: f.kind, box: f }));
+        // These read no more of it than is kept.
+        const whole = chunk as ChunkDescription;
         const edges: Footprint[] = [];
-        hamletEdgeFootprints(chunk, edges);
+        hamletEdgeFootprints(whole, edges);
         const shrines: Footprint[] = [];
-        shrineFootprints(chunk, shrines);
+        shrineFootprints(whole, shrines);
         const stones: Footprint[] = [];
-        propFootprints(chunk, stones);
+        propFootprints(whole, stones);
         for (const f of stones) if (gaugeIntrusion(f, chunk.start) || f.lateral0 < MIDDLE_BAND_MIN) problems.push(`${f.kind} at ${chunk.start + f.x0}, seed ${chunk.seed}: by the track`);
         const placed = [...houses.map((h) => ({ what: 'house', box: houseBox(h) })), ...vendingMachines.map((m) => ({ what: 'machine', box: vendingBox(m) })), ...boxes(stones), ...boxes(shrines), ...greenhouses.map((g) => ({ what: 'greenhouse', box: greenhouseBox(g) })), ...farmThings.map((t) => ({ what: t.kind, box: thingBox(t) }))];
         const trees = chunk.middle.trees.map((t) => ({ what: 'tree', box: crown(t) }));
