@@ -1,17 +1,23 @@
-import { AUTO_QUALITY_GPU_BUDGET_MS, FPS_CAP } from '../config';
+import { AUTO_QUALITY_GPU_BUDGET_MS, AUTO_QUALITY_HEADROOM, AUTO_QUALITY_LATE_SHARE, FPS_CAP } from '../config';
 import type { ReferenceViewName } from '../referenceViews';
+import type { AutoQualityStatus } from '../render/autoQuality';
 import type { QualityPreset } from '../render/quality';
 import type { PassName, PassPreset } from './plan';
 import type { Cost, HeldSource, Pace, Summary } from './sampling';
 
 // What a measuring run found, and its text: Markdown to paste into an issue.
 
+/** What auto read when it moved, or when its ride ended (render/autoQuality.ts). */
+export type AutoReading = Pick<AutoQualityStatus, 'source' | 'measured' | 'budget' | 'late'>;
+
 export interface AutoResult {
   /** The preset a first visit starts on, and the one auto was on when the ride ended. */
   readonly from: QualityPreset;
   readonly to: QualityPreset;
-  /** Each switch, with the ride's seconds at it. */
-  readonly moves: readonly { readonly to: QualityPreset; readonly atS: number }[];
+  /** Each switch, with the ride's seconds at it and what decided it. */
+  readonly moves: readonly { readonly to: QualityPreset; readonly atS: number; readonly read: AutoReading }[];
+  /** What it read last, on `to`. */
+  readonly last: AutoReading;
   readonly seconds: number;
 }
 
@@ -106,7 +112,7 @@ export function formatReport(r: MeasureReport): string {
   out.push(
     `- Tab hidden: ${r.hidden === 0 ? 'never' : `${r.hidden} ${r.hidden === 1 ? 'time' : 'times'}; each time the step under way was measured again from its start`}`,
   );
-  if (r.auto) out.push(`- Auto picks: ${autoText(r.auto)}`);
+  if (r.auto) out.push(`- Auto picks: ${autoText(r.auto)}`, ...autoReadings(r.auto));
   const over = overReads(r);
   if (over.length > 0) {
     out.push(
@@ -229,6 +235,25 @@ function autoText({ from, to, moves, seconds }: AutoResult): string {
   const start = `as on a first visit, it started at ${PRESET_LABELS[from]}`;
   const path = moves.map((m) => `went to ${PRESET_LABELS[m.to]} after ${Math.round(m.atS)} s`);
   return `${PRESET_LABELS[to]} (${start} and ${path.length > 0 ? path.join(', ') : 'stayed there'}; watched for ${Math.round(seconds)} s)`;
+}
+
+/** A line for what auto read at each move, and one for the preset it ended on. */
+function autoReadings({ to, moves, last }: AutoResult): string[] {
+  const lines = moves.map((m) => {
+    // Within its budget it stepped up, on the next preset's, less its headroom.
+    const next = m.read.measured <= m.read.budget ? (AUTO_QUALITY_GPU_BUDGET_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
+    const limit = next === undefined ? undefined : `under ${Math.round(100 * AUTO_QUALITY_HEADROOM)}% of ${PRESET_LABELS[m.to]}'s limit of ${next} ms`;
+    return `  - Went to ${PRESET_LABELS[m.to]} on: ${readingText(m.read, limit)}`;
+  });
+  return last.source === null || last.measured === 0 ? lines : [...lines, `  - Last read on ${PRESET_LABELS[to]}: ${readingText(last)}`];
+}
+
+function readingText({ source, measured, budget, late }: AutoReading, limit = budget === Number.POSITIVE_INFINITY ? 'no limit' : `limit ${ms(budget)} ms`): string {
+  if (source !== 'gpu') return `frames ${ms(measured)} ms apart on average, ${limit}`;
+  const lateness = Number.isNaN(late)
+    ? 'how late the frames came is unknown'
+    : `at least ${(100 * Math.max(0, late)).toFixed(1)}% of the display's slots without a frame (late: over ${Math.round(100 * AUTO_QUALITY_LATE_SHARE)}%)`;
+  return `GPU timer p90 ${ms(measured)} ms, ${limit}; ${lateness}`;
 }
 
 const trim = (ratio: number): string => String(Math.round(ratio * 100) / 100);

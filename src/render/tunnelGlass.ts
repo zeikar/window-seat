@@ -7,6 +7,7 @@ import {
   Vector4,
   WebGLRenderTarget,
   type Object3D,
+  type Scene,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -21,6 +22,7 @@ import { CARRIAGE, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_LAMPLIT_SHINES, GL
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
+import { drawAlone } from './light/drawAlone';
 import { REFLECTION_BLENDING } from './post/edges';
 import type { DrawnOnce } from './drawnOnce';
 import type { Look } from './toon';
@@ -41,11 +43,11 @@ import type { Look } from './toon';
  * own coordinates (the glass's UVs are its rig-local x and y), so the image holds at any aspect.
  *
  * Two candidates (PLAN §6), the same render either way:
- * - `baked`: rendered once at startup (straps at rest) and once for each new hour, when it is next to be
- *   seen ({@link GlassReflection.renew}), then only sampled;
+ * - `baked`: rendered once (straps at rest) when it is first seen, and once for each new hour, when it is
+ *   next to be seen ({@link GlassReflection.renew}), then only sampled;
  * - `live`: rendered every frame while the view is dark at all (darkness > 0), never in
  *   daylight, so the straps' swing shows in it too.
- * Both render at startup (the baked image, or a warm-up), so the target and the programs exist
+ * Both make the target and compile the programs at startup, so they exist
  * from the first frame and resource counts stay steady. `off` draws no reflection (tests).
  * The glass shows it additively, at an opacity following the darkness (reflectionOpacity), and
  * not at all in daylight: there the frame is exactly the one without it.
@@ -80,7 +82,7 @@ export function reflectionOpacity(darkness: number): number {
 /** What the reflection asks of the renderer. */
 export type ReflectionRenderer = Pick<
   WebGLRenderer,
-  'render' | 'setRenderTarget' | 'getRenderTarget' | 'getClearColor' | 'setClearColor' | 'getClearAlpha'
+  'render' | 'compile' | 'shadowMap' | 'setRenderTarget' | 'getRenderTarget' | 'getClearColor' | 'setClearColor' | 'getClearAlpha'
 >;
 
 /** The glass's z in the carriage rig (its distance from the centreline, towards −z). */
@@ -143,16 +145,19 @@ export class GlassReflection implements DrawnOnce {
   private readonly clear = new Color();
   private readonly carriage: Pick<Carriage, 'cabin' | 'rest' | 'resume'>;
   private draws = 0;
-  /** Whether the baked image is of an hour gone by. */
+  /** Whether the baked image is of an hour gone by, or not drawn yet. */
   private stale = false;
+  /** The scene's lights (Sun.object): the interior is drawn under them, with the scene's programs where they are linear too. */
+  private readonly lights: Object3D | null;
 
-  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass' | 'cabin' | 'rest' | 'resume'>, mode: ReflectionMode) {
+  constructor(renderer: ReflectionRenderer, carriage: Pick<Carriage, 'object' | 'interior' | 'glass' | 'cabin' | 'rest' | 'resume'>, mode: ReflectionMode, lights: Object3D | null = null) {
     this.renderer = renderer;
     this.mode = mode;
     this.interior = carriage.interior;
     this.glass = carriage.glass;
     this.rig = carriage.object;
     this.carriage = carriage;
+    this.lights = lights;
     this.clear.setScalar(0);
     this.target =
       mode === 'off'
@@ -209,9 +214,7 @@ export class GlassReflection implements DrawnOnce {
     this.mesh.visible = false;
     this.rig.add(this.mesh);
 
-    // The baked image, or the live candidate's warm-up: the target and the interior's programs
-    // for it are made now, not in the first tunnel; in a tunnel's dark, without the sun.
-    if (this.target) this.bake();
+    this.restore();
   }
 
   /**
@@ -260,9 +263,24 @@ export class GlassReflection implements DrawnOnce {
     this.stale = this.target !== null;
   }
 
-  /** On a new graphics context: the image again, and the interior's programs for it, as at the start. */
+  /**
+   * At the start, and on a new graphics context: the target and the interior's programs for it now, and the
+   * image when it is next seen, as for a new hour: by day that may be never.
+   */
   restore(): void {
-    if (this.target) this.bake();
+    this.compile();
+    this.renew();
+  }
+
+  /** Make the target, if it is not there, and the interior's programs for it in the preset in force, not in the next tunnel. */
+  compile(): void {
+    if (!this.target) return;
+    const r = this.renderer;
+    const previous = r.getRenderTarget();
+    r.setRenderTarget(this.target);
+    // Its lights are gathered from what is typed a scene, and three asks no more of it.
+    r.compile(this.interior, this.camera, this.lights as Scene | null);
+    r.setRenderTarget(previous);
   }
 
   /** Draw the image the baked candidate keeps: in a tunnel's dark, without the sun, everything at rest. */
@@ -287,7 +305,7 @@ export class GlassReflection implements DrawnOnce {
     this.rig.updateMatrixWorld();
     r.setRenderTarget(this.target);
     r.setClearColor(this.clear, 0);
-    r.render(this.interior, this.camera);
+    drawAlone(r, this.interior, this.camera, this.lights);
     r.setRenderTarget(previous);
     r.setClearColor(this.savedClear, alpha);
     this.draws++;

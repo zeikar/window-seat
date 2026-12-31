@@ -315,11 +315,12 @@ void main() {
     vGreens[3] = vec4(g3, ridge * of.z);
     vec3 key = normalize(vec3(uSunDir.x, uSunDir.y + 0.3, max(uSunDir.z, 0.18)));
     vKey = vec4(key.x * b.z * modelMatrix[0].x, key.yz, ridge > 0.5 ? 1.0 : (plant >= 0 ? -0.6 : (c.y >= 1.0 ? c.z : 0.42)));
-    // The haze as what it keeps of a colour and what it adds: it blends towards the sky's.
-    vec3 black = ridge > 0.5 ? ridgeHaze(vec3(0.0), world.xyz, local.y, of.xy) : applyAtmosphereAt(vec3(0.0), world.xyz);
-    vec3 white = ridge > 0.5 ? ridgeHaze(vec3(1.0), world.xyz, local.y, of.xy) : applyAtmosphereAt(vec3(1.0), world.xyz);
-    vKeep = white - black;
-    vAir = black;
+    // The haze as what it keeps of a colour and what it adds, from what it makes of black and of white: it
+    // blends towards the sky's. In a loop, as each call written out is compiled whole again.
+    vec3 hazed[2];
+    for (int i = 0; i < 2; i++) hazed[i] = ridge > 0.5 ? ridgeHaze(vec3(float(i)), world.xyz, local.y, of.xy) : applyAtmosphereAt(vec3(float(i)), world.xyz);
+    vKeep = hazed[1] - hazed[0];
+    vAir = hazed[0];
     // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
     vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
     vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));

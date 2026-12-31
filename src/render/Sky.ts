@@ -12,6 +12,7 @@ import {
   Vector3,
   type Camera,
   type IUniform,
+  type Object3D,
   type PerspectiveCamera,
   type Vector2,
   type WebGLRenderer,
@@ -45,6 +46,7 @@ import { GAP_SKY } from '../materials';
 import { GAP_GLSL } from './atmosphere/rainAir';
 import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, GAP_LANE, SKY_LANES } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
+import { drawAlone } from './light/drawAlone';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { STARS_GLSL } from './stars';
 import { cloudMirrorUniforms, mirrorClouds, type CloudMirrorUniforms } from './water/cloudMirror';
@@ -391,6 +393,8 @@ export interface CloudBillboard {
 export interface SkyOptions {
   /** Seed of the clouds' places: the line's. */
   readonly seed?: number;
+  /** The scene's lights (Sun.object): a capture is drawn under them, with the scene's programs. */
+  readonly lights?: Object3D;
 }
 
 /**
@@ -421,9 +425,11 @@ export class Sky {
   /** The break in that (the look's, shared). */
   private readonly gap: IUniform<Vector3>;
   private readonly shadows: IUniform<Vector2>;
+  private readonly lights: Object3D | null;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
+    this.lights = options.lights ?? null;
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
     this.discOut = look.uniforms.uDiscOut;
     this.overcast = look.uniforms.uOvercast;
@@ -519,10 +525,9 @@ export class Sky {
   /**
    * Have the dome and the clouds pick their programs anew at their next draw. Neither uses three's
    * lights, so each keeps the program it last picked, and three keys that by the light count of
-   * what it was drawn with: after a preset switch, a capture drawn first would pick a lightless
-   * one, the scene drawn first a lit one. The sky light calls this before its capture at each
-   * switch, so a switch compiles the same programs whichever is drawn first (and a round trip
-   * through the presets makes no more). Allocates nothing.
+   * what it was drawn with: after a preset switch, that would still be the count before it. The sky
+   * light calls this before its capture at each switch, so a switch compiles the same programs
+   * wherever it comes from (and a round trip through the presets makes no more). Allocates nothing.
    */
   repickPrograms(): void {
     (this.dome.material as ShaderMaterial).needsUpdate = true;
@@ -533,8 +538,8 @@ export class Sky {
    * Draw the sky as an environment into the render target (a cube face) in force: from `camera`,
    * at the sky's centre (where it follows the eye), without the sun's disc, as surfaces light by
    * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with a render
-   * target's programs (linear, not tone mapped), as for the HDR scene, which the scene's draws and
-   * the captures share (see {@link repickPrograms}), so a refresh compiles none. Allocates nothing.
+   * target's programs (linear, not tone mapped) under the scene's lights, as for the HDR scene, which the
+   * scene's draws and the captures share (light/drawAlone.ts), so a refresh compiles none. Allocates nothing.
    */
   capture(renderer: WebGLRenderer, camera: Camera): void {
     const visible = this.object.visible;
@@ -545,7 +550,7 @@ export class Sky {
     this.clouds.visible = false;
     this.cloudsRound.visible = clouds;
     this.discCos.value = 2;
-    renderer.render(this.object, camera);
+    drawAlone(renderer, this.object, camera, this.lights);
     this.clouds.visible = clouds;
     this.cloudsRound.visible = false;
     this.discCos.value = discCos;

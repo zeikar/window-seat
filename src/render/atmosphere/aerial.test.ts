@@ -523,8 +523,8 @@ describe('the shared chunk', () => {
         if (material.name === 'painted-trees') {
           // A card's haze is one for nearly all of it: the shared chunk's, worked out at its corners
           // as what it keeps of a colour and what it adds, and the last thing done to the leaves.
-          for (const [name, of] of [['black', '0.0'], ['white', '1.0']]) expect(material.vertexShader, object.name).toMatch(new RegExp(`vec3 ${name} = .*ridgeHaze\\(vec3\\(${of}\\), .* : applyAtmosphereAt\\(vec3\\(${of}\\), world\\.xyz\\);`));
-          expect(material.vertexShader, object.name).toMatch(/vKeep = white - black;\s+vAir = black;/);
+          expect(material.vertexShader, object.name).toMatch(/for \(int i = 0; i < 2; i\+\+\) hazed\[i\] = .*ridgeHaze\(vec3\(float\(i\)\), .* : applyAtmosphereAt\(vec3\(float\(i\)\), world\.xyz\);/);
+          expect(material.vertexShader, object.name).toMatch(/vKeep = hazed\[1\] - hazed\[0\];\s+vAir = hazed\[0\];/);
           expect(material.fragmentShader, object.name).toMatch(/color = color \* vKeep \+ vAir;\s+gl_FragColor = vec4\(color, coverage\);/);
         } else expect(material.fragmentShader ?? '', `${object.name}: ${material.name}`).toMatch(/gl_FragColor = vec4\((applyAtmosphere\w*|surfaceAerial)\(color, |atmosphereBlend\(color, aerialSky\(/);
         expect(material.uniforms.uAerialSky, `${object.name}: ${material.name}`).toBe(look.uniforms.uAerialSky);

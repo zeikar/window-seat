@@ -246,7 +246,7 @@ describe('the stations layer', () => {
     const named = (name: string) => meshes.find((o) => o.name === name) as Mesh;
     const trim = named('station-trim');
     const hull = named('');
-    const boards = meshes.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o !== trim);
+    const boards = meshes.filter((o): o is InstancedMesh => o instanceof InstancedMesh && o !== trim && o !== hull);
     expect(meshes).toHaveLength(2 + STATION_BOARD_TEXTURES);
     // Every prop in the one mesh; the board faces, with their own texture, beside it.
     const writer = new TrimWriter(MAX_STATION_QUADS);

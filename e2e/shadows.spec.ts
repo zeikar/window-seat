@@ -7,7 +7,7 @@ import { generateChunk } from '../src/world/generate';
 import { landUseAt } from '../src/world/landuse';
 import type { House } from '../src/world/villages';
 import { REFERENCE_SEED, REFERENCE_VIEWS } from './budgets';
-import { openView, SMALL_VIEWPORT, watchProblems } from './views';
+import { openView, SMALL_VIEWPORT, stopLoop, watchProblems } from './views';
 
 // The sun's cast shadows (#55) at Medium, frozen in the village reference view, found through
 // the line's own description (no hard-coded pixels): the ground a house shades, seen from the
@@ -212,6 +212,8 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
   test('a house shades the ground in the shadow band; with cast shadows off, or the houses hidden, the same pixel is lit', async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
+    // Each frame read below draws itself.
+    await stopLoop(page);
     expect(await page.evaluate(() => window.__windowSeat!.sun?.cascades.length)).toBe(1);
     await hideAllButHouses(page);
     // The ground's own colours: the haze (#53) between the eye and it is another colour towards
@@ -254,6 +256,8 @@ test.describe('sun shadows at ?quality=medium, frozen in the village', () => {
   test('setSunElevation moves the shadows: a higher sun lights the ground the low sun shaded, and shades the ground its own shadow falls on', async ({ page }) => {
     const problems = watchProblems(page);
     await openView(page, 'village', 'medium');
+    // Each frame read below draws itself.
+    await stopLoop(page);
     await hideAllButHouses(page);
     const shadedBy = async (frames: Frames, elevationDeg: number, up: number) => {
       const candidates = await shadedGround(page, elevationDeg, up);

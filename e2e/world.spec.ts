@@ -3,7 +3,7 @@ import { CAMERA_ACROSS_AISLE, WIRE_ATTACH_HEIGHTS } from '../src/config';
 import { TREE_KINDS } from '../src/world/forests';
 import { departStation } from './ride';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, waitFrames } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, resizeTo, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The streamed world seen from the carriage: the seed in the URL, deterministic frozen frames,
 // the scenery moving through the window, no leak from chunk churn, and the golden-hour look.
@@ -25,6 +25,18 @@ async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
   await postersPrinted(page);
   await waitFrames(page, 1);
+}
+
+/**
+ * Open a frozen view to be looked at at 1280 × 720, with the loop stopped: the page settles small, and each read below
+ * draws its own frame at that size.
+ */
+async function openAt720(page: Page, query: string): Promise<void> {
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  await page.goto(`./${query}`);
+  await ready(page);
+  await stopLoop(page);
+  await resizeTo(page, { width: 1280, height: 720 });
 }
 
 /** Pixels at fractions of the canvas from the top left, all from one drawn frame. */
@@ -223,11 +235,7 @@ test('fast-forwarding several kilometres past every kind of feature leaves rende
   await page.goto('./?seed=4914&freeze=0');
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  const forward = async (metres: number) => {
-    await page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
-    // A read back drains the GPU of the frames fastForward drew, so none outlives the leg.
-    await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
-  };
+  const forward = (metres: number): Promise<void> => page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
   /** The feature kinds that lie wholly between two distances, and the stretches at full weight there. */
   const passed = (from: number, to: number) =>
     page.evaluate(
@@ -288,8 +296,7 @@ test('golden hour through the carriage window: fence, poles with wires, paddies 
     if (/webgl|shader|three\./i.test(msg.text())) problems.push(`${msg.type()}: ${msg.text()}`);
   });
   // A pole of seed 7 stands in the right of the window here, and a fence runs along the line.
-  await page.goto('./?seed=7&freeze=1000');
-  await ready(page);
+  await openAt720(page, '?seed=7&freeze=1000');
 
   const pixel = (x: number, y: number) =>
     page.evaluate(([px, py]) => window.__windowSeat!.readPixel(px, py), [x, y] as const);
@@ -365,8 +372,7 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   page,
 }, testInfo) => {
   const problems = collectErrors(page);
-  await page.goto('./?seed=7&freeze=500');
-  await ready(page);
+  await openAt720(page, '?seed=7&freeze=500');
   // The clear sky behind the farthest ridge, whatever cloud stands or wire hangs there.
   expect(
     await page.evaluate(() => {
@@ -433,8 +439,7 @@ const MIDDLE_BAND_GREENS: readonly { readonly metres: number; readonly at: [numb
 
 test('the haze steps the middle band back: none on the near ground, more on each row further out', async ({ page }, testInfo) => {
   const problems = collectErrors(page);
-  await page.goto('./?seed=7&freeze=500');
-  await ready(page);
+  await openAt720(page, '?seed=7&freeze=500');
   const points = MIDDLE_BAND_GREENS.map((g) => g.at);
   const seen = await samples(page, points);
   await page.evaluate(() => window.__windowSeat!.setHazeVisible(false));
@@ -460,9 +465,7 @@ test('the haze steps the middle band back: none on the near ground, more on each
 
 test('at Low, the wires stay whole 100 m away: each unbroken across the view, over the clouds, though a fraction of a pixel wide', async ({ page }) => {
   const problems = collectErrors(page);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('./?seed=7&freeze=500&quality=low');
-  await ready(page);
+  await openAt720(page, '?seed=7&freeze=500&quality=low');
   const seen = JSON.parse(
     await page.evaluate(
       ([lateral, metres]) => {
@@ -478,7 +481,6 @@ test('at Low, the wires stay whole 100 m away: each unbroken across the view, ov
         const without = h.sampleGrid(cols, rows);
         h.setMeshesVisible('wires', true);
         const drawn = h.sampleGrid(cols, rows);
-        window.requestAnimationFrame = () => 0;
         // Per column, the separate wires met going down (the crossarms' pairs draw as one): runs of rows they changed.
         const wires: number[] = [];
         for (let x = Math.ceil(0.27 * cols); x < 0.73 * cols; x++) {

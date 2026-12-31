@@ -352,15 +352,27 @@ void main() {
   vec3 color;
   // How much of it is the verge's ballast.
   float ballast = 0.0;
-  if (vKind < 0.5) {
-    // Paddy water: mud close by, and more and more of the sky with distance.
-    vec3 ray = vWorld - cameraPosition;
-    vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
-    // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
-    ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
-    slope *= 1.0 + 2.0 * ruffled;
-    color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
+  vec3 ray = vWorld - cameraPosition;
+  vec2 slope = vec2(0.0);
+  bool ditch = vKind > 4.5 && vKind < 5.5;
+  if (vKind < 0.5 || ditch) {
+    // The water of a paddy and of a ditch, in one: each call of waterShade written out is compiled whole again.
+    // A paddy's: mud close by, and more and more of the sky with distance.
+    slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
+    vec3 body = mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift;
+    if (ditch) {
+      body = uDitchWater * light * 0.8 + lift;
+    } else {
+      // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
+      ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
+      slope *= 1.0 + 2.0 * ruffled;
+    }
+    color = waterShade(slope, ray, body, uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);
+    // A ditch's lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
+    if (ditch) color *= 0.7;
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
+  }
+  if (vKind < 0.5) {
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
@@ -539,14 +551,7 @@ void main() {
     } else {
       base = vec3(0.0);
     }
-    if (vKind > 4.5) {
-      // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
-      vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
-      color = 0.7 * waterShade(slope, vWorld - cameraPosition, uDitchWater * light * 0.8 + lift, uPaddyFinish, uPaddyMirror, 0.0);
-      if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
-    } else {
-      color = base * light + lift;
-    }
+    if (!ditch) color = base * light + lift;
     // An ink line along a lane's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
     if (vKind < 2.5 && top > 0.5) {

@@ -20,7 +20,7 @@ const memory = (page: Page) => page.evaluate(() => window.__windowSeat!.memory);
  * Run the frame's update `frames` times without drawing, the ride paused (so nothing else
  * moves or streams): the sky light steps once per frame's update, as in the loop.
  */
-const steps = (page: Page, frames: number) => page.evaluate((n) => window.__windowSeat!.simulate(n / 60, 1 / 60), frames);
+const steps = (page: Page, frames: number) => page.evaluate((n) => window.__windowSeat!.simulate(n / 60, 1 / 60, false), frames);
 
 async function open(page: Page, quality: 'low' | 'medium' | 'high'): Promise<void> {
   await page.goto(`./?seed=7&freeze=500&quality=${quality}`);

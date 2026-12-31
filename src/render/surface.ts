@@ -1,4 +1,4 @@
-import { BackSide, Color, InstancedMesh, Mesh, NoBlending, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type PerspectiveCamera, type Texture } from 'three';
+import { BackSide, Color, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, NoBlending, ShaderMaterial, Vector2, Vector3, Vector4, type BufferGeometry, type IUniform, type Material, type PerspectiveCamera, type Texture } from 'three';
 import {
   NORMAL_MAP_FADE_FAR_M,
   NORMAL_MAP_FADE_NEAR_M,
@@ -328,9 +328,8 @@ const SURFACE_VERTEX = /* glsl */ `
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec2 vUv;
-#ifdef USE_COLOR
-  varying vec3 vTint;
-#endif
+uniform float uMapped;
+varying vec3 vTint;
 #ifdef SURFACE_NORMAL_MAP
   varying vec3 vMapPos;
 #endif
@@ -338,26 +337,22 @@ uniform float uEnvSky;
 varying vec3 vSkyEven;
 varying vec3 vSkyOdd;
 uniform vec3 uBounce;
-#ifdef USE_SURFACE_MAP
-  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
-  uniform float uGlow;
-  uniform float uLampsOn;
-  uniform vec4 uLamps[${LAMP_KINDS}];
-  uniform float uLampWash;
-  uniform vec3 uPaneSky;
-  uniform vec3 uFilmLamp;
-  flat varying vec2 vGlow;
-  flat varying vec3 vPane;
-#endif
+// How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
+uniform float uGlow;
+uniform float uLampsOn;
+uniform vec4 uLamps[${LAMP_KINDS}];
+uniform float uLampWash;
+uniform vec3 uPaneSky;
+uniform vec3 uFilmLamp;
+flat varying vec2 vGlow;
+flat varying vec3 vPane;
 ${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
 ${SKY_LIGHT_GLSL}
 
 void main() {
-  #ifdef USE_COLOR
-    vTint = color;
-  #endif
+  vTint = color;
   vec4 local = vec4(position, 1.0);
   vec3 n = normal;
   #ifdef USE_INSTANCING
@@ -385,9 +380,9 @@ void main() {
     // layer writes it: render/forests.ts, whose trees share an atlas): a shift, and a scale of v.
     vUv += vec2(instanceMatrix[0].w, instanceMatrix[1].w + instanceMatrix[2].w * uv.y);
   #endif
-  #ifdef USE_SURFACE_MAP
-    vGlow = vec2(uGlow, 0.0);
-    vPane = vec3(1.0);
+  vGlow = vec2(uGlow, 0.0);
+  vPane = vec3(1.0);
+  if (uMapped > 0.5) {
     // Lamps close over it light the whole of it, their light laid on by the way it faces.
     if (uLampWash > 0.0) vGlow = vec2(uLampWash * smoothstep(0.06, 0.2, uLampsOn) * (0.6 + 0.4 * vNormalW.y), 1.0);
     if (vUv.x < -${LAMP_U - 1}.0) {
@@ -410,7 +405,7 @@ void main() {
       // A pane not lit has the hour's sky lying in it.
       if (!shuts && lamp >= ${LAMP_STEPS}.0 && vGlow.x <= 0.0) vPane = uPaneSky;
     }
-  #endif
+  }
   #ifdef SURFACE_NORMAL_MAP
     // The object's own position (a chunk's, which stays put as the world streams past), for a
     // projected tile.
@@ -605,21 +600,19 @@ uniform float uNormalStrength;
 uniform float uEnvSky;
 // Its ink level, 0 for none.
 uniform float uInk;
-#ifdef USE_SURFACE_MAP
-  uniform sampler2D uMap;
-  // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and how much of the whole does.
-  flat varying vec2 vGlow;
-  // The hour's sky in a pane, white for all else.
-  flat varying vec3 vPane;
-#endif
+uniform float uTinted;
+uniform sampler2D uMap;
+uniform float uMapped;
+// How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and how much of the whole does.
+flat varying vec2 vGlow;
+// The hour's sky in a pane, white for all else.
+flat varying vec3 vPane;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec2 vUv;
 varying vec3 vSkyEven;
 varying vec3 vSkyOdd;
-#ifdef USE_COLOR
-  varying vec3 vTint;
-#endif
+varying vec3 vTint;
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${ENV_MAP_GLSL}
@@ -635,13 +628,14 @@ uniform float uLeafShare;
 
 void main() {
   vec3 base = uBaseColor;
-  #ifdef USE_COLOR
-    base *= vTint;
-  #endif
-  #ifdef USE_SURFACE_MAP
-    vec4 texel = texture2D(uMap, vUv);
+  // An untinted surface's is not read: its geometry need hold no colours, what then stands in the attribute is anyone's, and
+  // a white one laid over a face is not 1 to the last bit.
+  if (uTinted > 0.5) base *= vTint;
+  vec4 texel = vec4(1.0);
+  if (uMapped > 0.5) {
+    texel = texture2D(uMap, vUv);
     base *= texel.rgb * vPane;
-  #endif
+  }
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   // The shape's own turn, before any map stirs it, and how round it is here: how fast it turns over the surface (1/m), 0 on a flat face.
@@ -653,7 +647,7 @@ void main() {
   // Grown land in a map (LAND) lies in the light of the fields about it.
   bool land = false;
   float reached = 1.0;
-  #ifdef USE_SURFACE_MAP
+  if (uMapped > 0.5) {
     land = vGlow.y < 0.0 && vGlow.y > ${(-2 * LAND).toFixed(4)};
     float own = mix(${LAND_LOW.left.toFixed(2)}, 1.0, smoothstep(${LAND_LOW.from.toFixed(2)}, ${LAND_LOW.whole.toFixed(2)}, uSunDir.y));
     if (land) {
@@ -661,7 +655,7 @@ void main() {
       reached = smoothstep(${LAND_LOW.graze.map((v) => v.toFixed(2)).join(', ')}, uSunDir.y);
       base *= mix(${LAND_LOW.shade.toFixed(2)}, 1.0, reached);
     }
-  #endif
+  }
   // Occlusion (of the sky's light), roughness and metalness: the baked ORM map's, or the row's.
   vec3 orm = surfaceOrm();
   vec3 v = normalize(cameraPosition - vWorld);
@@ -740,9 +734,7 @@ void main() {
     }
   }
 
-  #ifdef USE_SURFACE_MAP
-    color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
-  #endif
+  color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
 
   // The depth edges' mask (render/post/edges.ts); opaque, as nothing here blends.
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * step(vUv.x, ${NO_INK_U / 2}.0) * (1.0 + gl_FragCoord.w));
@@ -770,15 +762,13 @@ uniform float uMetalness;
 uniform float uF0;
 uniform float uRampSoftness;
 uniform float uNormalStrength;
-#ifdef USE_SURFACE_MAP
-  uniform sampler2D uMap;
-#endif
+uniform float uTinted;
+uniform sampler2D uMap;
+uniform float uMapped;
 varying vec3 vNormalW;
 varying vec3 vWorld;
 varying vec2 vUv;
-#ifdef USE_COLOR
-  varying vec3 vTint;
-#endif
+varying vec3 vTint;
 ${SURFACE_RAMP_GLSL}
 ${SURFACE_BRDF_GLSL}
 ${SURFACE_MAPS_GLSL}
@@ -831,7 +821,14 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
       uEnvSky: { value: options.lightColors ? 0 : 1 },
       uLeafShare: { value: options.leaves ?? 1 },
       uInk: { value: options.ink ? INK_LEVELS[options.ink] : 0 },
-      ...(options.map ? { uMap: { value: options.map }, uGlow: { value: options.glow ?? 0 }, uLamps: { value: options.lamps?.kinds ?? NO_LAMPS }, uLampWash: { value: options.lamps?.wash ?? 0 }, uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) } } : {}),
+      // Whether it has tints, and a map, are uniforms: as defines, each would be the family's whole program compiled again (#316).
+      uTinted: { value: options.vertexColors ? 1 : 0 },
+      uMapped: { value: options.map ? 1 : 0 },
+      uMap: { value: options.map ?? null },
+      uGlow: { value: options.glow ?? 0 },
+      uLamps: { value: options.lamps?.kinds ?? NO_LAMPS },
+      uLampWash: { value: options.lamps?.wash ?? 0 },
+      uFilmLamp: { value: new Color(VILLAGE.windowLit[1]) },
       ...(options.cabin
         ? {
             ...options.cabin.uniforms,
@@ -861,10 +858,11 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
             SURFACE_STEP_LEVEL: glslFloat(STEPPED_HIGHLIGHT.level),
           }
         : {}),
-      ...(options.map ? { USE_SURFACE_MAP: '' } : {}),
     },
     vertexShader: SURFACE_VERTEX,
     fragmentShader: options.cabin ? CABIN_FRAGMENT : SURFACE_FRAGMENT,
+    // Three.js declares the `color` attribute for this.
+    vertexColors: true,
   });
   // The carriage reflects its room, whatever the sky's reflection is.
   if (!options.cabin) setEnvDefines(material, registry.env);
@@ -872,8 +870,6 @@ export function createSurfaceMaterial(look: Look, surface: SurfaceKey, options: 
     mapDefines.set(material, ownMapDefines);
     setMapDefines(material, registry.normalMaps);
   }
-  // Three.js declares the `color` attribute and defines USE_COLOR for this.
-  if (options.vertexColors) material.vertexColors = true;
   // Sun-lit surfaces receive the sun's shadows; one lit by a light of its own (the carriage) does not.
   if (!options.light) receiveShadows(look, material);
   registry.materials.add(material);
@@ -1305,6 +1301,27 @@ export function createWireMaterial(look: Look, baseColor: number, wood = baseCol
   material.uniforms.uWireWood!.value = new Color(wood);
   Object.assign(material, GLASS_BLENDING, { transparent: true, depthWrite: false });
   return material;
+}
+
+/** Where every {@link createSingle} stands: in its own place. One buffer for them all. */
+const IN_PLACE = new InstancedBufferAttribute(new Float32Array(new Matrix4().elements), 16);
+
+/**
+ * A mesh that stands once, drawn as one instance: in the program of its material's instanced meshes. Drawn plainly,
+ * three would compile the same again without the instance, a good part of a page's start for each. It is culled by
+ * the geometry's own bounds, as a plain mesh is, so refill them in place.
+ */
+export function createSingle<M extends Material>(geometry: BufferGeometry, material: M): InstancedMesh<BufferGeometry, M> {
+  const mesh = new InstancedMesh(geometry, material, 1);
+  mesh.instanceMatrix = IN_PLACE;
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+  mesh.boundingSphere = geometry.boundingSphere;
+  // The sphere is the geometry's own, which three's would empty before it reads it.
+  mesh.computeBoundingSphere = () => {
+    geometry.computeBoundingSphere();
+    mesh.boundingSphere = geometry.boundingSphere;
+  };
+  return mesh;
 }
 
 /**

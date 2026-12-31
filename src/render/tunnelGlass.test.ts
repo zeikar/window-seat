@@ -24,6 +24,7 @@ const textures = getBakedTextures();
 function fakeRenderer() {
   const log = {
     renders: [] as { scene: Object3D; camera: unknown; target: WebGLRenderTarget | null; straps: number[]; outside: number }[],
+    compiles: [] as { scene: Object3D; camera: unknown; lights: unknown; target: WebGLRenderTarget | null }[],
     targets: new Set<WebGLRenderTarget | null>(),
   };
   let target: WebGLRenderTarget | null = null;
@@ -36,6 +37,8 @@ function fakeRenderer() {
       const sky = (stainless.material as ShaderMaterial).uniforms.uCabinSky!.value as Color;
       log.renders.push({ scene, camera, target, straps: [...straps.instanceMatrix.array], outside: Math.max(...sky.toArray()) });
     },
+    compile: (scene: Object3D, camera: unknown, lights: unknown) => void log.compiles.push({ scene, camera, lights, target }),
+    shadowMap: { autoUpdate: true },
     setRenderTarget: (t: WebGLRenderTarget | null) => {
       target = t;
       log.targets.add(t);
@@ -192,8 +195,13 @@ describe('GlassReflection', () => {
     for (let x = 0; x <= 1; x += 0.001) expect(255 * GLASS_REFLECTION_NIGHT_OPACITY * Math.abs(Math.sqrt(x) - srgb(x)), `${x}`).toBeLessThan(1.3);
   });
 
-  it('bakes the interior once, at startup, into its own target, and restores the renderer', () => {
+  it('makes its target and its programs at startup, and bakes the interior once, when it is first seen, and restores the renderer', () => {
     const { reflection, log, carriage, state, before } = setup('baked');
+    expect(log.compiles).toEqual([{ scene: carriage.interior, camera: reflection.camera, lights: null, target: reflection.target }]);
+    expect(state()).toEqual(before);
+    for (let i = 0; i < 100; i++) reflection.update(0);
+    expect(log.renders).toHaveLength(0);
+    reflection.update(1);
     expect(log.renders).toHaveLength(1);
     expect(log.renders[0]!.scene).toBe(carriage.interior);
     expect(log.renders[0]!.camera).toBe(reflection.camera);
@@ -202,6 +210,41 @@ describe('GlassReflection', () => {
     for (let i = 0; i < 100; i++) reflection.update(i % 3 === 0 ? 0 : 1);
     expect(reflection.renders).toBe(1);
     expect(log.renders).toHaveLength(1);
+    expect(log.compiles).toHaveLength(1);
+    // A new graphics context has neither: both again.
+    reflection.restore();
+    expect(log.compiles[1]).toEqual(log.compiles[0]);
+    reflection.update(1);
+    expect(reflection.renders).toBe(2);
+    expect(state()).toEqual(before);
+    // Another preset has programs of its own for it, and the image it has.
+    reflection.compile();
+    expect(log.compiles[2]).toEqual(log.compiles[0]);
+    reflection.update(1);
+    expect(reflection.renders).toBe(2);
+    expect(state()).toEqual(before);
+  });
+
+  it('compiles and draws the interior under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {
+    const carriage = new Carriage(look, textures, new PerspectiveCamera());
+    const { renderer, log } = fakeRenderer();
+    const lights = new Group();
+    const parent = new Group().add(lights);
+    const drawn: { children: Object3D[]; shadows: boolean }[] = [];
+    const { render } = renderer;
+    renderer.render = (scene, camera) => {
+      drawn.push({ children: [...scene.children], shadows: renderer.shadowMap.autoUpdate });
+      render(scene, camera);
+    };
+    const reflection = new GlassReflection(renderer, carriage, 'baked', lights);
+    expect(log.compiles[0]).toMatchObject({ scene: carriage.interior, lights });
+    reflection.update(1);
+    expect(drawn).toEqual([{ children: [carriage.interior, lights], shadows: false }]);
+    expect(renderer.shadowMap.autoUpdate).toBe(true);
+    // Neither is taken from its place, and nothing holds on to them.
+    expect(carriage.interior.parent).toBe(carriage.object);
+    expect(lights.parent).toBe(parent);
+    expect(log.renders[0]!.scene.children).toHaveLength(0);
   });
 
   it('bakes it once more for a new hour, when it is next seen, at rest and in the dark, and leaves the ride as it was', () => {
@@ -210,12 +253,14 @@ describe('GlassReflection', () => {
     carriage.cabin.update(0.25);
     const swayed = [...carriage.straps.instanceMatrix.array];
     const light = carriage.cabin.uniforms.uCabinSky.value.toArray();
+    reflection.update(1);
+    expect(log.renders).toHaveLength(1);
     reflection.renew();
     for (let i = 0; i < 10; i++) reflection.update(0);
     expect(log.renders).toHaveLength(1);
     reflection.update(0.75);
     expect(log.renders).toHaveLength(2);
-    // As at the start: level, the straps hanging, no light from outside.
+    // As the first time: level, the straps hanging, no light from outside.
     expect(log.renders[1]!.straps).toEqual(log.renders[0]!.straps);
     expect(log.renders[1]!.straps).not.toEqual(swayed);
     expect(log.renders[1]!.outside).toBe(0);
@@ -229,16 +274,16 @@ describe('GlassReflection', () => {
 
   it('as the live candidate, renders only while the darkness is above 0', () => {
     const { reflection, log, state, before } = setup('live');
-    // The warm-up at startup.
-    expect(log.renders).toHaveLength(1);
+    // Its programs at startup.
+    expect(log.compiles).toHaveLength(1);
     for (let i = 0; i < 50; i++) reflection.update(0);
-    expect(log.renders).toHaveLength(1);
+    expect(log.renders).toHaveLength(0);
     reflection.update(0.001);
     reflection.update(1);
     reflection.update(1);
-    expect(log.renders).toHaveLength(4);
+    expect(log.renders).toHaveLength(3);
     reflection.update(0);
-    expect(log.renders).toHaveLength(4);
+    expect(log.renders).toHaveLength(3);
     expect(state()).toEqual(before);
     expect(log.renders.every((r) => r.target === reflection.target)).toBe(true);
   });
