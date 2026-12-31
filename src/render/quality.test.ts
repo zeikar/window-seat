@@ -126,6 +126,16 @@ describe('choosing the preset', () => {
     expect(startPreset('auto', null, now)).toBe('medium');
   });
 
+  it("never reads a record of the rule that went by the GPU timer alone (#317)", () => {
+    const now = 100 * DAY;
+    const old = JSON.stringify({ preset: 'low', ceiling: 'medium', ceilingAt: now - DAY, at: now - DAY });
+    const storage = memoryStorage({ 'window-seat.quality.auto': old });
+    expect(readAutoRecord(storage, now)).toBeNull();
+    expect(startPreset('auto', storage, now)).toBe('medium');
+    const quality = new Quality({ choice: 'auto', storage, apply: () => undefined, now: () => now });
+    expect(quality.auto).toMatchObject({ preset: 'medium', ceiling: null });
+  });
+
   it("treats an old or invalid record as none", () => {
     const now = 100 * DAY;
     const read = (value: string) => readAutoRecord(memoryStorage({ [QUALITY_AUTO_STORAGE_KEY]: value }), now);
@@ -263,9 +273,13 @@ describe('Quality on auto', () => {
       now: () => NOW,
     });
     let now = 0;
-    /** Frames of `ms` GPU time (or `ms` intervals on a 60 Hz display), 60 a second, for `seconds`. */
+    /** Frames of `ms` GPU time, coming late where that is over 10 (or `ms` intervals on a 60 Hz display), for `seconds`. */
     const frames = (ms: number, seconds: number, source: FrameSampleSource = 'gpu') => {
-      for (const end = now + seconds * 1000; now < end; now += 1000 / 60) quality.frameTime(ms, source, now, source === 'raf' ? 1000 / 60 : Number.NaN);
+      const step = source === 'gpu' && ms > 10 ? 1000 / 30 : 1000 / 60;
+      for (const end = now + seconds * 1000; now < end; now += step) {
+        if (source === 'gpu') quality.interval(step, now, 1000 / 60);
+        quality.frameTime(ms, source, now, source === 'raf' ? 1000 / 60 : Number.NaN);
+      }
     };
     const runQueued = () => {
       for (const run of queued.splice(0)) run();

@@ -74,7 +74,7 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
   // holds for this visit only: SwiftShader's timer queries starve long before they could decide
   // one, so nothing is kept for the next visit.
   expect(
-    await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto')]),
+    await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto.2')]),
   ).toEqual([null, null]);
   expect(errors).toEqual([]);
 });

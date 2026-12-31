@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_QUALITY_GPU_BUDGET_MS,
   AUTO_QUALITY_HEADROOM,
+  AUTO_QUALITY_LATE_PART_SHARE,
+  AUTO_QUALITY_LATE_PARTS,
+  AUTO_QUALITY_LATE_SHARE,
   AUTO_QUALITY_OVERLOAD_MS,
   AUTO_QUALITY_RAF_SLOW,
   AUTO_QUALITY_STABLE_MS,
@@ -30,13 +33,14 @@ interface Switch {
 
 /**
  * Feed `policy` one frame every `interval` ms from `from` to `to` (ms), each frame's time
- * given by `frameTime(t)`. A decided switch is committed `applyMs` later, as Quality does
+ * given by `frameTime(t)`. GPU samples come with the intervals `paceMs` between drawn frames on a
+ * 60 Hz display, by default late ones: what is tried is the timer. A decided switch is committed `applyMs` later, as Quality does
  * outside the frame callback. Returns the switches and where the clock ended.
  */
 function run(
   policy: AutoQualityPolicy,
   frameTime: (t: number, preset: QualityPreset) => number,
-  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number; refreshMs?: number },
+  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number; refreshMs?: number; paceMs?: number },
 ): Switch[] {
   const switches: Switch[] = [];
   const interval = options.interval ?? FRAME_MS;
@@ -48,6 +52,7 @@ function run(
       commitAt = Number.NaN;
     }
     const from = policy.preset;
+    if (source === 'gpu') policy.interval(options.paceMs ?? 2 * interval, t, FRAME_MS);
     // Intervals come with the refresh period: a 60 Hz display unless the test says.
     const to = policy.sample(frameTime(t, from), source, t, source === 'raf' ? (options.refreshMs ?? FRAME_MS) : Number.NaN);
     if (to !== null) {
@@ -95,6 +100,8 @@ describe('the auto-quality policy', () => {
     // Without timer queries: the rate achieved, under 80% of what the display allows, and
     // never under a fixed cadence of 25 ms or more (a throttle).
     expect([AUTO_QUALITY_RAF_SLOW, AUTO_QUALITY_THROTTLE_MS]).toEqual([1.25, 25]);
+    // With them: more than one in twenty of the display's slots without a frame, throughout 2 s.
+    expect([AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_LATE_PART_SHARE, AUTO_QUALITY_LATE_PARTS]).toEqual([0.05, 0.03, 4]);
     expect(AUTO_QUALITY_WINDOW).toBe(120);
     expect([AUTO_QUALITY_WARMUP_MS, AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS]).toEqual([2000, 2000, 10_000]);
     expect(AUTO_QUALITY_HEADROOM).toBe(0.6);
@@ -337,7 +344,10 @@ describe('the auto-quality policy', () => {
     const policy = new AutoQualityPolicy('medium');
     let decided: QualityPreset | null = null;
     let t = 0;
-    for (; decided === null && t < 10_000; t += FRAME_MS) decided = policy.sample(14, 'gpu', t);
+    for (; decided === null && t < 10_000; t += FRAME_MS) {
+      policy.interval(2 * FRAME_MS, t, FRAME_MS);
+      decided = policy.sample(14, 'gpu', t);
+    }
     expect(decided).toBe('low');
     expect([policy.pending, policy.phase, policy.preset]).toEqual(['low', 'switching', 'medium']);
     expect(policy.sample(14, 'gpu', t)).toBeNull();
@@ -859,5 +869,221 @@ describe('the frame-interval fallback where pictures are held for whole refreshe
         expect(step, `${from} Hz, ${label}`).toBeLessThan(15);
       }
     }
+  });
+});
+
+describe('the GPU timer and how late the frames come, together (#317)', () => {
+  interface GpuRide {
+    /** The refresh rate (Hz) at a time (ms). */
+    readonly hz: number | ((at: number) => number);
+    readonly start?: QualityPreset;
+    readonly seconds?: number;
+    /** What the timer reads for a frame (ms). */
+    readonly timer: (at: number, preset: QualityPreset) => number;
+    /** What the frame takes the GPU in truth (ms), and the page (ms). */
+    readonly gpu?: (at: number, preset: QualityPreset, frame: number) => number;
+    readonly page?: (at: number, frame: number) => number;
+    /** Frames the browser lets the GPU have before the next callback waits: 2 keep it busy, 1 waits for each. */
+    readonly depth?: number;
+    /** Whether the page measured the display before its first frame, as the engine does (#276). */
+    readonly measured?: boolean;
+    /** The browser gives only every other refresh a callback at a time (ms): a 30 fps throttle at 60 Hz. */
+    readonly throttled?: (at: number) => boolean;
+  }
+
+  /**
+   * A ride as the engine drives it, on a display whose browser waits for the GPU: every callback
+   * goes to the feed, its probe, and the clock, and a drawn frame's timer sample comes back in it.
+   * With the switches, the probes and the pictures, when the timer alone would first have stepped
+   * down (the rule before #317).
+   */
+  function ride(options: GpuRide) {
+    const { hz, start = 'medium', seconds = 30, timer, gpu = () => 5, page = () => 2, depth = 2, measured = true, throttled = () => false } = options;
+    const clock = new FrameClock({ fpsCap: FPS_CAP, maxDt: MAX_DT_S, earlyToleranceMs: FRAME_EARLY_TOLERANCE_MS, resyncMs: FRAME_RESYNC_MS });
+    if (measured) clock.measure();
+    const queries = { source: 'gpu', onSample: null as ((ms: number) => void) | null, discardPending: () => undefined };
+    const feed = new FrameTimeFeed(queries as unknown as GpuTimer, { starvedFrames: 6 });
+    const policy = new AutoQualityPolicy(start);
+    const switches: Switch[] = [];
+    const probes: number[] = [];
+    const phases: { at: number; phase: string }[] = [];
+    const lates: number[] = [];
+    let commit = false;
+    feed.connect({
+      frameTime(ms, source, now) {
+        const from = policy.preset;
+        const to = policy.sample(ms, source, now);
+        phases.push({ at: now, phase: policy.phase });
+        if (policy.status().late >= 0) lates.push(policy.status().late);
+        if (to === null) return;
+        switches.push({ at: now, from, to });
+        commit = true;
+      },
+      interval: (ms, now, refreshMs) => policy.interval(ms, now, refreshMs),
+      get asksRefresh() {
+        return policy.asksRefresh;
+      },
+      restart: () => {
+        if (policy.pending === null) policy.restart();
+      },
+    });
+    const noise = chance(17);
+    /** When the GPU is done with each frame, and the page with the last. */
+    const done: number[] = [];
+    let busy = 0;
+    // The timer's rule by itself, over a plain sorted window.
+    const window: number[] = [];
+    let from = Number.NaN;
+    let over = Number.NaN;
+    let alone = Number.POSITIVE_INFINITY;
+    const timerAlone = (ms: number, at: number) => {
+      if (Number.isNaN(from)) from = at;
+      if (at - from < AUTO_QUALITY_WARMUP_MS || alone < at) return;
+      window.push(ms);
+      if (window.length > AUTO_QUALITY_WINDOW) window.shift();
+      if (window.length < 5) return;
+      const p90 = [...window].sort((a, b) => a - b)[Math.ceil(0.9 * window.length) - 1]!;
+      if (p90 <= (AUTO_QUALITY_GPU_BUDGET_MS as Record<string, number>)[start]!) over = Number.NaN;
+      else if (Number.isNaN(over)) over = at;
+      if (at - over >= AUTO_QUALITY_OVERLOAD_MS) alone = at;
+    };
+    for (let at = 0, refresh = 0; at < seconds * 1000; at += 1000 / (typeof hz === 'number' ? hz : hz(at)), refresh++) {
+      if (busy > at || (done[done.length - depth] ?? 0) > at || (throttled(at) && refresh % 2 === 1)) continue;
+      if (commit) {
+        feed.restart();
+        policy.commit();
+        commit = false;
+      }
+      const now = at + 0.6 * (noise() - 0.5);
+      if (clock.measuring && clock.listen(now)) continue;
+      feed.tick(now);
+      if (feed.probe(now)) {
+        probes.push(now);
+        continue;
+      }
+      if (clock.tick(now) === SKIP) continue;
+      feed.frame(now, clock.heldMs);
+      const frame = done.length;
+      busy = at + page(at, frame);
+      done.push(Math.max(busy, done.at(-1) ?? 0) + gpu(at, policy.preset, frame));
+      const ms = timer(at, policy.preset);
+      if (policy.preset === start) timerAlone(ms, now);
+      queries.onSample!(ms);
+    }
+    return { switches, probes, phases, lates, alone, frames: done.length, policy };
+  }
+
+  it('keeps a device whose timer reads over budget while every frame is in time (an Apple M4)', () => {
+    // Medium's ride, its samples over 10 ms; and High's, 19.5 ms at the median and 20.2 at p90.
+    for (const [start, reads] of [['medium', 11], ['medium', 14], ['high', 19.5], ['ultra', 60]] as const) {
+      const { switches, probes, phases, alone, policy } = ride({ hz: 60, start, seconds: 60, timer: () => reads });
+      expect(switches, start).toEqual([]);
+      // The timer alone stepped down after 4 s.
+      expect(alone).toBeLessThan(4500);
+      expect(policy.status()).toMatchObject({ measured: reads, late: 0, steppedDown: false });
+      // The refresh shows, so no frame is given up to ask for it; and auto has nothing left to decide.
+      expect(probes).toEqual([]);
+      expect(new Set(phases.filter(({ at }) => at > 4500).map(({ phase }) => phase))).toEqual(new Set(['measuring']));
+    }
+  });
+
+  it.each([50, 60, 72, 75, 85, 90, 100, 110, 120, 144, 155, 165, 240])('takes no frame at %i Hz for late, held for whole refreshes or on the cap’s uneven grid', (hz) => {
+    for (const measured of [true, false]) {
+      const { switches, probes, lates } = ride({ hz, start: 'ultra', seconds: 40, timer: () => 20, measured });
+      // A display slower than the cap is asked once whether it is one.
+      expect([switches, probes.length], `measured ${measured}`).toEqual([[], hz < 60 ? 1 : 0]);
+      expect(Math.max(...lates), `measured ${measured}`).toBeLessThan(0.03);
+    }
+  });
+
+  it('takes no display that slows down midway for late: 60 Hz to 48 or 50, 120 to 60', () => {
+    for (const [from, to] of [[60, 48], [60, 50], [120, 60]] as const) {
+      expect(ride({ hz: (at) => (at < 10_000 ? from : to), seconds: 40, timer: () => 14 }).switches, `${from} to ${to} Hz`).toEqual([]);
+    }
+  });
+
+  it('steps down where the frames are late too, on the very frame the timer alone did', () => {
+    // From just past the slot, where the mean interval would not tell, to a few frames a second. With
+    // two frames in flight some are held for two refreshes; with one, all are.
+    for (const depth of [1, 2]) {
+      for (const hz of [50, 60, 75, 90, 120, 144]) {
+        for (const ms of [18, 19, 20, 22, 25, 30, 40, 61, 100, 250, 700]) {
+          // Under 50 Hz's own slot, or that of a 90 Hz display's pictures held for two refreshes, it is in time.
+          if ((hz === 50 && ms < 21) || (hz === 90 && ms < 23)) continue;
+          const label = `${ms} ms at ${hz} Hz, ${depth} in flight`;
+          const { switches, alone } = ride({ hz, timer: () => ms, gpu: (_, preset) => (preset === 'low' ? 5 : ms), depth });
+          expect(switches.map((s) => s.to), label).toEqual(['low']);
+          expect(switches[0]!.at, label).toBeLessThanOrEqual(alone);
+        }
+      }
+    }
+  });
+
+  it('steps down in the same time where the overload starts midway, or its frames vary', () => {
+    for (const ms of [18, 20, 25, 40]) {
+      const random = chance(ms);
+      const heavy = (at: number) => (at < 10_000 ? 5 : ms - 1 + 2 * random());
+      const { switches, alone } = ride({ hz: 60, timer: (at) => (at < 10_000 ? 5 : ms), gpu: (at, preset) => (preset === 'low' ? 5 : heavy(at)) });
+      expect(switches.map((s) => s.to), `${ms} ms`).toEqual(['low']);
+      expect(alone).toBeGreaterThan(12_000);
+      // Just past the slot a late frame or two may be wanting for some frames yet.
+      expect(switches[0]!.at - alone, `${ms} ms`).toBeLessThanOrEqual(ms < 20 ? 300 : 0);
+    }
+  });
+
+  it('goes by the mean rate’s blind side: 18 ms frames leave 7% of the slots empty, 20 ms ones 17%', () => {
+    for (const [ms, least, most] of [[18, 0.045, 0.09], [20, 0.13, 0.18]] as const) {
+      const policy = new AutoQualityPolicy('medium');
+      let last = 0;
+      for (let i = 0; i < 300; i++) {
+        // The refresh a queued frame shows at.
+        const t = Math.ceil((i * ms) / FRAME_MS) * FRAME_MS;
+        policy.interval(t - last, t, FRAME_MS);
+        policy.sample(7, 'gpu', t);
+        last = t;
+      }
+      const { late } = policy.status();
+      expect(late, `${ms} ms`).toBeGreaterThan(least);
+      expect(late, `${ms} ms`).toBeLessThan(most);
+      expect(ms / FRAME_MS).toBeLessThan(AUTO_QUALITY_RAF_SLOW);
+    }
+  });
+
+  it('does not count a stray stall, or a second of shaders compiling, while the timer reads over budget', () => {
+    const over = (page: (at: number, frame: number) => number) => ride({ hz: 60, seconds: 40, timer: () => 14, page }).switches;
+    for (const ms of [30, 100, 500, 3000]) expect(over((_, frame) => (frame === 600 ? ms : 2)), `one of ${ms} ms`).toEqual([]);
+    // Nor one every second, nor strays here and there: one frame in fifty, for ten minutes.
+    expect(over((_, frame) => (frame % 60 === 0 ? 30 : 2))).toEqual([]);
+    for (const seed of [1, 2, 3]) {
+      const random = chance(seed);
+      expect(ride({ hz: 60, seconds: 600, timer: () => 14, page: () => (random() < 0.02 ? 30 : 2) }).switches).toEqual([]);
+    }
+    for (const ms of [30, 60, 200]) expect(over((at) => (at > 10_000 && at < 11_000 ? ms : 2)), `a second of ${ms} ms`).toEqual([]);
+  });
+
+  it('does not count a 30 fps throttle, from the start, midway, or as it ends; its probes find the cadence', () => {
+    for (const [label, throttled] of [
+      ['from the start', () => true],
+      ['midway', (at: number) => at > 10_000],
+      ['for a while', (at: number) => at > 10_000 && at < 20_000],
+    ] as const) {
+      // Power saving slows the GPU's clock as well: its timer reads over budget.
+      const { switches, probes } = ride({ hz: 60, seconds: 60, timer: () => 14, throttled });
+      expect(switches, label).toEqual([]);
+      expect(probes.length, label).toBeGreaterThanOrEqual(1);
+      expect(probes.length, label).toBeLessThanOrEqual(5);
+    }
+    // Frames later than the throttle's own cadence are an overload there too.
+    expect(ride({ hz: 60, timer: () => 45, gpu: () => 45, throttled: () => true }).switches.map((s) => s.to)).toEqual(['low']);
+  });
+
+  it('gives no frame up to a probe while the timer is within budget', () => {
+    expect(ride({ hz: 60, timer: () => 7, throttled: () => true })).toMatchObject({ switches: [], probes: [] });
+  });
+
+  it('stays where the frames are late but the timer is within budget: the CPU’s doing', () => {
+    const { switches, probes, frames } = ride({ hz: 60, timer: () => 7, page: () => 25 });
+    expect([switches, probes]).toEqual([[], []]);
+    expect(frames).toBeLessThan(1000);
   });
 });
