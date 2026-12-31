@@ -52,7 +52,7 @@ import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './ligh
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
 import { ROAD_DRY_SHADE } from './roads';
-import { RICE_ROWS_GLSL, riceRange } from './vegetation/riceRows';
+import { RICE_ROWS_GLSL, RICE_TUFTS, RICE_TUFTS_GLSL, riceRange } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -234,6 +234,7 @@ float rowsSeen(float r) {
   return 1.0 - smoothstep(0.1, 0.4, fwidth(r));
 }
 
+#ifdef SURFACE_ENV_MAP
 // The rice's lines on a paddy's water, 0–1: \`row\` its place among them (in rows, a line at each half),
 // \`wide\` a line's width (in rows). Soft, and broken into tufts, each a little stronger or weaker
 // than the next, so that no line is a stripe; its average where they are too narrow to draw.
@@ -247,6 +248,9 @@ float riceLines(float row, float out0, float wide) {
   float line = 1.0 - smoothstep(0.2 * wide, 0.8 * wide + aa, abs(fract(row) - 0.5));
   return mix(line * along, 0.4 * wide, smoothstep(0.12, 0.45, aa));
 }
+#else
+${RICE_TUFTS_GLSL}
+#endif
 
 // What the wind's waves (vegetation/wind.ts) make of a crop's colour, \`share\` of the rice's.
 vec3 waved(vec3 leaf, float share) {
@@ -389,13 +393,15 @@ void main() {
     // RICE_ROWS_BEGIN
     // The rice in the field's rows (render/vegetation/riceRows.ts), where it is planted yet.
     float growth = riceGrowth(vShade);
-    float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
-    float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
-    if (riceAlong(vShade)) {
-      // Rows along the line, and what stands in the water before each: its own plants, drawn out towards the eye.
-      row = (vLocal.y - riceAlongLean(vShade) * vLocal.x) / RICE_ALONG_ROW;
-      lines = max(riceLines(row, vLocal.x, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth)), 0.6 * riceLines(row + 0.22, vLocal.x, 0.5));
-    }
+    #ifdef SURFACE_ENV_MAP
+      float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
+      float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
+      if (riceAlong(vShade)) {
+        // Rows along the line, and what stands in the water before each: its own plants, drawn out towards the eye.
+        row = (vLocal.y - riceAlongLean(vShade) * vLocal.x) / RICE_ALONG_ROW;
+        lines = max(riceLines(row, vLocal.x, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth)), 0.6 * riceLines(row + 0.22, vLocal.x, 0.5));
+      }
+    #endif
     float planted = step(1e-3, growth);
     vec3 rice = waved(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(RICE_DEEP, RICE_LIT, riceTone(vShade)), growth) * light + lift;
     #ifdef SURFACE_ENV_MAP
@@ -406,9 +412,18 @@ void main() {
       color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
       float closed = planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth);
     #else
-      // Low has no blades: thin, faint lines close by, and then only a breath of green.
-      float near = 1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z);
-      float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines * near);
+      // Low has no blades: tufts painted as they would stand there close by (vegetation/riceRows.ts), and then only a breath of green.
+      float lines = 0.4 * mix(ROWS_YOUNG.x, ROWS_FULL.x, growth) * (1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z));
+      // A pixel's width there: the window never turns, so what lies side by side on the screen lies as far off.
+      float px = length(dFdx(vWorld.xz));
+      float drawn = planted * (1.0 - smoothstep(TUFTS_FAR.x, TUFTS_FAR.y, -vWorld.z)) * (1.0 - smoothstep(TUFTS_THIN.x, TUFTS_THIN.y, px / mix(TUFTS_TALL.x, TUFTS_TALL.y, growth)));
+      if (drawn > 0.0) {
+        // The world is drawn mirrored: along the line is -x.
+        vec2 tufts = riceTufts(vLocal, vSize, vec2(-ray.x, -ray.z), -ray.y, vShade, growth, px, 0.6 * slope.x);
+        lines = mix(lines, tufts.x, drawn);
+        rice = mix(rice, mix(0.6 * uRice[0] * light + lift, 1.12 * rice, tufts.y), tufts.x * drawn);
+      }
+      float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines);
     #endif
     // No more than the whole of a row (Low’s strongest add up to more): over light water the rest would leave it black (#322).
     closed = min(closed, 1.0);
@@ -655,6 +670,9 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       RICE_DEEP: `vec3(${RICE_TONES[0].map((c) => c.toFixed(3)).join(', ')})`,
       RICE_LIT: `vec3(${RICE_TONES[1].map((c) => c.toFixed(3)).join(', ')})`,
       ROWS_SHADE: PADDY_ROWS.shade.toFixed(3),
+      TUFTS_TALL: `vec2(${RICE_TUFTS.tall.map((m) => m.toFixed(3)).join(', ')})`,
+      TUFTS_THIN: `vec2(${RICE_TUFTS.thin.map((m) => m.toFixed(3)).join(', ')})`,
+      TUFTS_FAR: `vec2(${RICE_TUFTS.farM.map((m) => m.toFixed(1)).join(', ')})`,
       ROWS_FADE: `vec2(${PADDY_ROWS.fadeM.map((m) => m.toFixed(1)).join(', ')})`,
       FURROW: FURROW_M.toFixed(3),
       FURROW_WANDER: `vec2(${FURROW_WANDER.map((w) => w.toFixed(3)).join(', ')})`,
