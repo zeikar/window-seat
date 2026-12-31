@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DAY_RAMP_SOFT, RAMP_TEXTURE_WIDTH } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY, type Palette } from '../palette';
-import { applyPalette, buildRampData, createLook, rampLevel, sunDirection } from './toon';
+import { applyPalette, buildRampData, createLook, LAND_RAMP_GLSL, rampLevel, sunDirection } from './toon';
 
 // The shared look: the ramp texture (the ground, the sky and the water read it), the sun's
 // direction, and the palette written into the uniforms. The surface material is surface.test.ts.
@@ -52,6 +52,27 @@ describe('toon ramp', () => {
     expect(look.ramp.image.width).toBe(RAMP_TEXTURE_WIDTH);
     expect(bands(look.ramp.image.data as Uint8Array)).toHaveLength(3);
     expect(look.uniforms.uRamp.value).toBe(look.ramp);
+  });
+
+  it('is worked out on Low’s land from the same edges and levels, never a step of 255 off (#327)', () => {
+    const smooth = (a: number, b: number, x: number): number => {
+      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      return t * t * (3 - 2 * t);
+    };
+    for (const hour of [GOLDEN_HOUR, SUMMER_DAY]) {
+      const { uRampEdges, uRampLevels, uRampSoft } = createLook(hour).uniforms;
+      const { x: mid, y: lit } = uRampEdges.value;
+      const { x: low, y: middle, z: high } = uRampLevels.value;
+      const w = Math.max(uRampSoft.value, 0.001);
+      for (let i = 0; i <= 1000; i++) {
+        const x = i / 1000;
+        if (Math.min(Math.abs(x - mid), Math.abs(x - lit)) < 2 * w) continue;
+        const level = low + (middle - low) * smooth(mid - w, mid + w, x) + (high - middle) * smooth(lit - w, lit + w, x);
+        expect(Math.abs(level - rampLevel(hour.ramp, x) * (1 - hour.cloudCover)), `${x}`).toBeLessThan(1 / 255);
+      }
+    }
+    // Its three reads are Medium's and up's alone, whose pictures stay as they are.
+    expect(LAND_RAMP_GLSL).toMatch(/#ifdef SURFACE_ENV_MAP[\s\S]*texture2D\(uRamp[\s\S]*#else(?:(?!texture)[\s\S])*#endif/);
   });
 
   it('maps N·L to the band it falls in', () => {

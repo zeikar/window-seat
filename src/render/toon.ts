@@ -495,6 +495,22 @@ float rampLevel(float x) {
 `;
 
 /**
+ * {@link RAMP_GLSL} for the land and the water: on Low (without SURFACE_ENV_MAP, water/waterShading.ts) worked out
+ * from the ramp's edges and levels, as the surfaces' is (surface.ts), without its three reads. It never differs by more than a rounding.
+ */
+export const LAND_RAMP_GLSL = /* glsl */ `
+#ifdef SURFACE_ENV_MAP
+${RAMP_GLSL}
+#else
+float rampLevel(float x) {
+  float w = max(max(fwidth(x), uRampSoft), 0.001);
+  vec2 over = smoothstep(uRampEdges - w, uRampEdges + w, vec2(x));
+  return uRampLevels.x + dot(uRampLevels.yz - uRampLevels.xy, over);
+}
+#endif
+`;
+
+/**
  * A normal from object to world space by `m`'s upper 3×3: divided by each axis's squared
  * scale first, which inverts a non-uniform scale (as three's defaultnormal_vertex does), so
  * squashed or stretched shapes keep perpendicular normals. Normalise the result.

@@ -46,12 +46,23 @@ describe('ground material', () => {
     expect(side(shader.indexOf('riceLines(row, vLocal.y,'))).toBe('#ifdef SURFACE_ENV_MAP');
   });
 
+  it('asks nothing of the rice on Low in a field still open water, and one wave of the wind of the water and the rice (#327)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const rice = shader.slice(shader.indexOf('// RICE_ROWS_BEGIN'), shader.indexOf('// RICE_ROWS_END'));
+    // Derivatives before the way round, as they must be.
+    expect(rice).toMatch(/#ifndef SURFACE_ENV_MAP[^#]*dFdx[^#]*if \(planted > 0\.0\)\n    #endif\n    \{\n/);
+    expect(rice.trimEnd().endsWith('}')).toBe(true);
+    // Eight sines each time: the function, a dry crop's, and the paddy's one.
+    expect(shader.split('windWave(').length - 1).toBe(3);
+    expect(rice).not.toContain('windWave(');
+  });
+
   it('never lays more than the whole of a rice row over the water, which light water would leave black (#322)', () => {
     // A young field's strongest tufts add up to more on Low.
     const { young } = PADDY_ROWS;
     expect(young.tint + young.line).toBeGreaterThan(1);
     const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
-    const [held, laid] = ['\n    closed = min(closed, 1.0);', 'color = mix(color, rice, closed);'].map((line) => shader.indexOf(line)) as [number, number];
+    const [held, laid] = ['\n      closed = min(closed, 1.0);', 'color = mix(color, rice, closed);'].map((line) => shader.indexOf(line)) as [number, number];
     expect(held).toBeGreaterThan(shader.lastIndexOf('float closed = '));
     expect(laid).toBeGreaterThan(held);
   });

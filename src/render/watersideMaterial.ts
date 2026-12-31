@@ -3,14 +3,14 @@ import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M
 import { LAND_FORM } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
-import { RELIEF_LAYER } from './bakeMaps';
+import { RELIEF_LAYER, WAVE_TILE_SIZE } from './bakeMaps';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { WET_GLSL } from './rain/wet';
 import { CELL_HASH_GLSL, CREEP_GLSL, RELIEF_GLSL } from './relief';
 import { SEA_PAINT, SEA_PAINT_GLSL } from './water/seaPaint';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
-import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, RAMP_GLSL, type Look } from './toon';
+import { LOOK_UNIFORMS_GLSL, LAND_RAMP_GLSL, NORMAL_GLSL, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
 // The ground by the water, and the water: one material for a river valley's meadow, its gravel
@@ -104,7 +104,7 @@ varying float vEdge;
 varying float vDry;
 varying vec3 vNormalW;
 varying vec3 vWorld;
-${RAMP_GLSL}
+${LAND_RAMP_GLSL}
 ${AERIAL_GLSL}
 ${SKY_COLOR_GLSL}
 ${WATER_GLSL}
@@ -318,9 +318,19 @@ void main() {
       color = mix(color, uShallow * light + lift, 0.72 * (1.0 - 0.45 * uRain) * (1.0 - smoothstep(0.0, SHORE_SHALLOWS, sea + 7.0 * torn)));
       // Its bed shows through it: sand, and stones and weed in dark patches, wavering with the waves, till it is too deep to see.
       color = mix(color, uSandTint * uWetSand * light + lift, 0.45 * (1.0 - smoothstep(0.0, 7.0, sea + 3.0 * torn)));
-      vec2 bed = textureGrad(uWaves, vec3((vLocal + 4.0 * slope) * vec2(0.025, 0.04), RELIEF_AT), vec2(px.x * 0.025, 0.0), vec2(0.0, px.y * 0.04)).zw * 2.0 - 1.0;
-      float stones = smoothstep(0.1, 0.24, bed.x + 0.4 * bed.y);
-      color = mix(color, uSeaBed * light + lift, SEA_BED * stones * smoothstep(1.0, 6.0, sea) * (1.0 - smoothstep(14.0, 46.0, sea + 5.0 * torn)));
+      vec3 stony = vec3((vLocal + 4.0 * slope) * vec2(0.025, 0.04), RELIEF_AT);
+      #ifdef SURFACE_ENV_MAP
+        vec2 bed = textureGrad(uWaves, stony, vec2(px.x * 0.025, 0.0), vec2(0.0, px.y * 0.04)).zw * 2.0 - 1.0;
+        float stones = smoothstep(0.1, 0.24, bed.x + 0.4 * bed.y);
+        color = mix(color, uSeaBed * light + lift, SEA_BED * stones * smoothstep(1.0, 6.0, sea) * (1.0 - smoothstep(14.0, 46.0, sea + 5.0 * torn)));
+      #else
+        // Low reads them only where they lie, and at a level of its own: for software a read by its gradients is the dearest there is.
+        float lies = SEA_BED * smoothstep(1.0, 6.0, sea) * (1.0 - smoothstep(14.0, 46.0, sea + 5.0 * torn));
+        if (lies > 0.0) {
+          vec2 bed = textureLod(uWaves, stony, log2(WAVE_TILE * max(px.x * 0.025, px.y * 0.04))).zw * 2.0 - 1.0;
+          color = mix(color, uSeaBed * light + lift, lies * smoothstep(0.1, 0.24, bed.x + 0.4 * bed.y));
+        }
+      #endif
       // The waves on their way in, the nearest breaking: a dark face, a white edge, and foam torn behind it, here broken and there still whole.
       vec3 white = foamColor(light, lift, ray);
       float p = fract(count);
@@ -478,6 +488,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       SEA_CALM: SEA_STROKES.calm.toFixed(2),
       SEA_CLOUD: SEA_STROKES.cloud.toFixed(2),
       RELIEF_AT: RELIEF_LAYER.toFixed(1),
+      WAVE_TILE: WAVE_TILE_SIZE.toFixed(1),
       SEA_BED: SEA_STROKES.bed.toFixed(2),
       SEA_MID: SEA_STROKES.mid.toFixed(2),
       SEA_MID_FROM: Math.log2(SEA_STROKES.midM[0]).toFixed(3),
