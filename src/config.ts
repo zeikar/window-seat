@@ -489,9 +489,9 @@ export const EDGES_PARAM = 'edges';
  * A low sun on an edge (palette.ts, edgeLight; render/post/edges.ts, inkSun): the inverse depth beyond it, over its own, for all of its light and for none;
  * how much an edge turned along the screen, and one turned up, takes of what the sun's direction there gives; how much of the line is the light's `own` colour, whatever it lies on; and in the `hull` of what is round (render/surface.ts),
  * between how squarely it is turned to the sun its ink becomes light. The `band` down what is `round` (how fast it turns, 1/m: none of it, and all; and, `thin`, all of it, and none again) begins where that has turned `from` of the way off the eye, and is so much of the light's.
- * What comes `through` a blade before the sun, and what a `leaf` makes of that light (multipliers); and how far a tree's `crown` lies lighter on the sun's side and darker on the other. How much deeper the shade on open land (`landShade`) is.
+ * What comes `through` a blade before the sun, and what a `leaf` makes of that light (multipliers); and how far a tree's `crown` lies lighter on the sun's side and darker on the other. How much deeper the shade on open land (`landShade`) is, and how deep a cast shadow lies on a paddy's still water (`waterShade`).
  */
-export const EDGE_LIGHT = { open: [0.45, 0.8], side: 1.25, top: 3.4, own: 0.55, hull: [0.12, 0.22], band: { round: [0.5, 1], thin: [16, 24], from: 0.5, share: 0.7 }, through: 0.55, leaf: [1.15, 1.1, 0.45], crown: 0.2, landShade: 0.24 } as const;
+export const EDGE_LIGHT = { open: [0.45, 0.8], side: 1.25, top: 3.4, own: 0.55, hull: [0.12, 0.22], band: { round: [0.5, 1], thin: [16, 24], from: 0.5, share: 0.7 }, through: 0.55, leaf: [1.15, 1.1, 0.45], crown: 0.2, landShade: 0.24, waterShade: 0.34 } as const;
 /**
  * The depth edges' lines (#56, render/post/edges.ts) thin out between these view distances (m).
  * From close by, so that a row of houses behind another reads as paler, as in the haze, and not

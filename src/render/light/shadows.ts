@@ -164,11 +164,15 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     #endif
     return mix(shadow, 1.0, fade);
   }
+  // What sunShadow last had of it before the clouds' share.
+  float sunCast = 1.0;
   float sunShadow() {
-    return castShadow() * cloudLight(vCloudAt);
+    sunCast = castShadow();
+    return sunCast * cloudLight(vCloudAt);
   }
 #else
   float sunShadow() { return 1.0; }
+  const float sunCast = 1.0;
 #endif
 `;
 

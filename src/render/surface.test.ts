@@ -23,7 +23,7 @@ import {
   Vector4,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BLOOM, CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
+import { BLOOM, CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, EDGE_LIGHT, OUTLINE_DARKEN, OUTLINE_FADE_FAR_M, OUTLINE_WIDTH_PX, SUN_SHADOW_FADE_FRACTION, SUN_SHADOW_FIT_MARGIN_M } from '../config';
 import {
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
@@ -942,6 +942,10 @@ describe('sun shadows (#55)', () => {
     expect(normaliseGlsl(WATER_GLSL)).toContain(normaliseGlsl('* streak + 1.5000 * crest) * lit);'));
     expect(waterside).toContain(normaliseGlsl('body, uFinish, uMirror, sunLit * mirrors);'));
     expect(ground).toContain(normaliseGlsl('uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);'));
+    // At a low sun it darkens the paddy as well, but not a cloud's, and less than the land beside it (#313).
+    expect(ground).toContain(normaliseGlsl('else color *= 1.0 - uEdgeLight * 0.34 * (1.0 - sunCast);'));
+    const { uShadowTint, uSunColor } = look.uniforms;
+    expect(1 - EDGE_LIGHT.waterShade).toBeGreaterThan(((1 - EDGE_LIGHT.landShade) * uShadowTint.value.g) / uSunColor.value.g);
     // The CPU mirror: a sunlit face in a cast shadow shades exactly as a face turned from the sun.
     const n = new Vector3(0, 1, 0);
     const base = new Color(0.4, 0.5, 0.3);

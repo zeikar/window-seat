@@ -370,6 +370,8 @@ void main() {
     color = waterShade(slope, ray, body, uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);
     // A ditch's lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
     if (ditch) color *= 0.7;
+    // A low sun's long shadows go on across the water, which mirrors on in them: less deep than on the land either side. A cloud's it only mirrors.
+    else color *= 1.0 - uEdgeLight * ${EDGE_LIGHT.waterShade.toFixed(2)} * (1.0 - sunCast);
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
   }
   if (vKind < 0.5) {

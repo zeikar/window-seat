@@ -118,6 +118,10 @@ const CANE_BARE = 0.4;
 const CANE_THIN = 0.2;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
+/** What the card of a tree by itself in the fields has for its kind (Tree.lone): a broadleaf's, under the 0.5 of a pine's greens. */
+export const LONE_KIND = 0.25;
+/** How such a tree's shadow widens from its foot to its crown at a low sun: half its width at the foot and at `toUp` (shares of its card's width and height), whole from `wholeM` out, and no less than `least` of it nearer, where a trunk's own shadow is seen. */
+export const LONE_SHADOW = { foot: 0.06, crown: 0.3, toUp: 0.4, wholeM: 45, least: 0.45 } as const;
 const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 
 /**
@@ -152,7 +156,11 @@ uniform sampler2DArray uGustMaps;
 uniform float uGustLayer;
 #endif
 uniform float uGustOrigin;
-#ifndef TREE_DEPTH
+#ifdef TREE_DEPTH
+uniform vec3 uSunDir;
+uniform float uEdgeLight;
+flat varying float vNeck;
+#else
 ${LOOK_UNIFORMS_GLSL}
 uniform vec3 uGreens[15];
 uniform vec4 uRidges[RIDGES];
@@ -225,6 +233,16 @@ void main() {
   local.x += (1.0 - ridge) * dir.x * ${f(TREE_WIND.bendM)} * (uWindLean + uWindGust * gust.x) * pow(max(up, 0.0) / ${f(TREE_WIND.atM)}, ${f(TREE_WIND.power)});
   local.x += (1.0 - ridge) * sin(uFlutterPhase + 40.0 * a.w + 9.0 * at.x + 7.0 * at.y) * ${f(TREE_WIND.flutterM)} * smoothstep(0.2, 0.6, at.y);
   int plant = b.w < -0.5 ? int(-b.w - 0.5) : -1;
+  #ifdef TREE_DEPTH
+    // Before a low sun (uEdgeLight) the card of a tree by itself is turned to it: a crown is round, and side on to the light its shadow would be half as wide.
+    vNeck = 0.0;
+    if (uEdgeLight > 0.0 && b.w > ${f(LONE_KIND / 2)} && b.w < ${f(LONE_KIND * 1.5)}) {
+      vec2 side = normalize(mix(vec2(1.0, 0.0), normalize(vec2(-uSunDir.z, modelMatrix[0].x * uSunDir.x)), uEdgeLight));
+      local.xz += at.x * b.x * (side - vec2(1.0, 0.0));
+      // Of a near tree's two its wood's alone, which stands behind.
+      if (c.x < 0.01) vNeck = uEdgeLight * clamp(-a.z / ${f(LONE_SHADOW.wholeM)}, ${f(LONE_SHADOW.least)}, 1.0);
+    }
+  #endif
   if (plant >= 0) local.x += dir.x * PLANT_BOW[plant] * (uWindLean + uWindGust * gust.x) * at.y * at.y;
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
@@ -391,8 +409,18 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
   const depth = new ShaderMaterial({
-    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
-    fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; ${PICTURE_GLSL} void main() { float lod; if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) discard; gl_FragColor = vec4(1.0); }`,
+    name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uSunDir: look.uniforms.uSunDir, uEdgeLight: look.uniforms.uEdgeLight, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
+    fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; flat varying float vNeck; ${PICTURE_GLSL} void main() {
+      float lod;
+      if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) {
+        // Lying far off over the land a bare trunk's shadow is thinner than a pixel, and the crown's lies by itself: as a painter
+        // draws it, the one widens into the other from the foot.
+        vec2 at = (vUv - vWithin.xy) / (vWithin.zw - vWithin.xy);
+        float up = at.y / ${f(LONE_SHADOW.toUp)};
+        if (up > 1.0 || abs(at.x - 0.5) > vNeck * mix(${f(LONE_SHADOW.foot)}, ${f(LONE_SHADOW.crown)}, up * up)) discard;
+      }
+      gl_FragColor = vec4(1.0);
+    }`,
     side: DoubleSide,
   });
   return { card, depth };
@@ -459,7 +487,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   out[o + 6] = pick.mirrored ? -1 : 1;
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
   const plant = t.verge ?? t.crop;
-  out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : 0;
+  out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : t.lone ? LONE_KIND : 0;
   out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
   // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
