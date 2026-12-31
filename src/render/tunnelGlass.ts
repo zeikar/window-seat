@@ -18,7 +18,7 @@ import {
   REFLECTION_TARGET_HEIGHT,
   REFLECTION_TARGET_WIDTH,
 } from '../config';
-import { CARRIAGE, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_LAMPLIT_SHINES, GLASS_REFLECTION_SHINING, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
+import { GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_LAMPLIT_SHINES, GLASS_REFLECTION_SHINING, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
@@ -109,7 +109,6 @@ uniform float uOpacity;
 uniform float uShines;
 uniform vec4 uWindow;
 uniform float uDirect;
-uniform vec4 uTint;
 varying vec2 vUv;
 
 void main() {
@@ -118,9 +117,8 @@ void main() {
   // Of a car lit by its lamps alone only what shines in it stands on the view: the walls would lie over it as boxes.
   vec3 ghost = texture2D(uReflection, st).rgb;
   ghost *= mix(1.0, smoothstep(${GLASS_REFLECTION_LAMPLIT_SHINES.map((x) => x.toFixed(2)).join(', ')}, dot(ghost, vec3(0.2126, 0.7152, 0.0722))), uShines); // palette-guard: not a colour
-  // Straight to the canvas: a root is within a step of sRGB at this opacity, and the glass's own
-  // tint comes with it, so that the whole view is covered once.
-  gl_FragColor = uDirect > 0.0 ? vec4(sqrt(ghost) * uOpacity + uTint.rgb * uTint.a, uTint.a) : vec4(ghost * uOpacity, 0.0);
+  // Straight to the canvas: a root is within a step of sRGB at this opacity.
+  gl_FragColor = vec4(uDirect > 0.0 ? sqrt(ghost) * uOpacity : ghost * uOpacity, 0.0);
 }
 `;
 
@@ -194,7 +192,6 @@ export class GlassReflection implements DrawnOnce {
         uOpacity: { value: 0 },
         uShines: { value: 0 },
         uDirect: { value: 0 },
-        uTint: { value: new Vector4(...new Color(CARRIAGE.glass).convertLinearToSRGB().toArray(), GLASS_TINT_OPACITY) },
         uWindow: {
           value: new Vector4(-w.halfWidth, w.bottom, 1 / (2 * w.halfWidth), 1 / (w.top - w.bottom)),
         },
@@ -220,11 +217,12 @@ export class GlassReflection implements DrawnOnce {
   /**
    * Whether the glass is drawn straight to the canvas (Low). Colours are added there as they are shown, and
    * at dusk the ghost would be a few steps of 255 over a view it does not show on: it comes only as
-   * night falls (REFLECTION_DIRECT_FROM), and costs nothing till then. While it shows, it lays down the
-   * glass's tint too, and the glass is not drawn.
+   * night falls (REFLECTION_DIRECT_FROM), and costs nothing till then. The glass itself is not drawn there:
+   * the view behind it carries its tint (Engine.setWindow).
    */
   setDirect(on: boolean): void {
     (this.material.uniforms.uDirect as { value: number }).value = on ? 1 : 0;
+    this.glass.visible = !on;
   }
 
   /** The reflection's current opacity (0 while hidden). */
@@ -252,7 +250,6 @@ export class GlassReflection implements DrawnOnce {
     (this.material.uniforms.uShines as { value: number }).value = lamplit * (1 - inside);
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
-    this.glass.visible = !(opacity > 0 && from > 0);
     if (opacity === 0) return;
     if (this.mode === 'live') this.draw();
     else if (this.stale) this.bake();

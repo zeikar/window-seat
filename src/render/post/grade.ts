@@ -120,6 +120,30 @@ export function writeGrade(uniforms: GradeUniforms, grade: GradeParams): void {
   uniforms.uLowTone2.value.copy(square).divideScalar(saturation * saturation);
 }
 
+/** A pane before the view: its colour as the canvas shows it (sRGB), and its opacity. */
+export interface PaneTint {
+  readonly color: Readonly<Rgb>;
+  readonly opacity: number;
+}
+
+/**
+ * Write into `target` Low's grade of what is seen through a pane, given the grade itself: the pane's tint over
+ * the graded colour, `out (1 − opacity) + color · opacity`, folded into the constants. So the window's glass costs Low
+ * nothing, where a quad over the whole view blended every pixel of it again. Allocates nothing.
+ */
+export function writeThroughPane(target: GradeUniforms, grade: GradeUniforms, { color, opacity }: PaneTint): void {
+  for (const name of ['uGradeCurve', 'uGradeTone1', 'uGradeTone2'] as const) (target[name].value as Vector3).copy(grade[name].value as Vector3);
+  const left = 1 - opacity;
+  // The curve is that much less, and its luma with it: the tone by the luma stays, the one by its square is divided once.
+  target.uLowCurve.value.copy(grade.uLowCurve.value).multiplyScalar(left);
+  target.uLowTone1.value.copy(grade.uLowTone1.value);
+  target.uLowTone2.value.copy(grade.uLowTone2.value).divideScalar(left);
+  const constant = target.uGradeTone0.value.copy(grade.uGradeTone0.value).multiplyScalar(left);
+  constant.x += color.r * opacity;
+  constant.y += color.g * opacity;
+  constant.z += color.b * opacity;
+}
+
 /**
  * The grade of an sRGB-encoded colour (0–1), as the LUT holds it: not clamped, so that the texture's
  * filter doesn't cross the clamp's corner. Writes into and returns `out`.

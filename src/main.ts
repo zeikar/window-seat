@@ -7,7 +7,7 @@ import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { gapCast } from './render/atmosphere/rainAir';
 import { getBakedTextures } from './render/bake';
-import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
+import { Carriage, createTrainShadowBody, GLASS_TINT, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
 import { loadPosterFonts, loadStationFont } from './render/fonts';
 import { importAgain, keepLoading } from './render/loading';
@@ -242,6 +242,7 @@ const carriage = new Carriage(look, textures, engine.camera, (distance) => strik
 engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
+engine.setWindow(carriage.object, GLASS_TINT);
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);

@@ -1,11 +1,11 @@
-import { Color, Group, Mesh, PerspectiveCamera, Vector3, type Vector4, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
+import { Color, Group, Mesh, PerspectiveCamera, Vector3, type InstancedMesh, type Object3D, type ShaderMaterial, type WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CAMERA_NEAR_M, CARRIAGE_WALL_LATERAL, TUNNEL_HIDDEN_VIEW_HALF_M } from '../config';
 import { DUSK, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_REFLECTION_SHINING, GOLDEN_HOUR, NIGHT } from '../palette';
 import { nextFeature } from '../world/line';
 import { tunnelDarkness } from '../world/tunnel';
 import { getBakedTextures } from './bake';
-import { Carriage, WINDOW } from './Carriage';
+import { Carriage, GLASS_TINT, WINDOW } from './Carriage';
 import { createLook } from './toon';
 import {
   DEFAULT_REFLECTION_MODE,
@@ -171,21 +171,20 @@ describe('GlassReflection', () => {
     }
   });
 
-  it('covers the view once on Low’s canvas: the ghost lays down the glass’s tint, and the glass is drawn only without it', () => {
+  it('never draws the glass on Low’s canvas, where the view behind it carries its tint: the ghost only adds its light (#327)', () => {
     const { reflection, carriage } = setup('baked');
-    const tint = (reflection.mesh.material as ShaderMaterial).uniforms.uTint!.value as Vector4;
-    const glass = (carriage.glass.material as ShaderMaterial).uniforms;
-    expect(tint.w).toBe(glass.uOpacity!.value);
-    (glass.uColor!.value as Color).clone().convertLinearToSRGB().toArray().forEach((c, i) => expect(tint.getComponent(i)).toBeCloseTo(c, 6));
-    for (const [direct, darkness, hour, drawn] of [
-      [false, 1, 0, true], [false, 0, NIGHT.glassDark, true], [true, 0, 0, true], [true, 0, DUSK.glassDark, true], [true, 0, NIGHT.glassDark, false], [true, 1, 0, false],
-    ] as const) {
+    const { uColor, uOpacity } = (carriage.glass.material as ShaderMaterial).uniforms;
+    expect(GLASS_TINT.opacity).toBe(uOpacity!.value);
+    const { r, g, b } = (uColor!.value as Color).clone().convertLinearToSRGB();
+    expect([GLASS_TINT.color.r, GLASS_TINT.color.g, GLASS_TINT.color.b]).toEqual([r, g, b]);
+    for (const direct of [false, true]) {
       reflection.setDirect(direct);
-      reflection.update(darkness, hour);
-      expect(carriage.glass.visible, `${[direct, darkness, hour]}`).toBe(drawn);
+      for (const [darkness, hour] of [[0, 0], [1, 0], [0, DUSK.glassDark], [0, NIGHT.glassDark]] as const) {
+        reflection.update(darkness, hour);
+        expect(carriage.glass.visible, `${[direct, darkness, hour]}`).toBe(!direct);
+      }
     }
-    reflection.update(0);
-    expect(carriage.glass.visible).toBe(true);
+    expect((reflection.mesh.material as ShaderMaterial).fragmentShader).toMatch(/gl_FragColor = vec4\([^;]*, 0\.0\);/);
   });
 
   it('shows the ghost by a root on Low’s canvas, within a step of 255 of what sRGB would', () => {

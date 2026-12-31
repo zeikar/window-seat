@@ -48,6 +48,7 @@ import { MOQUETTE_TILES_PER_SEAT, type BakedTextures } from './bake';
 import { posterUv } from './posters/atlas';
 import { ROW_PLACES } from './posters/hang';
 import { GLASS_BLENDING } from './post/edges';
+import type { PaneTint } from './post/grade';
 import {
   createOutline,
   createOutlineMaterial,
@@ -787,7 +788,10 @@ export function createGlassMaterial(color: number, opacity: number): ShaderMater
   });
 }
 
-/** The window glass: a faint flat tint over the view. */
+/** The window glass's tint as the canvas shows it, for the view that is drawn straight to it (Engine.setWindow). */
+export const GLASS_TINT: PaneTint = { color: new Color(CARRIAGE.glass).convertLinearToSRGB(), opacity: GLASS_TINT_OPACITY };
+
+/** The window glass: a faint flat tint over the view. Not drawn straight to the canvas ({@link GLASS_TINT}). */
 function glassMesh(): Mesh {
   const shape = new Shape();
   windowOutline(shape, 0);

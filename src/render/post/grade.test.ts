@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { TONE_MAPPING } from '../../config';
 import { ALBEDO, GOLDEN_HOUR } from '../../palette';
 import { deltaE2000, hueOf, labDifference, labOf, linearToSrgb, mapRgb, rgbOf, srgbToLinear } from '../../testing/color';
-import { createGradeUniforms, gradeColor, gradeLow, gradeParam, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade } from './grade';
+import { createGradeUniforms, gradeColor, gradeLow, gradeParam, IDENTITY_GRADE, installDirectGrade, shareGradeUniforms, writeGrade, writeThroughPane } from './grade';
+import { GLASS_TINT } from '../Carriage';
 import { softToneMap, type Rgb } from './toneMapping';
 
 const golden = createGradeUniforms(GOLDEN_HOUR);
@@ -175,6 +176,23 @@ describe('the direct path’s grade (Low)', () => {
         count++;
       }
       expect(sum / count).toBeLessThan(3);
+    }
+  });
+
+  it('folds a pane’s tint into the grade of what is seen through it, as if the pane were drawn over the picture (#327)', () => {
+    const through = createGradeUniforms();
+    const out = { r: 0, g: 0, b: 0 };
+    const seen = { r: 0, g: 0, b: 0 };
+    for (const palette of [GOLDEN_HOUR, IDENTITY_GRADE]) {
+      const grade = createGradeUniforms(palette);
+      for (const pane of [GLASS_TINT, { color: { r: 0.2, g: 0.5, b: 0.9 }, opacity: 0.4 }]) {
+        writeThroughPane(through, grade, pane);
+        for (const [r, g, b] of [[0.1, 0.2, 0.3], [0.5, 0.4, 0.2], [0.7, 0.7, 0.7], [0.02, 0.3, 0.6]] as const) {
+          gradeLow(grade, { r, g, b }, out);
+          gradeLow(through, { r, g, b }, seen);
+          for (const c of ['r', 'g', 'b'] as const) expect(seen[c]).toBeCloseTo(out[c] * (1 - pane.opacity) + pane.color[c] * pane.opacity, 6);
+        }
+      }
     }
   });
 
