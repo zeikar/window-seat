@@ -25,6 +25,7 @@ import {
   RICE,
   RIDGE_CLEAR,
   LAND_MIST,
+  RAIN_MIST,
   RIDGE_FOOT_HAZE_M,
   RIDGE_HILL_ASPECT,
   RIDGE_CROWNS,
@@ -351,15 +352,27 @@ void main() {
   vec3 color;
   // How much of it is the verge's ballast.
   float ballast = 0.0;
-  if (vKind < 0.5) {
-    // Paddy water: mud close by, and more and more of the sky with distance.
-    vec3 ray = vWorld - cameraPosition;
-    vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
-    // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
-    ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
-    slope *= 1.0 + 2.0 * ruffled;
-    color = waterShade(slope, ray, mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift, uPaddyFinish, uPaddyMirror, sunLit);
+  vec3 ray = vWorld - cameraPosition;
+  vec2 slope = vec2(0.0);
+  bool ditch = vKind > 4.5 && vKind < 5.5;
+  if (vKind < 0.5 || ditch) {
+    // The water of a paddy and of a ditch, in one: each call of waterShade written out is compiled whole again.
+    // A paddy's: mud close by, and more and more of the sky with distance.
+    slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
+    vec3 body = mix(uMud[0], uMud[1], 0.5 * vShade) * light + lift;
+    if (ditch) {
+      body = uDitchWater * light * 0.8 + lift;
+    } else {
+      // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
+      ruffled = smoothstep(RUFFLES.x, RUFFLES.y, windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)));
+      slope *= 1.0 + 2.0 * ruffled;
+    }
+    color = waterShade(slope, ray, body, uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);
+    // A ditch's lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
+    if (ditch) color *= 0.7;
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
+  }
+  if (vKind < 0.5) {
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
     float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
@@ -382,12 +395,16 @@ void main() {
       float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
       color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
       color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
-      color = mix(color, rice, planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth));
+      float closed = planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth);
     #else
       // Low has no blades: thin, faint lines close by, and then only a breath of green.
       float near = 1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z);
-      color = mix(color, rice, planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines * near));
+      float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines * near);
     #endif
+    // Under a break in the cloud the water may be so light that more than the whole of a row would leave it black.
+    if (uGap.x > 0.0) closed = mix(closed, min(closed, 1.0), min(4.0 * uGap.x, 1.0));
+    color = mix(color, rice, closed);
+    gapTakes = mix(gapTakes, 1.0, min(closed, 1.0));
     // RICE_ROWS_END
   } else if (vKind < 1.5) {
     // Dry fields: flat colours with the grass strokes softened into them, in broad patches of
@@ -534,14 +551,7 @@ void main() {
     } else {
       base = vec3(0.0);
     }
-    if (vKind > 4.5) {
-      // A ditch's water lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
-      vec2 slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
-      color = 0.7 * waterShade(slope, vWorld - cameraPosition, uDitchWater * light * 0.8 + lift, uPaddyFinish, uPaddyMirror, 0.0);
-      if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
-    } else {
-      color = base * light + lift;
-    }
+    if (!ditch) color = base * light + lift;
     // An ink line along a lane's edges, about a pixel wide whatever the distance, in its own
     // darkened colour, as the outlines of the things that stand beside it.
     if (vKind < 2.5 && top > 0.5) {
@@ -566,6 +576,7 @@ void main() {
     // Where it meets the water, a pale edge: young grass and wet mud in the light, and the sky at its foot.
     if (vKind < 0.5) color = mix(color, 1.25 * mix(uGrassMid, uStubble, 0.45) * light + lift, 0.6 * (1.0 - smoothstep(width + 0.06, width + 0.2 + aa, e)));
     color = mix(color, grass * bank * light + lift, levee);
+    gapTakes = mix(gapTakes, 1.0, levee);
   }
 
   // Wet by the rain (render/rain/wet.ts): roads, ballast and bare earth shine, grass and soil only darken.
@@ -790,7 +801,10 @@ vec3 ridgeWood(vec3 color, vec3 paint, float share) {
 }
 
 vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
-  vec3 dir = normalize(world - cameraPosition);
+  vec3 ray = world - cameraPosition;
+  float dist = length(ray);
+  vec3 dir = ray / dist;
+  if (uGap.x > 0.0) color = gapOnLand(color, ray, dist);
   float foot = uFogDensity * ${RIDGE_FOOT_HAZE_M.toFixed(1)} * exp(-3.0 * max(height, 0.0) / fog.y);
   float through = exp(-(fog.x + foot));
   float lift = max(through, min(dir.y * ${(1 / AERIAL_SKY_LIFT).toFixed(4)}, ${RIDGE_SKY_LIFT.toFixed(4)}));
@@ -800,8 +814,12 @@ vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
   if (uMist.x > 0.0) {
     float depth = -world.z;
     float top = max(1.0, min((depth - ${LAND_MIST.ridge.fromM.toFixed(1)}) * ${LAND_MIST.ridge.climb.toFixed(4)}, depth * ${LAND_MIST.ridge.rise.toFixed(4)}));
-    color = mix(color, mistLight(sunward), uMist.x * mistBank(world.x, height / top));
+    float lies = uOvercast < 1.0 ? (1.0 - uOvercast) * mistBank(world.x, height / top) : 0.0;
+    // In a shower it climbs them in shreds, and lies in sheets before the far ones.
+    if (uOvercast > 0.0) lies += uOvercast * (depth < ${RAIN_MIST.far.fromM.toFixed(1)} ? mistShreds(world.x, height / max(${RAIN_MIST.ridge.toFixed(2)} * top, ${RAIN_MIST.leastM.toFixed(1)})) : mistSheets(world.x, height / (${RAIN_MIST.far.rise.toFixed(4)} * depth)));
+    color = mix(color, mistLight(sunward), uMist.x * lies);
   }
+  if (uGap.x > 0.0) color = gapInAir(color, ray, dist);
   return color;
 }
 `;

@@ -55,7 +55,9 @@ for (const quality of ['low', 'medium'] as const) {
     expect(await page.evaluate(() => window.__windowSeat!.memory)).toMatchObject({ programs, textures });
 
     // Paused, one frame is drawn for the picture that stays, and no more.
-    await page.evaluate((metres) => window.__windowSeat!.fastForward(metres), TO_THE_LAMP);
+    await page.evaluate((metres) => window.__windowSeat!.fastForward(metres, metres), TO_THE_LAMP);
+    // The view is all there with a frame of the loop, which the pause would cut off.
+    await waitFrames(page, 1);
     await page.keyboard.press('Space');
     await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
     const tunnel = await digest(page);
@@ -74,7 +76,8 @@ test('what is drawn on the platforms comes back with the context, lost after it 
   const at = './?seed=7&freeze=2399&time=night&quality=low';
   const ready = async (): Promise<string> => {
     await postersPrinted(page);
-    await page.waitForFunction(() => window.__windowSeat!.frames > 40, null, RENDER_WAIT);
+    // The trees too, which a ride's first sixty frames would paint, one each.
+    await page.evaluate(() => window.__windowSeat!.paintTrees());
     await waitFrames(page, 2);
     return digest(page);
   };

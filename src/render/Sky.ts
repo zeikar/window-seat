@@ -12,6 +12,7 @@ import {
   Vector3,
   type Camera,
   type IUniform,
+  type Object3D,
   type PerspectiveCamera,
   type Vector2,
   type WebGLRenderer,
@@ -20,6 +21,7 @@ import {
   BAKE_SEED,
   CLOUD_CLOSE_OVER,
   CLOUD_GONE_BY,
+  RAIN_GAP,
   RAIN_STRETCH,
   CLOUD_DISTANCE_M,
   CLOUD_HAZE,
@@ -40,8 +42,11 @@ import {
 } from '../config';
 import { atmosphereUniforms, SKY_VIEW_GLSL } from './atmosphere/luts';
 import type { BakedTextures } from './bake';
-import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, SKY_LANES } from './cloudField';
+import { GAP_SKY } from '../materials';
+import { GAP_GLSL } from './atmosphere/rainAir';
+import { CLOUD_PLACE_SIZE, CLOUD_SUN_UP_DEG, CloudField, GAP_LANE, SKY_LANES } from './cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_COLUMNS, CLOUD_LIGHT_RANGE, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_SHRED, FIRST_STREAK, STREAK_STRETCH, trimClouds, type CloudAtlas } from './cloudPaint';
+import { drawAlone } from './light/drawAlone';
 import { LOOK_UNIFORMS_GLSL, type Look } from './toon';
 import { STARS_GLSL } from './stars';
 import { cloudMirrorUniforms, mirrorClouds, type CloudMirrorUniforms } from './water/cloudMirror';
@@ -141,6 +146,9 @@ void main() {
 
 const LANES = SKY_LANES.length;
 
+/** Where the gap in the rain's cloud takes its torn edges from: the inside of one tower's painting (its left, bottom, width and height in the atlas). */
+const GAP_TILE = ((t) => [(t.x + 0.16 * t.width) / CLOUD_ATLAS_WIDTH, (t.y + 0.12 * t.height) / CLOUD_ATLAS_HEIGHT, (0.66 * t.width) / CLOUD_ATLAS_WIDTH, (0.5 * t.height) / CLOUD_ATLAS_HEIGHT])(CLOUD_TILES[4]!);
+
 /** GLSL's smoothstep between two constants, without its division. */
 const eased = (from: number, to: number, x: string): string => `eased((${x} - ${glsl(from)}) * ${glsl(1 / (to - from))})`;
 const glsl = (x: number): string => {
@@ -160,7 +168,6 @@ attribute vec4 aTile;
 attribute vec4 aLook;
 uniform float uSlid[${LANES}];
 uniform float uDiscOut;
-uniform float uOvercast;
 // How low and how high each tile's cloud reaches at each edge of the strip (trimClouds).
 uniform vec2 uTrim[${CLOUD_TILES.length * (CLOUD_COLUMNS + 1)}];
 varying vec2 vUv;
@@ -172,7 +179,18 @@ varying vec3 vAir;
 varying vec3 vBurn;
 varying vec3 vThin;
 
+${GAP_GLSL}
+
 void main() {
+  if (aPlace.w < ${glsl(GAP_LANE + 0.5)}) {
+    // The break in the rain's cloud (#304), and what falls from it before the sky: a piece of the view that stays where the window shows it. vUv is the place in it.
+    vec4 gap = gapPlace(uGap.y);
+    vUv = gap.xy + vec2((uv.x - 0.5) * ${glsl(2 * GAP_SKY.half)}, mix(${glsl(GAP_SKY.down)}, gap.w * ${glsl(GAP_SKY.over)}, uv.y) - (1.0 - uv.y) * gap.y);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(normalize(vec3(vUv, -1.0)) * ${CLOUD_DISTANCE_M.toFixed(1)}, 1.0);
+    gl_Position.z = gl_Position.w * 0.999999;
+    vLook = vec3(0.0, 0.0, 4.0); // palette-guard: not a colour
+    return;
+  }
   int tile = int(aLook.z);
   // The lanes that close the sky over (#189): there are none under a clear one, and behind a closed one none of its own.
   bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)};
@@ -250,11 +268,60 @@ varying vec3 vLook;
 varying vec3 vAir;
 varying vec3 vBurn;
 varying vec3 vThin;
+${GAP_GLSL}
+
+// Where a pixel of the gap lies from its middle, level with its slant.
+vec2 fromGap() {
+  vec2 off = vUv - gapPlace(uGap.y).xy;
+  off.y -= (${glsl(GAP_SKY.tilt)} + ${glsl(RAIN_GAP.cast.tilt)} * sin(uGapCast.w)) * off.x;
+  return off;
+}
+
+// Its edges are torn after the painted masses of one great tower, over and over, each way round in turn.
+vec2 tornAfter(vec2 off) {
+  vec2 round = abs(fract(off * vec2(${GAP_SKY.masses.map(glsl).join(', ')}) + uGapCast.yz) * 2.0 - 1.0);
+  return vec2(${GAP_TILE.map(glsl).slice(0, 2).join(', ')}) + vec2(${GAP_TILE.map(glsl).slice(2).join(', ')}) * round;
+}
+
+// The gap, from without inward: the cloud lit round it, its own soft masses thinning; the light through its torn edge, here crisp and there lost in it; and
+// one small heart, near white. And its shafts before the sky under it.
+void paintGap(float mass) {
+  vec2 off = fromGap();
+  vec2 place = off / gapPlace(uGap.y).zw;
+  float far = length(place);
+  float broad = 0.5 + 0.3 * sin(9.0 * off.x + 24.0 * off.y + uGapCast.w) + 0.2 * sin(19.0 * off.x - 43.0 * off.y);
+  float torn = mix(mass, broad, 0.25) - ${glsl(GAP_SKY.even)};
+  // Nothing lies loose outside it, least of all below, where the sky is smooth.
+  float body = mix(${glsl(GAP_SKY.least)}, 1.0, uGap.x) - far - max(far - 1.0, 0.0) + ${glsl(GAP_SKY.torn)} * torn * (1.0 - 0.6 * smoothstep(0.2, -0.9, place.y));
+  float lit = smoothstep(${glsl(-GAP_SKY.about)}, 0.0, body);
+  float open = smoothstep(0.0, mix(${GAP_SKY.edge.map(glsl).join(', ')}, smoothstep(0.35, 0.65, broad)), body) * mix(${glsl(GAP_SKY.thin)}, 1.0, smoothstep(0.0, ${glsl(GAP_SKY.edge[1])}, body));
+  float heart = smoothstep(0.0, ${glsl(GAP_SKY.heart.soft)}, 1.0 - length((place - vec2(${GAP_SKY.heart.at.map(glsl).join(', ')})) / vec2(${GAP_SKY.heart.half.map(glsl).join(', ')})) + ${glsl(GAP_SKY.heart.torn)} * torn) * open * uGap.x;
+  float shafts = gapShafts(vUv) * ${glsl(RAIN_GAP.shafts.share)};
+  float strong = gapStrength();
+  float gapped = strong * max(open, ${glsl(GAP_SKY.lit)} * lit);
+  float cover = 1.0 - (1.0 - gapped) * (1.0 - strong * shafts);
+  if (cover < 0.003) discard;
+  vec3 color = mix(mix(uCloudLit, uCloudTop, smoothstep(0.3, 0.9, lit + 0.8 * torn)), uGapLight * ${glsl(GAP_SKY.levels[0])}, max(open, 0.6 * lit * lit));
+  color = mix(color, uGapLight * ${glsl(RAIN_GAP.shafts.level)}, shafts * (1.0 - open));
+  // Its heart is so bright that it hardly has a colour.
+  color = mix(color, mix(uGapLight, vec3(max(uGapLight.r, max(uGapLight.g, uGapLight.b))), ${glsl(GAP_SKY.heart.white)}) * ${glsl(GAP_SKY.levels[1])}, heart);
+  gl_FragColor = vec4(color, cover);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
 
 void main() {
+  bool gap = vLook.z > 3.0;
   // The masses (render/cloudPaint.ts): the light under a high sun and a low one, the shade's
   // depth, and how far inside the outline.
-  vec4 t = texture2D(uClouds, vUv);
+  vec4 t = texture2D(uClouds, gap ? tornAfter(fromGap()) : vUv);
+  // One light, between the two the masses were painted under, and only then cut into shade, its
+  // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
+  float painted = mix(t.g, t.r, uCloudSun);
+  if (gap) {
+    paintGap(painted);
+    return;
+  }
   float cover = t.a;
   if (vLook.z < 0.5) {
     // Cut crisply, a pixel wide, at the outline; a wisp keeps its soft edge.
@@ -267,18 +334,16 @@ void main() {
   bool rain = vLook.z > 1.5;
   if (rain) {
     // All soft, its foot too: one mass passes into the next.
-    cover = eased(1.25 * t.a - 0.12) * eased(0.4 * vUp.y);
+    cover = eased(1.25 * t.a - 0.12) * eased(0.4 * vUp.y + 0.8 * (painted - 0.5));
   }
   // None below the horizon, where the haze ends.
   cover *= vLook.y * ${eased(-0.6, 0.4, 'vUp.x')};
   if (cover > 0.002) {
-    // One light, between the two the masses were painted under, and only then cut into shade, its
-    // edge, its body and its brightest: so while the sun sinks, the light's edge travels over one cloud.
-    float light = mix(t.g, t.r, uCloudSun) * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
+    float light = painted * ${glsl(CLOUD_LIGHT_RANGE.to - CLOUD_LIGHT_RANGE.from)} + ${glsl(CLOUD_LIGHT_RANGE.from)};
     vec3 color;
     if (rain) {
       // Large and soft: how light it is as a whole, and the painted light only stirs that.
-      float tone = vLook.z - 2.0 + 0.34 * (light - 0.6);
+      float tone = vLook.z - 2.0 + 0.6 * (light - 0.45);
       color = mix(uCloudDeep, uCloudShade, ${eased(0, 0.35, 'tone')});
       color = mix(color, uCloudEdge, ${eased(0.25, 0.55, 'tone')});
       color = mix(color, uCloudLit, ${eased(0.45, 0.75, 'tone')});
@@ -324,6 +389,8 @@ export interface CloudBillboard {
 export interface SkyOptions {
   /** Seed of the clouds' places: the line's. */
   readonly seed?: number;
+  /** The scene's lights (Sun.object): a capture is drawn under them, with the scene's programs. */
+  readonly lights?: Object3D;
 }
 
 /**
@@ -351,13 +418,18 @@ export class Sky {
   private readonly discOut: IUniform<number>;
   /** How far the sky is closed over (the look's, shared). */
   private readonly overcast: IUniform<number>;
+  /** The break in that (the look's, shared). */
+  private readonly gap: IUniform<Vector3>;
   private readonly shadows: IUniform<Vector2>;
+  private readonly lights: Object3D | null;
 
   constructor(look: Look, textures: Pick<BakedTextures, 'clouds'>, options: SkyOptions = {}) {
     this.object.name = 'sky';
+    this.lights = options.lights ?? null;
     this.discCos = atmosphereUniforms(look).uSunDiscCos;
     this.discOut = look.uniforms.uDiscOut;
     this.overcast = look.uniforms.uOvercast;
+    this.gap = look.uniforms.uGap;
     this.shadows = look.uniforms.uCloudAt;
 
     const domeMaterial = new ShaderMaterial({
@@ -449,10 +521,9 @@ export class Sky {
   /**
    * Have the dome and the clouds pick their programs anew at their next draw. Neither uses three's
    * lights, so each keeps the program it last picked, and three keys that by the light count of
-   * what it was drawn with: after a preset switch, a capture drawn first would pick a lightless
-   * one, the scene drawn first a lit one. The sky light calls this before its capture at each
-   * switch, so a switch compiles the same programs whichever is drawn first (and a round trip
-   * through the presets makes no more). Allocates nothing.
+   * what it was drawn with: after a preset switch, that would still be the count before it. The sky
+   * light calls this before its capture at each switch, so a switch compiles the same programs
+   * wherever it comes from (and a round trip through the presets makes no more). Allocates nothing.
    */
   repickPrograms(): void {
     (this.dome.material as ShaderMaterial).needsUpdate = true;
@@ -463,8 +534,8 @@ export class Sky {
    * Draw the sky as an environment into the render target (a cube face) in force: from `camera`,
    * at the sky's centre (where it follows the eye), without the sun's disc, as surfaces light by
    * the sun themselves, and even where the tunnels hide it. The dome and clouds draw with a render
-   * target's programs (linear, not tone mapped), as for the HDR scene, which the scene's draws and
-   * the captures share (see {@link repickPrograms}), so a refresh compiles none. Allocates nothing.
+   * target's programs (linear, not tone mapped) under the scene's lights, as for the HDR scene, which the
+   * scene's draws and the captures share (light/drawAlone.ts), so a refresh compiles none. Allocates nothing.
    */
   capture(renderer: WebGLRenderer, camera: Camera): void {
     const visible = this.object.visible;
@@ -475,7 +546,7 @@ export class Sky {
     this.clouds.visible = false;
     this.cloudsRound.visible = clouds;
     this.discCos.value = 2;
-    renderer.render(this.object, camera);
+    drawAlone(renderer, this.object, camera, this.lights);
     this.clouds.visible = clouds;
     this.cloudsRound.visible = false;
     this.discCos.value = discCos;
@@ -502,6 +573,7 @@ export class Sky {
     this.time += dt;
     this.shadows.value.x = (distance + CLOUD_SHADOW.windMps * this.time) % CLOUD_SHADOW.wrapM;
     this.field.closing = this.overcast.value > 0;
+    this.field.opening = this.gap.value.x > 0;
     const rewritten = this.field.move(distance, this.time);
     if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
     // The view's angles, from the projection: a corner of it reaches farther round than its side.

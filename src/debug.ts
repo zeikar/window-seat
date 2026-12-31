@@ -18,13 +18,14 @@ import {
   WebGLRenderTarget,
   type WebGLRenderer,
 } from 'three';
-import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S } from './config';
+import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S, MEASURE_FLAG } from './config';
 import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
 import { treePainter } from './render/forests';
 import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
+import { isGpuTimerEnabled } from './render/gpuTimer';
 import type { LiveHour } from './render/LiveHour';
 import type { Fronts } from './render/fronts/Fronts';
 import type { Posters } from './render/posters/Posters';
@@ -46,6 +47,7 @@ import { FEATURE_KINDS, nextFeature, type FeatureKind, type LineFeature } from '
 import type { MeetingKind, MeetingWatch } from './world/meetings';
 import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
+import { threeToneMapping, type ToneMappingName } from './render/post/toneMapping';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { Weather, WeatherChoice, WeatherClock } from './sim/Weather';
 import type { AutoQualityStatus } from './render/autoQuality';
@@ -98,6 +100,13 @@ export interface DebugHandle {
    * to read colours as the light and the tone mapping leave them. Each bakes the LUT again.
    */
   setGradeVisible(visible: boolean): void;
+  /**
+   * Take a post effect of the preset in force away, as its flag at the start does (`?ao=0`, `?bloom=0`, `?shafts=0`), its pass, targets and
+   * programs with it, and redraw: to compare the frame with it and without it in one page. It comes back with the next switch of preset.
+   */
+  dropEffect(effect: 'ao' | 'bloom' | 'shafts'): void;
+  /** Put another tone-mapping operator in force, as `?tonemap=` does at the start, and redraw: on the HDR path the final pass alone compiles for it. */
+  setToneMapping(name: ToneMappingName): void;
   /**
    * How many times the grade's LUT was baked (once, when a preset first drew through the final
    * pass; 0 on Low), and how long the last took (ms).
@@ -313,10 +322,11 @@ export interface DebugHandle {
    * shortened to fit): each step advances the ride and then the carriage, sky and world exactly
    * as a frame does, without drawing, so a test sees what a ride of that length does whatever
    * the browser's frame rate. Works while frozen (frames keep showing the stepped state) and
-   * holds while paused. Draws one frame at the end, and returns the ride state at the start and
+   * holds while paused. Draws one frame at the end, unless `draw` is false (for a caller whose next read
+   * draws its own, or that looks at no picture), and returns the ride state at the start and
    * after every step that ends in a new state, with the simulated time (s) at that step's end.
    */
-  simulate(seconds: number, dt?: number): SimulatedState[];
+  simulate(seconds: number, dt?: number, draw?: boolean): SimulatedState[];
   /**
    * Where the near band's utility poles are on the canvas, `height` metres up each shaft, as
    * fractions from the top left: every built pole in front of the eye, nearest the middle
@@ -484,6 +494,8 @@ export function installDebugHandle(
   const shadowCalls = trackShadowCalls(engine.renderer);
   const grassTriangles = trackTriangles(engine.renderer, (name) => name === 'grass');
   const treeTriangles = trackTriangles(engine.renderer, (name) => name.startsWith('trees-'));
+  // `?measure` times the loop as visitors have it.
+  if (!isGpuTimerEnabled(window.location.search, MEASURE_FLAG)) paceByTheGpu(engine);
   // Frozen, with getters, so tests read live values but cannot change anything.
   const handle: DebugHandle = Object.freeze({
     webgl2: engine.webgl2,
@@ -565,6 +577,22 @@ export function installDebugHandle(
     },
     setGradeVisible(visible: boolean) {
       engine.setGrade(visible ? look.palette : IDENTITY_GRADE);
+    },
+    dropEffect(effect: 'ao' | 'bloom' | 'shafts') {
+      const { post } = engine;
+      if (!post?.[effect]) throw new Error(`no ${effect} to take away`);
+      if (effect === 'ao') post.setAo(null);
+      else if (effect === 'bloom') post.setBloom(null);
+      else post.setShafts(null);
+      // The final pass keeps every variant it was drawn with, till it is let go.
+      post.finalPass.material.dispose();
+      engine.compile();
+      engine.redraw();
+    },
+    setToneMapping(name: ToneMappingName) {
+      engine.renderer.toneMapping = threeToneMapping(name);
+      engine.compile();
+      engine.redraw();
     },
     get gradeLut() {
       return { bakes: engine.gradeLut?.bakes ?? 0, bakeMs: engine.gradeLut?.bakeMs ?? 0 };
@@ -661,8 +689,8 @@ export function installDebugHandle(
     },
     get weather() {
       if (!weather) throw new Error('no weather');
-      const { overcast, rain, wet, choice } = weather;
-      return { overcast, rain, wet, choice };
+      const { overcast, rain, wet, opening, tear, choice } = weather;
+      return { overcast, rain, wet, opening, tear, choice };
     },
     setWeather(choice: WeatherChoice) {
       if (!weather) throw new Error('no weather');
@@ -783,7 +811,7 @@ export function installDebugHandle(
       world.update(engine.ride.distance, seconds);
       engine.renderFrame();
     },
-    simulate(seconds: number, dt = 1 / 60) {
+    simulate(seconds: number, dt = 1 / 60, draw = true) {
       if (!(dt > 0) || dt > MAX_DT_S) throw new RangeError(`simulate dt must be in (0, ${MAX_DT_S}]: ${dt}`);
       if (!(seconds >= 0) || !Number.isFinite(seconds)) throw new RangeError(`simulate time must be finite and >= 0: ${seconds}`);
       const { ride } = engine;
@@ -797,7 +825,7 @@ export function installDebugHandle(
         engine.advance(step);
         if (ride.state !== before) changes.push(at(Math.min(seconds, (i + 1) * dt)));
       }
-      engine.renderFrame();
+      if (draw) engine.renderFrame();
       return changes;
     },
     nearPoles(height: number) {
@@ -1038,6 +1066,64 @@ function lensState(engine: Engine): DebugHandle['pipeline']['lens'] {
   const final = engine.post?.finalPass;
   if (!final) return null;
   return { ...final.lens };
+}
+
+/**
+ * The page's animation frames come once the GPU has drawn the last one, as a display's do where the GPU is what is slow.
+ * Software WebGL draws a few a second, and Chromium's headless shell goes on asking for sixty: undrawn, they queued up, and
+ * whatever read the picture next waited for them all, or the next test's page did, 20 to 45 s of it on CI.
+ *
+ * The first three come as they are asked for: the very first can take a slow machine many seconds, and is not what a wait
+ * for the ride to have started measures. Nor is what is drawn outside of them waited for: a test
+ * draws that, and reads it itself.
+ */
+export function paceByTheGpu(engine: Pick<Engine, 'renderer' | 'renderFrame'>): void {
+  const { requestAnimationFrame: ask, cancelAnimationFrame: cancel } = window;
+  const gl = engine.renderer.getContext() as WebGL2RenderingContext;
+  let last: WebGLSync | null = null;
+  let starting = 3;
+  let inTurn = false;
+  // Asked once a refresh: what one of its callbacks draws puts none of the others off.
+  let [refresh, ready] = [-1, true];
+  const drawnBy = (now: number): boolean => {
+    if (now === refresh) return ready;
+    refresh = now;
+    ready = !last || gl.getSyncParameter(last, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (!ready) return false;
+    gl.deleteSync(last);
+    last = null;
+    return true;
+  };
+  // A lost context takes the mark with it.
+  engine.renderer.domElement.addEventListener('webglcontextlost', () => (last = null));
+  const renderFrame = engine.renderFrame.bind(engine);
+  engine.renderFrame = () => {
+    renderFrame();
+    if (!inTurn || (starting > 1 && starting--)) return;
+    gl.deleteSync(last);
+    last = gl.isContextLost() ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+  };
+  // A callback put off keeps the number it was first given, by which it is cancelled.
+  const putOff = new Map<number, number>();
+  window.requestAnimationFrame = (callback) => {
+    const turn = (now: number): void => {
+      if (!drawnBy(now)) return void putOff.set(id, ask.call(window, turn));
+      putOff.delete(id);
+      inTurn = true;
+      try {
+        callback(now);
+      } finally {
+        inTurn = false;
+      }
+    };
+    const id = ask.call(window, turn);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    cancel.call(window, putOff.get(id) ?? id);
+    putOff.delete(id);
+  };
 }
 
 /**

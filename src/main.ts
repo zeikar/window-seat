@@ -5,6 +5,7 @@ import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion'
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
+import { gapCast } from './render/atmosphere/rainAir';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
@@ -146,7 +147,7 @@ const fronts = new Fronts(textures.station, { send: frontUpload(() => engine.ren
 setSurfaceQuality(look, initialPreset);
 setGrassQuality(look, initialPreset);
 setTreeQuality(look, initialPreset);
-const sky = new Sky(look, textures, { seed });
+const sky = new Sky(look, textures, { seed, lights: sun.object });
 // The sky's image-based light (#54): its SH sky light and, on Medium and up, its PMREM of the
 // sky above, clouds and all. Attached once the renderer exists (below), and refreshed when the
 // sun or the palette moves, or the clouds have slid on.
@@ -212,6 +213,8 @@ const engine = new Engine({
     day.update(dt, engine.ride.distance, engine.ride.speed);
     hour.overcast(weather.overcast, weather.switching);
     hour.update();
+    look.uniforms.uGap.value.x = weather.opening;
+    gapCast(weather.tear, engine.ride.distance, look.uniforms.uGapCast.value);
     // The other train first: the carriage's light follows it.
     meeting.update(engine.ride, motion.reduced);
     world.otherTrain.front = meeting.front;
@@ -278,7 +281,7 @@ world.birds.still = world.fireworks.calm = world.seaLight.still = world.postShad
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
 // picks the reflection's candidate, to measure them.
 const reflection = testable ? reflectionMode(window.location.search) : DEFAULT_REFLECTION_MODE;
-const glassReflection = new GlassReflection(engine.renderer, carriage, reflection);
+const glassReflection = new GlassReflection(engine.renderer, carriage, reflection, sun.object);
 glassReflection.setDirect(engine.renderPath === 'direct');
 const tunnels = new TunnelView(
   seed,
@@ -380,7 +383,8 @@ wakeLock.setRiding(!engine.paused);
 const applyPreset = (preset: QualityPreset): void => {
   // The surfaces' defines first, so Engine.setQuality compiles their new programs; the sky light
   // after it, on the new path (its targets made or
-  // freed, and its capture started), then the frame again where the loop is stopped.
+  // freed, and its capture started), and the programs the glass's reflection has of its own on Low; then the
+  // frame again where the loop is stopped.
   setSurfaceQuality(look, preset, skyLight.envMap(preset));
   setGrassQuality(look, preset);
   setTreeQuality(look, preset);
@@ -388,6 +392,7 @@ const applyPreset = (preset: QualityPreset): void => {
   posters.setQuality(preset);
   engine.setQuality(preset);
   skyLight.setQuality(preset);
+  glassReflection.compile();
   engine.redraw();
 };
 // The settings menu and the Q key set the choice; a change is put in force from that input

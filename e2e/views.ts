@@ -40,6 +40,15 @@ export const UNGRADED = 'tonemap=linear&grade=0';
 export const VIEW_NAMES = Object.keys(REFERENCE_VIEWS) as ReferenceViewName[];
 
 /**
+ * Give the window another size, the page's own loop running or held: a test that must look closely loads and settles
+ * its page small, and draws at the size it looks at only the frames it reads.
+ */
+export async function resizeTo(page: Page, size: { readonly width: number; readonly height: number }): Promise<void> {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width, height }) => window.__windowSeat!.width === width && window.__windowSeat!.height === height, size, { ...RENDER_WAIT, polling: 50 });
+}
+
+/**
  * Collect page errors, console errors, and WebGL and shader messages (three.js reports shader
  * compile and link failures, and the browser WebGL errors, on the console). The driver's
  * performance notes (a read-back stalls the GPU) are not problems.
@@ -57,31 +66,32 @@ export function watchProblems(page: Page): string[] {
 
 /**
  * Wait until the loop has drawn `count` more frames. The page itself watches for them, once a
- * frame: a poll from the test's side waits up to a second between looks, and each look queues
- * behind the frames drawn meanwhile (a second or more each at Ultra on CI).
+ * frame: a poll from the test's side waits up to a second between looks, and each look waits
+ * behind the frame being drawn (a second or more at Ultra on CI). Only they are waited for: what
+ * the GPU still has to draw before them is through first (a pixel read back).
  */
 export async function waitFrames(page: Page, count: number): Promise<void> {
-  const frames = await page.evaluate(() => window.__windowSeat!.frames);
+  const frames = await page.evaluate(() => {
+    const gl = document.querySelector<HTMLCanvasElement>('#app canvas')!.getContext('webgl2')!;
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    return window.__windowSeat!.frames;
+  });
   await page.waitForFunction((n) => window.__windowSeat!.frames >= n, frames + count, RENDER_WAIT);
 }
 
 /**
- * Wait until the carriage's advertisements hang with their words and figures, at the preset's size: they are printed in idle moments once
- * those have come, into a texture that is one more until they hang, and then change the picture once. So is what is
- * drawn of the platforms and the villages' machines (#292), into their atlas.
- *
- * No frame is drawn meanwhile: SwiftShader takes far longer over one than the page does over asking for it, so the frames of a
- * wait would queue up behind it, and the first pixels read after it would wait for them all (13 s on Medium).
+ * Hold the frame loop: no frame is drawn but those the test's own reads draw, until `goOn` lets it run on from there. A frame is
+ * a good part of a second on CI's SwiftShader, and every call from the test's side waits behind the one being drawn.
  */
-export async function postersPrinted(page: Page): Promise<void> {
-  // The printing begins after the first picture.
-  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
+export async function holdLoop(page: Page): Promise<{ goOn(): Promise<void> }> {
   const loop = await page.evaluateHandle(() => {
     const { requestAnimationFrame: ask, cancelAnimationFrame: cancel } = window;
     const held = new Map<number, FrameRequestCallback>();
     // What was held goes by its own number still when it is let go: a ride paused right after must stop its loop by it.
     const asked = new Map<number, number>();
     let last = 0;
+    let settle = (): void => undefined;
+    const over = new Promise<void>((resolve) => (settle = resolve));
     window.requestAnimationFrame = (callback) => {
       held.set(--last, callback);
       return last;
@@ -90,7 +100,10 @@ export async function postersPrinted(page: Page): Promise<void> {
       held.delete(id);
       cancel.call(window, asked.get(id) ?? id);
     };
+    // The callback already asked for still comes, once the GPU is through with the last frame: after it, nothing.
+    if (ask.call(window, () => settle()) <= 0) settle();
     return {
+      over,
       goOn: (): void => {
         window.requestAnimationFrame = ask;
         for (const [id, callback] of held) asked.set(id, window.requestAnimationFrame(callback));
@@ -98,11 +111,30 @@ export async function postersPrinted(page: Page): Promise<void> {
       },
     };
   });
+  await loop.evaluate(({ over }) => over);
+  return {
+    goOn: async () => {
+      await loop.evaluate(({ goOn }) => goOn());
+      await loop.dispose();
+    },
+  };
+}
+
+/**
+ * Wait until the carriage's advertisements hang with their words and figures, at the preset's size: they are printed in idle moments once
+ * those have come, into a texture that is one more until they hang, and then change the picture once. So is what is
+ * drawn of the platforms and the villages' machines (#292), into their atlas.
+ *
+ * No frame is drawn meanwhile: SwiftShader takes far longer over one than the page does over the printing.
+ */
+export async function postersPrinted(page: Page): Promise<void> {
+  // The printing begins after the first picture.
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
+  const loop = await holdLoop(page);
   try {
     await page.waitForFunction(() => window.__windowSeat!.posters.printed && window.__windowSeat!.fronts.printed, null, { ...RENDER_WAIT, polling: 50 });
   } finally {
-    await loop.evaluate(({ goOn }) => goOn());
-    await loop.dispose();
+    await loop.goOn();
   }
 }
 
@@ -135,16 +167,15 @@ export async function firstFrameResources(page: Page): Promise<Resources> {
 
 /**
  * Open a reference view, frozen, at a preset (`?quality=`; without one, the e2e build's default,
- * Low), and wait until it has settled: a few frames drawn, the advertisements printed, and the station-name face loaded and
+ * Low), and wait until it has settled: some frames drawn, the advertisements printed, and the station-name face loaded and
  * painted onto the boards (the repaint happens in the next update, the upload in the next draw).
  * `query` adds to the URL ({@link UNGRADED}).
  */
 export async function openView(page: Page, view: ReferenceViewName, preset?: QualityPreset, query = ''): Promise<void> {
   await page.goto(`./?${referenceQuery(view)}${preset ? `&quality=${preset}` : ''}${query && `&${query}`}`);
-  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
   await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
   await postersPrinted(page);
-  await waitFrames(page, 3);
+  await waitFrames(page, 2);
 }
 
 /**
@@ -164,8 +195,8 @@ export async function frameCounts(page: Page): Promise<RenderMeasure> {
 /**
  * A frame of the frozen view drawn now, the loop's next two (each running every update with
  * dt = 0), and another drawn after them: the two drawn frames' digests, and the first one's
- * counts and state. All in one call, as each call from the test's side waits behind the frames
- * the loop draws meanwhile (a second or more each at Ultra on CI). The advertisements are printed
+ * counts and state. All in one call, as each call from the test's side waits behind the frame
+ * the loop is drawing (a second or more at Ultra on CI). The advertisements are printed
  * first, as they change the picture once, and the trees still to be painted now, as each may shift an edge in view.
  */
 export async function drawFrozen(page: Page) {
@@ -223,12 +254,20 @@ export function expectFrozenFramesIdentical({ first, second }: FrozenView, where
 }
 
 /**
- * Stop the frame loop, once a test has nothing left to check: Playwright's screenshot at the
- * test's end (playwright.config.ts) otherwise waits behind the frames the loop goes on drawing.
- * The last frame stays on the canvas.
+ * Stop the frame loop: each read then draws its own frame, and Playwright's screenshot at the test's end
+ * (playwright.config.ts) waits behind none. The last frame stays on the canvas.
+ *
+ * The callback already asked for still comes, once the GPU is through with the last frame, and is waited for: until then the
+ * engine holds its loop to be running, and leaves it to that one to draw a resize or a change.
  */
 export async function stopLoop(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    window.requestAnimationFrame = () => 0;
-  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const ask = window.requestAnimationFrame;
+        window.requestAnimationFrame = () => 0;
+        // Stopped already, or held: nothing is to come.
+        if (ask.call(window, () => resolve()) <= 0) resolve();
+      }),
+  );
 }

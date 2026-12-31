@@ -40,7 +40,7 @@ import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeom
 import { MAX_BANK_QUADS, writeBank } from './banks';
 import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays, type GroundKind } from './roads';
-import { createOutline, createOutlineMaterial, createSurfaceMaterial, createWireMaterial, type Look } from './surface';
+import { createOutline, createOutlineMaterial, createSingle, createSurfaceMaterial, createWireMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
 
 /*
@@ -386,7 +386,7 @@ export class NearSlot {
     const wireIndex: number[] = [];
     for (let q = 0; q < MAX_WIRE_QUADS; q++) for (const i of quadIndex(2, 2)) wireIndex.push(i + q * 4);
     const wires = dynamicGeometry(MAX_WIRE_QUADS * 4, { position: 3, normal: 3 }, wireIndex);
-    this.wires = new Mesh(wires, kit.wireMaterial);
+    this.wires = createSingle(wires, kit.wireMaterial);
     this.wires.name = 'wires';
     this.wires.renderOrder = WIRE_RENDER_ORDER;
 
@@ -662,7 +662,7 @@ export class FarSlot {
     const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1, aRaised: 1 }, index);
     this.ridges = new Mesh(g, kit.ridgeMaterial);
     this.ridges.name = 'ridges';
-    this.plain = new Mesh(kit.plainGeometry, kit.plainMaterial);
+    this.plain = createSingle(kit.plainGeometry, kit.plainMaterial);
     this.plain.name = 'far-plain';
     this.plain.renderOrder = this.ridges.renderOrder = FAR_RENDER_ORDER;
     this.group.add(this.plain, this.ridges);

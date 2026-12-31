@@ -591,9 +591,10 @@ export interface RainLane extends CloudLane {
   readonly comes: readonly [number, number];
 }
 export const RAIN_LANES: readonly RainLane[] = [
-  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [4.5, 7.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.65], comes: [0.2, 0.5], salt: 5 },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.2, 3.4], footDeg: [6.5, 10], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.35, 0.75], comes: [0.1, 0.5], salt: 6 },
-  { kind: 'wisp', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [2.8, 4], footDeg: [10.5, 15.5], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.15, 0.5], comes: [0, 0.4], salt: 7 },
+  { kind: 'bank', pitchDeg: 60, jitterDeg: 10, share: 1, scale: [1.5, 2], footDeg: [3.5, 5.5], driftDegPerKm: 2.6, windDegPerMin: 1.2, haze: 0, opacity: 1, tone: [0.4, 0.62], comes: [0.2, 0.5], salt: 5 },
+  { kind: 'tower', pitchDeg: 45, jitterDeg: 10, share: 1, scale: [0.9, 1.3], footDeg: [6, 8.5], driftDegPerKm: 3.2, windDegPerMin: 1.8, haze: 0, opacity: 1, tone: [0.25, 0.5], comes: [0.1, 0.5], salt: 6 },
+  { kind: 'tower', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [1, 1.5], footDeg: [9.5, 12], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.1, 0.35], comes: [0, 0.4], salt: 7 },
+  { kind: 'wisp', pitchDeg: 24, jitterDeg: 8, share: 0.8, scale: [1.2, 2], footDeg: [4.5, 9], driftDegPerKm: 4.4, windDegPerMin: 3, haze: 0, opacity: 1, tone: [0.45, 0.75], comes: [0.2, 0.5], salt: 9 },
 ];
 /** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
 export const RAIN_STRETCH = 1.8;
@@ -2342,6 +2343,33 @@ export const RIDGE_FOOT_HEIGHT = 0.5;
  */
 export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [60, 340], waverM: 26, fieldShare: 0.5, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13 } } as const;
 /**
+ * A shower's mist (#304; render/atmosphere/rainAir.ts), in the place of those banks: shreds that hang in the woods between one ridge and the next and climb
+ * them in tongues, leaning by `lean` cells over the bank's height. `full`: how high the bank stands on the whole, in its own heights (`ridge` times an evening's before a ridge, at least
+ * `leastM`; `fieldTopM` over the fields), `broad`, `torn` and `fine` how far its top strays from that at three sizes, `soft` how soft its edge is. The broadest is `cellM` (m),
+ * a whole part of LAND_MIST.wrapM. `far`: before the ridges and mountains beyond `fromM` it does not climb but lies, in long sheets low on the slope, the bank `rise` of their distance high.
+ */
+export const RAIN_MIST = { full: 0.62, broad: 2.1, torn: 0.85, fine: 0.35, soft: 0.95, lean: 0.35, cellM: 80, ridge: 2.1, leastM: 8, fieldTopM: 12, fieldFromM: [130, 330], fieldShare: 0.6, far: { fromM: 700, cellM: 480, rise: 0.03, full: 0.6, broad: 1.1, torn: 0.8, soft: 0.9, lean: 0.5 } } as const;
+/**
+ * Where the cloud breaks open (#304; render/atmosphere/rainAir.ts, render/Sky.ts), in the view: tangents across from the window's middle and up over
+ * the horizon. Its middle stands `at`, right of the middle, clear of the window's upper edge and near enough to show in an upright phone's window;
+ * `half` its half width and height; and as the `slit` it is by dusk (Palette.gapSlit), low over the hills.
+ * - `cast`: what each break has of its own (gapCast): how far to either side it stands, how much wider or narrower it is and how much more or less it slants, and
+ *   how far its torn edge drifts through it with the clouds round it, for each kilometre;
+ * - `shafts`: how far they lean and spread as they fall, each beam's middle, half width (in the gap's own) and strength, how far under the
+ *   gap they are there and over which height they end, how much of what is behind they hide and how light they are, and from how far off a thing stands behind them (m);
+ * - `land`: the lit patch's half width, and by how much its edge is torn, from where to where (m), how strong it is, how much of it `water` takes, which has its path, and how much of it lies on everything;
+ * - `path`: the half width of its light on the water, far off and close by, how `full` it is against the waves, and how strong.
+ */
+export const RAIN_GAP = {
+  at: [0.36, 0.142],
+  half: [0.175, 0.043],
+  cast: { x: 0.04, wide: 0.16, tilt: 0.12, perKm: 0.11 },
+  slit: { at: [0.33, 0.085], half: [0.26, 0.016] },
+  shafts: { lean: 0.62, spread: 1.6, beams: [[-0.88, 0.2, 0.55], [-0.48, 0.22, 1], [-0.06, 0.14, 0.6], [0.3, 0.26, 1], [0.8, 0.17, 0.6]], from: [-0.01, 0.05], to: [-0.03, 0.05], share: 0.62, level: 0.94, beforeM: [90, 420] },
+  land: { half: [0.05, 0.26], water: 0.2, torn: 0.035, fromM: [30, 130], toM: [380, 900], level: 2.3, breath: 0.15 },
+  path: { half: [0.1, 0.22], full: 0.08, level: 1.1 },
+} as const;
+/**
  * A mountain (#272; world/mountains.ts) stands clear of the haze the plain's ridges lie in: between the first two heights
  * (m) of each ridge layer the air before it thins by the third, as a share of the layer's depth. There it has the hour's own
  * colours for a mountain (palette.ts, mountain), darker than the sky it reaches up into, or it would look like glass. The
@@ -3737,6 +3765,13 @@ export const FAR_VILLAGE = {
  * so a ride opens under a clear sky. At 60 km/h a kilometre is a minute.
  */
 export const RAIN_SPELL = { cellM: 16_000, share: 0.65, lengthM: [4000, 7000], closeM: 1800, edgeM: 700, swellM: 900, least: 0.45, clearM: 7000 } as const;
+/**
+ * The break (#304): towards a spell's end, from `beforeM` before the last drops, the cloud tears open somewhere before the
+ * window, over `easeM`, and light falls through it while the share `rain` of the rain still does; then the sky clears
+ * behind it. While the rider holds the rain one comes along now and then: in the share `held.share` of the line's cells of
+ * `cellM`, whole over `fullM`, none before `clearM`. At 60 km/h a kilometre is a minute.
+ */
+export const RAIN_BREAK = { beforeM: 2300, easeM: 900, rain: 0.4, held: { cellM: 8000, share: 0.8, fullM: [1000, 1700], clearM: 1200 } } as const;
 /** The ground is wet through after `soakS` of full rain, and dry again `dryS` after it (s). */
 export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
 /** How long the weather a rider chooses takes to come (s): the sky, and the rain, which waits until the sky is half closed. */
@@ -3760,18 +3795,18 @@ export const WEATHER_STEP = 0.001;
  */
 export const GLASS_RAIN = {
   stepS: 1 / 60,
-  perS: 17,
-  radius: [0.0048, 0.0225],
+  perS: 24,
+  radius: [0.0036, 0.0165],
   cluster: { share: 0.45, m: 0.045 },
   dryMS: 0.00022,
   dryWind: 24,
   dryAfter: 5,
   lean: 9,
   turnS: 0.6,
-  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0115 },
-  run: { standing: 0.13, perSpeed: 0.021, loss: 0.002, least: 0.008, most: 0.023, wipes: 1.9 },
+  start: { standing: 1.3, moving: 3.6, atSpeed: 14, radius: 0.0085 },
+  run: { standing: 0.13, perSpeed: 0.021, loss: 0.0018, least: 0.0058, most: 0.017, wipes: 1.9 },
   wander: { standing: 0.75, moving: 0.24, standingM: 0.07, movingM: 0.14 },
-  trail: { s: 2.8, everyM: [0.03, 0.13], radius: [0.0038, 0.0068] },
+  trail: { s: 1.7, everyM: [0.025, 0.11], radius: [0.0028, 0.0052] },
   /** A runner's jolt at a rail joint: how much faster for a moment, and how far it dips (rad). */
   jolt: { faster: 0.7, dip: 0.6 },
   /** With less motion (`prefers-reduced-motion`): the share of runners that start, and of their speed. */
@@ -3786,7 +3821,7 @@ export const GLASS_RAIN = {
 export const RAIN = {
   beads: 460,
   runners: 20,
-  streaks: { low: 1100, medium: 2600, high: 3400, ultra: 4000 },
+  streaks: { low: 1050, medium: 2350, high: 3000, ultra: 3600 },
   calm: 0.45,
   rings: { wrapS: 600, wrapM: 1024 },
 } as const;

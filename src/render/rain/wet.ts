@@ -1,4 +1,4 @@
-import { TRACK_RUTS } from '../../config';
+import { RAIN, TRACK_RUTS } from '../../config';
 import { WET } from '../../materials';
 
 /*
@@ -12,6 +12,8 @@ import { WET } from '../../materials';
  */
 
 const f = (x: number): string => x.toFixed(4);
+/** A wave along the line, so many times as short as the puddles are broad (rad a metre), that comes round where the place along it does (RAIN.rings.wrapM): they stay where they lie. */
+const round = (times: number): string => ((2 * Math.PI * Math.round((times * RAIN.rings.wrapM) / WET.patchM / (2 * Math.PI))) / RAIN.rings.wrapM).toFixed(8);
 
 /**
  * Needs the look's uniforms, and `aerialSky` (AERIAL_GLSL).
@@ -49,7 +51,7 @@ vec2 linePlace(vec3 world) {
   return vec2(uRainAt - world.x, -world.z);
 }
 
-// rich 1 for what soaks up the colour of the wet, below 0 for the grass, whose wet blades mirror the grey sky.
+// rich 1 for what soaks up the colour of the wet, less for the grass, whose wet blades stand fresh.
 vec3 soaked(vec3 color, float wet, float rich) {
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
   return max(mix(vec3(grey), color, 1.0 + ${f(WET.rich)} * wet * rich), 0.0) * (1.0 - ${f(WET.dark)} * wet);
@@ -57,7 +59,7 @@ vec3 soaked(vec3 color, float wet, float rich) {
 
 float puddles(vec2 p, float wet) {
   vec2 q = p * ${f(1 / WET.patchM)};
-  float n = sin(q.x + 1.7 * sin(0.61 * q.y)) + sin(1.31 * q.y + 1.3 * sin(0.83 * q.x + 2.0)) + 0.5 * sin(2.9 * q.x - 2.3 * q.y);
+  float n = sin(${round(1)} * p.x + 1.7 * sin(0.61 * q.y)) + sin(1.31 * q.y + 1.3 * sin(${round(0.83)} * p.x + 2.0)) + 0.5 * sin(${round(2.9)} * p.x - 2.3 * q.y);
   // They shrink as they dry.
   return smoothstep(0.0, 0.12, n - 0.35 - 2.4 * (1.0 - wet));
 }
@@ -77,7 +79,11 @@ vec3 wetPools(vec3 color, vec3 world, float ndv, float gloss, float wet, float p
   vec3 ray = world - cameraPosition;
   vec3 sky = aerialSky(dot(ray.xz, uSunFlat) / max(length(ray.xz), 1e-3), 0.35);
   float mirrors = gloss * wet * mix(${f(WET.sheen)} * wet, ${f(WET.puddle)}, pool);
-  return mix(color, sky, mirrors * (0.06 + 0.94 * c2 * c2 * c));
+  // Under a break in the cloud its light lies on them too.
+  if (uGap.x > 0.0) sky += uGapLight * gapPath(ray, 0.0);
+  // Standing water shows it from above too, and is dark under it.
+  float seen = mix(0.06, ${f(WET.seen)}, pool);
+  return mix(color * (1.0 - 0.3 * pool * gloss * wet), sky, mirrors * (seen + (1.0 - seen) * c2 * c2 * c));
 }
 
 vec3 wetGround(vec3 color, vec3 world, float ndv, float gloss, float wet) {

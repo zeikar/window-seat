@@ -9,7 +9,7 @@ import {
 import { CROSSING_ARM_LENGTH, CROSSING_LAMP_OFFSETS, crossingSignal } from '../src/world/crossings';
 import { nextFeature } from '../src/world/line';
 import { RENDER_WAIT } from './timing';
-import { UNGRADED } from './views';
+import { holdLoop, SMALL_VIEWPORT, UNGRADED, waitFrames } from './views';
 
 // A level crossing seen from the window, frozen for the test seed: the lamps alternate red,
 // half a blink period apart, and the barrier is down across the road, its post on the road's
@@ -50,7 +50,8 @@ const isStripe = ([r, g, b]: Pixel): boolean =>
 
 test('frozen at a crossing, its lamps alternate red half a period apart and its barrier is down', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // What is read is large enough there: a lamp is 9 px across, and the arm over 3 px thick, read at its middle.
+  await page.setViewportSize(SMALL_VIEWPORT);
   const crossing = nextFeature(7, 'crossing', 0);
   expect(crossing?.kind).toBe('crossing');
   if (crossing?.kind !== 'crossing') return;
@@ -66,6 +67,8 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   // Ungraded: the arm's stripes, the lamps and the fields are told apart by their colours.
   await page.goto(`./?seed=7&freeze=${at}&${UNGRADED}`);
   await ready(page);
+  // Every read draws its own frame.
+  const loop = await holdLoop(page);
 
   // The lamps' lenses, facing the train, and points along the lowered arm.
   const lamps = () =>
@@ -133,6 +136,8 @@ test('frozen at a crossing, its lamps alternate red half a period apart and its 
   expect(isUnlit(unlit0!), JSON.stringify(unlit0)).toBe(true);
   expect(isLit(lit1!), JSON.stringify(lit1)).toBe(true);
   await expectBarrierDown();
+  await loop.goOn();
+  await waitFrames(page, 2);
   expect(await read(after)).toEqual([unlit0, lit1]);
   const shot2 = await page.screenshot({ path: testInfo.outputPath('seed-7-crossing-lamps-half-period.png') });
   await testInfo.attach('seed-7-crossing-lamps-half-period', { body: shot2, contentType: 'image/png' });

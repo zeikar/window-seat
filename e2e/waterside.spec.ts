@@ -258,17 +258,7 @@ test('fast-forwarding past river valleys and the coast leaves renderer resources
   await page.goto(`./?seed=7&freeze=${at}`);
   await ready(page);
   const memory = () => page.evaluate(() => window.__windowSeat!.memory);
-  // In batches of 3 km, each ending with a pixel read back, so the GPU drains its queued
-  // frames as it goes rather than all at once.
-  const forward = async (metres: number) => {
-    for (let moved = 0; moved < metres; moved += 3000) {
-      await page.evaluate((m) => {
-        const h = window.__windowSeat!;
-        h.fastForward(m, 100);
-        h.readPixel(0.5, 0.5);
-      }, Math.min(3000, metres - moved));
-    }
-  };
+  const forward = (metres: number): Promise<void> => page.evaluate((m) => window.__windowSeat!.fastForward(m, 100), metres);
   const passed = async (from: number, to: number) =>
     page.evaluate(
       ([a, b]) => {

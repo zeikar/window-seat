@@ -51,6 +51,7 @@ import { GLASS_BLENDING } from './post/edges';
 import {
   createOutline,
   createOutlineMaterial,
+  createSingle,
   createSurfaceMaterial,
   type LightColorUniforms,
   type Look,
@@ -861,13 +862,14 @@ export class Carriage {
     });
 
     const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
-    this.panels = new Mesh(panelGeometry(), createSurfaceMaterial(look, 'carriagePanel', tints));
+    // All of it in the straps' program, and the outlines in every outline's.
+    this.panels = createSingle(panelGeometry(), createSurfaceMaterial(look, 'carriagePanel', tints));
     this.panels.name = 'carriage-panels';
-    this.seat = new Mesh(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette, cabin: { ...cabin, sun: this.cabin.benchSun } }));
+    this.seat = createSingle(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette, cabin: { ...cabin, sun: this.cabin.benchSun } }));
     this.seat.name = 'carriage-seat';
-    this.stainless = new Mesh(stainlessGeometry(), createSurfaceMaterial(look, 'stainless', tints));
+    this.stainless = createSingle(stainlessGeometry(), createSurfaceMaterial(look, 'stainless', tints));
     this.stainless.name = 'carriage-stainless';
-    this.posters = new Mesh(
+    this.posters = createSingle(
       posterGeometry(),
       createSurfaceMaterial(look, 'paper', { color: CARRIAGE.poster, map: textures.posters, vertexColors: true, ...lit }),
     );

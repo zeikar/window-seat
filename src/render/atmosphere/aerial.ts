@@ -1,7 +1,8 @@
 import type { Vector3 } from 'three';
-import { AERIAL_START_M, CAMERA_HEIGHT, LAND_MIST, RIDGE_CLEAR, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
+import { AERIAL_START_M, CAMERA_HEIGHT, LAND_MIST, RAIN_MIST, RIDGE_CLEAR, RIDGE_FOG_STEPS, RIDGE_FOOT_HAZE_M, RIDGE_FOOT_HEIGHT, RIDGE_LAYERS } from '../../config';
 import type { Look } from '../toon';
 import { AERIAL_SKY_TERMS, SUN_FLAT_GLSL } from './luts';
+import { RAIN_AIR_GLSL } from './rainAir';
 import type { Rgb } from './skyRadiance';
 
 // Aerial perspective and height fog (PLAN §6, "Sky and atmosphere"; #53), from the same
@@ -62,6 +63,7 @@ ${SUN_FLAT_GLSL}
 uniform vec3 uAerialSky[${AERIAL_SKY_TERMS}];
 uniform vec2 uMist;
 uniform vec3 uMistSky[2];
+${RAIN_AIR_GLSL}
 // The evening's low mist: how much of it lies here (0–1), up in heights of its bank and x along the
 // line. Its top wavers with the land it lies on, and a thinner sheet hangs over it in places.
 float mistBank(float x, float up) {
@@ -94,14 +96,23 @@ vec3 atmosphereBlend(vec3 color, vec3 sky, vec3 through) {
 }
 vec3 applyAtmosphere(vec3 color, vec3 ray) {
   float dist = length(ray);
+  if (uGap.x > 0.0) color = gapOnLand(color, ray, dist);
   if (dist <= ${f(AERIAL_START_M)}) return color;
   vec3 through = atmosphereThrough(ray.y, dist);
   float sunward = dot(ray.xz, uSunFlat) / dist;
   color = atmosphereBlend(color, aerialSky(sunward, through.g), through);
   // Over the far fields, thin where it begins, its front wandering with the land. Its waves are worked out only where it lies.
   float up = (ray.y + ${f(CAMERA_HEIGHT)}) * ${f(1 / LAND_MIST.fieldTopM)};
-  if (uMist.x > 0.0 && dist > ${f(LAND_MIST.fieldFromM[0])} && up < 2.0) {
-    float lies = uMist.x * ${f(LAND_MIST.fieldShare)} * smoothstep(${LAND_MIST.fieldFromM.map(f).join(', ')}, dist + ${f(LAND_MIST.waverM)} * sin(${wave(19)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
+  if (uOvercast > 0.0) {
+    // In a shower it hangs over them in shreds, before the woods beyond.
+    if (uMist.x > 0.0 && dist > ${f(RAIN_MIST.fieldFromM[0])}) {
+      float shreds = mistShreds(ray.x + cameraPosition.x, 0.2 + max(ray.y + ${f(CAMERA_HEIGHT)}, 0.0) * ${f(1 / RAIN_MIST.fieldTopM)});
+      color = mix(color, mistLight(sunward), uMist.x * ${f(RAIN_MIST.fieldShare)} * uOvercast * smoothstep(${RAIN_MIST.fieldFromM.map(f).join(', ')}, dist) * shreds);
+    }
+    if (uGap.x > 0.0) color = gapInAir(color, ray, dist);
+  }
+  if (uMist.x > 0.0 && uOvercast < 1.0 && dist > ${f(LAND_MIST.fieldFromM[0])} && up < 2.0) {
+    float lies = (1.0 - uOvercast) * uMist.x * ${f(LAND_MIST.fieldShare)} * smoothstep(${LAND_MIST.fieldFromM.map(f).join(', ')}, dist + ${f(LAND_MIST.waverM)} * sin(${wave(19)} * (uMist.y - ray.x - cameraPosition.x) + 0.03 * dist));
     color = mix(color, mistLight(sunward), lies * mistBank(ray.x + cameraPosition.x, up));
   }
   return color;

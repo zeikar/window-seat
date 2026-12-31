@@ -3,10 +3,9 @@ import { RENDER_WAIT } from './timing';
 import { SMALL_VIEWPORT } from './views';
 
 // Auto quality (#49): `?quality=auto` measures frame times and steps the preset down on a
-// sustained overload. Medium draws far slower than the 60 fps cap on SwiftShader. Where its
-// Chrome has timer queries (CI's does) their results starve, so auto reads the interval
-// between drawn frames there too (FrameTimeFeed): the rate achieved against what the
-// display's refresh allows.
+// sustained overload. Medium draws far slower than the 60 fps cap on SwiftShader. Here it reads
+// the interval between drawn frames (FrameTimeFeed): the rate achieved against what the
+// display's refresh allows. Where its Chrome has timer queries (CI's does), they are taken away.
 
 /** PLAN §6 / #49: under SwiftShader, auto settles on Low within this long. */
 const SETTLE_MS = 10_000;
@@ -23,15 +22,21 @@ test.use({ viewport: SMALL_VIEWPORT });
 test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu follows', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
+  // As in the browsers that time no frame on the GPU: a step taken on its times would be kept for the next visit.
+  await page.addInitScript(() => {
+    const own = WebGL2RenderingContext.prototype.getExtension as (name: string) => unknown;
+    WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      return /timer_query/.test(name) ? null : own.call(this, name);
+    } as typeof WebGL2RenderingContext.prototype.getExtension;
+  });
   // A ride, not a frozen view: only a ride leaves a callback undrawn to probe the display's refresh
   // (Engine's onFrame), as it does for a rider.
   await page.goto('./?seed=7&quality=auto');
   // Medium can hold the page for seconds under SwiftShader while it builds its pipelines at its
-  // first draws, with or without auto (the stall auto's warm-up is for), after anywhere from 3
-  // to 20 frames; a burst of frames follows as the queued ones flush. The 10 s run from that
-  // burst (past 30 frames), when frames flow, or from Low if auto got there first.
+  // first draws, with or without auto (the stall auto's warm-up is for). The 10 s run from when
+  // frames flow, past the first few, or from Low if auto got there first.
   await expect
-    .poll(() => page.evaluate(() => (window.__windowSeat?.frames ?? 0) > 30 || window.__windowSeat?.quality.preset === 'low'), RENDER_WAIT)
+    .poll(() => page.evaluate(() => (window.__windowSeat?.frames ?? 0) > 3 || window.__windowSeat?.quality.preset === 'low'), RENDER_WAIT)
     .toBe(true);
   expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({ on: true, steppedUp: false });
 
@@ -60,6 +65,7 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
   expect(took.ms <= SETTLE_MS || took.frames <= SETTLE_FRAMES, `settled in ${took.ms} ms and ${took.frames} frames`).toBe(true);
   expect(await page.evaluate(() => window.__windowSeat!.autoQuality)).toMatchObject({
     on: true,
+    source: 'raf',
     preset: 'low',
     pending: null,
     steppedDown: true,
@@ -71,8 +77,7 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
   await expect(page.locator('#settings-button')).toHaveAttribute('title', /Quality: Auto \(Low\)/);
 
   // The choice stays auto (a URL choice is not stored), and a step decided on frame intervals
-  // holds for this visit only: SwiftShader's timer queries starve long before they could decide
-  // one, so nothing is kept for the next visit.
+  // holds for this visit only: nothing is kept for the next one.
   expect(
     await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto.2')]),
   ).toEqual([null, null]);

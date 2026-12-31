@@ -596,6 +596,8 @@ export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0
  * - `wash`: the warm light that fills the car on the side it comes in: `share` of the sun's, of which `even` lies everywhere, `turned` on what is turned
  *   that way, and `along` more on each metre of the wall it streams towards. It has been from wall to wall: `cream` of its gold is white by then;
  * - `gold`: the band of it down steel, where that mirrors the way to the sun within this cosine, and how much of the sun's it is.
+ *
+ * `gap`: what falls in through a break in the rain's cloud (#304): `changes`: by how far closed a sky the sun's light begins to go and is gone, and the break's is whole; how strong, how steeply across the seats (up for each metre in), and in patches how close along them (rad a metre), soft between two heights of their waves; `back`: the share of it the panes across the aisle throw on the seats' backs, that much less of what gilds them, from and to how high up them (m), as it falls `inM` out on the seat.
  */
 export const CABIN = {
   lamp: 0.42,
@@ -617,6 +619,7 @@ export const CABIN = {
   thrown: { deg: 7, slant: 0.9, share: 0.45, onPile: 0.92, gilt: 0.32, own: 0.2, spread: 0.008, poleM: 0.05, bars: [[0.02, 0.4, 1], [0.49, 0.68, 0.7], [0.77, 0.85, 0.38]] },
   wash: { share: 0.2, even: 0.3, turned: 0.7, along: 0.16, cream: 0.8 },
   gold: { from: 0.66, share: 0.8 },
+  gap: { changes: [0.1, 0.5, 0.75], level: 1.2, lift: 0.95, along: 5.2, patches: [-0.55, 0.6], back: { share: 0.4, gilded: 0.75, inM: 0.33, fromM: [0.02, 0.2], toM: [0.24, 0.42] } },
 } as const;
 
 /**
@@ -842,17 +845,17 @@ export function surfaceDefineCombinations(maps = true): number {
 export const GLASS_DROP = {
   horizon: 0,
   bow: 0.35,
-  soft: 0.12,
-  dark: 0.6,
-  bright: 0.95,
-  clear: 0.7,
-  rim: 0.16,
-  rimDark: 0.55,
-  rimAlpha: 0.72,
-  speck: 0.2,
-  speckAlpha: 0.9,
+  soft: 0.3,
+  dark: 0.62,
+  bright: 0.8,
+  clear: 0.45,
+  rim: 0.13,
+  rimDark: 0.6,
+  rimAlpha: 0.42,
+  speck: 0.16,
+  speckAlpha: 0.8,
   hang: 0.35,
-  wake: { wide: 0.58, dark: 0.45, bright: 0.8, s: 2.8 },
+  wake: { wide: 0.34, dark: 0.3, bright: 0.42, s: 1.7 },
   lamp: { bright: 2.2, near: 0.06 },
   cabin: { body: 0.1, gleam: 0.75, outside: 0.05 },
 } as const;
@@ -867,32 +870,49 @@ export const GLASS_DROP = {
 export const RAIN_STREAK = {
   depths: [4.2, 6, 8.5, 12, 17, 25, 37, 55],
   shares: [0.012, 0.028, 0.06, 0.12, 0.18, 0.2, 0.2, 0.2],
-  alpha: [0.36, 0.44, 0.52, 0.6, 0.66, 0.7, 0.7, 0.66],
-  wide: 0.0034,
+  alpha: [0.24, 0.32, 0.4, 0.48, 0.54, 0.58, 0.58, 0.54],
+  wide: 0.0026,
   shutter: 1 / 36,
   fall: 9,
   blown: 20,
-  skyward: 0.6,
+  skyward: 0.4,
+} as const;
+
+/**
+ * The break in the rain's cloud as the sky has it (#304, render/Sky.ts; where it stands is config.ts's RAIN_GAP), in the view's tangents: `half`: how far to either side of its middle it is
+ * drawn at all, `down` how far under the horizon and `over` how many of its half heights up; `tilt`: how far it slants; `masses`: how often the painted masses its edge is
+ * torn after come round in the view, `torn` how deep, `even` what of them is neither in nor out; `least`: how much of it there is as it opens, `comes` over how much of that it comes out; `edge`: how far in
+ * its edge is whole, where it is crisp and where it is soft, and how much of the light comes through right at it (`thin`); `about`, `lit`: how far the cloud round it is lit, and how much; `levels`: the light within the edge, and of its `heart`, which
+ * stands `at` a place in it, `half` its size, is `torn` and `soft` in its turn, and goes so far over to `white`.
+ */
+export const GAP_SKY = {
+  half: 0.5, down: -0.02, over: 3.4, tilt: 0.2, masses: [1.1, 5.2], torn: 1.4, even: 0.4, least: -0.5, comes: 0.25, edge: [0.18, 0.9], thin: 0.7, about: 1.3, lit: 0.55, levels: [0.9, 1.6],
+  heart: { at: [0.25, -0.12], half: [0.62, 0.72], torn: 1.1, soft: 0.45, white: 0.6 },
 } as const;
 
 /**
  * Wet things (#190, render/rain/wet.ts), by how wet they are (0–1), each its share at the wettest:
- * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps, times `grass` for grass; `upright`: how wet what stands upright is
+ * - `dark`, `rich`: how much darker what soaks is, and how much more of its own colour it keeps, times `grass` for grass; `leaves`: how much lighter the
+ *   lit sides of leaves shine; `blooms`: how light the hydrangeas' heads are against the hour's light, their shaded sides against that, and how much lighter their leaves; `upright`: how wet what stands upright is
  *   against what lies open to the sky;
- * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it; `patchM`: how broad the puddles lie (m);
+ * - `sheen`, `puddle`: how much of the sky wet ground mirrors, and standing water on it, of that
+ *   `seen` so much from straight above; `patchM`: how broad the puddles lie (m);
  * - `ring`: how plainly the drops' rings show on water, and `splash` on wet ground, out to `splashM`;
  *   `ringM`: a ring's cell at `ringAt` metres out, twice as wide twice as far; `rate`: how many fall in each a second.
  */
 export const WET = {
   dark: 0.36,
   rich: 0.3,
-  grass: -1.6,
+  grass: 0.6,
+  leaves: 0.14,
+  blooms: { level: 1.7, shade: 0.7, leaves: 0.5 },
   upright: 0.45,
   sheen: 0.45,
-  puddle: 0.85,
+  puddle: 0.9,
+  seen: 0.34,
   patchM: 2.6,
   ring: 0.5,
-  splash: 0.55,
+  splash: 0.8,
   splashM: 30,
   ringM: 0.5,
   ringAt: 8,

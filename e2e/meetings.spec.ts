@@ -30,8 +30,8 @@ async function standAt(page: Page, stop: number, stood: number, query = ''): Pro
   await page.evaluate(
     ([dwell, until]) => {
       const h = window.__windowSeat!;
-      for (let i = 0; i < 100 && h.rideState !== 'STOPPED'; i++) h.simulate(1, 0.1);
-      h.simulate(until - (dwell - h.dwellRemaining), 0.05);
+      for (let i = 0; i < 100 && h.rideState !== 'STOPPED'; i++) h.simulate(1, 0.1, false);
+      h.simulate(until - (dwell - h.dwellRemaining), 0.05, false);
     },
     [STATION_DWELL_S, stood] as const,
   );
@@ -58,7 +58,7 @@ test('a train that waits at the loop is there as we stop, and leaves nothing beh
   expect(waiting.meshes).toBeGreaterThanOrEqual(3);
   expect(waiting.same).toBe(false);
   // Pulled away: its tail is past the window, and the frame is the platform's alone.
-  await page.evaluate((s) => window.__windowSeat!.simulate(s, 0.05), meeting.at + 11 - 1);
+  await page.evaluate((s) => window.__windowSeat!.simulate(s, 0.05, false), meeting.at + 11 - 1);
   const gone = await traces(page);
   expect(gone.ahead === null || gone.ahead + OTHER_TRAIN_M < -10).toBe(true);
   expect(gone.same).toBe(true);

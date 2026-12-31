@@ -1,4 +1,4 @@
-import { RAIN_SPELL, RAIN_WET, WEATHER_SWITCH } from '../config';
+import { RAIN_BREAK, RAIN_SPELL, RAIN_WET, WEATHER_SWITCH } from '../config';
 import { hash01, valueNoise1D } from './random';
 
 /*
@@ -15,6 +15,10 @@ export interface Weather {
   readonly rain: number;
   /** How wet the ground, the roofs and the glass outside are. It follows the rain, and dries slowly after it. */
   readonly wet: number;
+  /** How far the cloud has broken open while thin rain still falls (#304): 1 is a whole gap with its light. None under an open sky: as that clears the gap passes into it. */
+  readonly opening: number;
+  /** Which break that is: a number of its own (0–1), by which each is torn otherwise. It changes only while the cloud is whole. */
+  readonly tear: number;
 }
 
 /** `auto`: the line's own weather; or one held. */
@@ -31,7 +35,12 @@ const SALT_SPELL = 0x8901;
 const SALT_LENGTH = 0x8902;
 const SALT_PLACE = 0x8903;
 const SALT_SWELL = 0x8904;
-/** How hard it rains under a held `rain`: near the heaviest, and steady. */
+const SALT_BREAK = 0x8905;
+const SALT_BREAK_LENGTH = 0x8906;
+const SALT_BREAK_PLACE = 0x8907;
+const SALT_SPELL_TEAR = 0x8908;
+const SALT_BREAK_TEAR = 0x8909;
+/** How hard it rains under a held `rain`: near the heaviest, and steady but where the cloud breaks open. */
 const HELD_RAIN = 0.85;
 
 /** The spell of a cell of the line, or null. Its closing sky, too, lies within the cell, so no two spells touch. */
@@ -51,14 +60,41 @@ export function overcastAt(seed: number, distance: number): number {
   return spell ? soft(Math.min(distance - spell.from, spell.to - distance) / RAIN_SPELL.closeM + 1) : 0;
 }
 
-/** How hard it rains at a place (m). */
+/** How far the cloud has broken open at a place (m): towards the end of a spell, its sky still closed, and on into the clearing one. */
+export function openingAt(seed: number, distance: number): number {
+  const spell = spellIn(seed, Math.floor(distance / RAIN_SPELL.cellM));
+  return spell ? soft((distance - spell.to + RAIN_BREAK.beforeM) / RAIN_BREAK.easeM) * mostUnder(overcastAt(seed, distance)) : 0;
+}
+
+/** A break in a rain that is held: where it is whole (m), or null. */
+export function heldBreakIn(seed: number, cell: number): Spell | null {
+  const { cellM, share, fullM, clearM } = RAIN_BREAK.held;
+  if (cell < 0 || hash01(seed, cell, SALT_BREAK) >= share) return null;
+  const length = fullM[0] + (fullM[1] - fullM[0]) * hash01(seed, cell, SALT_BREAK_LENGTH);
+  const first = cell * cellM + RAIN_BREAK.easeM + (cell === 0 ? clearM : 0);
+  const from = first + ((cell + 1) * cellM - RAIN_BREAK.easeM - length - first) * hash01(seed, cell, SALT_BREAK_PLACE);
+  return { from, to: from + length };
+}
+
+/** How far the cloud has broken open at a place (m) while the rider holds the rain: now and then along the line. */
+export function heldOpeningAt(seed: number, distance: number): number {
+  const gap = heldBreakIn(seed, Math.floor(distance / RAIN_BREAK.held.cellM));
+  return gap ? soft(Math.min(distance - gap.from, gap.to - distance) / RAIN_BREAK.easeM + 1) : 0;
+}
+
+/** How hard it rains at a place (m), thinner where the cloud is open. */
 export function rainAt(seed: number, distance: number): number {
   const spell = spellIn(seed, Math.floor(distance / RAIN_SPELL.cellM));
   if (!spell) return 0;
   const { edgeM, swellM, least } = RAIN_SPELL;
   const swell = least + (1 - least) * valueNoise1D(seed, SALT_SWELL, distance / swellM);
-  return swell * soft(Math.min(distance - spell.from, spell.to - distance) / edgeM);
+  return swell * soft(Math.min(distance - spell.from, spell.to - distance) / edgeM) * thinned(openingAt(seed, distance));
 }
+
+/** What is left of the rain under a cloud so far open. */
+const thinned = (opening: number): number => 1 - (1 - RAIN_BREAK.rain) * opening;
+/** The most rain, or light through a gap, there is under a sky so far closed: none out of an open one. */
+const mostUnder = (overcast: number): number => Math.max(2 * overcast - 1, 0);
 
 export interface WeatherClockOptions {
   readonly seed: number;
@@ -75,6 +111,8 @@ export class WeatherClock implements Weather {
   overcast = 0;
   rain = 0;
   wet = 0;
+  opening = 0;
+  tear = 0;
   private readonly seed: number;
   private chosen: WeatherChoice;
   private distance: number;
@@ -107,6 +145,8 @@ export class WeatherClock implements Weather {
   settle(): void {
     this.coming = false;
     this.overcast = this.skyDue();
+    this.opening = this.openingDue();
+    this.tear = this.tearDue();
     this.rain = this.rainDue();
     this.wet = this.rain > 0 ? 1 : 0;
   }
@@ -117,15 +157,21 @@ export class WeatherClock implements Weather {
     this.distance = distance;
     const sky = this.skyDue();
     const rain = this.rainDue();
+    // One break closes before another opens.
+    const tear = this.tearDue();
+    if (this.opening === 0 || !this.coming) this.tear = tear;
+    const opening = this.openingDue();
     if (this.coming) {
       this.overcast = toward(this.overcast, sky, dt / WEATHER_SWITCH.skyS);
-      // No rain out of an open sky, coming or going.
-      const most = Math.max(2 * this.overcast - 1, 0);
+      // No rain out of an open sky, coming or going, and no gap in it.
+      const most = mostUnder(this.overcast);
       this.rain = Math.min(toward(this.rain, rain, dt / WEATHER_SWITCH.rainS), most);
-      if (this.overcast === sky && this.rain === rain) this.coming = false;
+      this.opening = Math.min(toward(this.opening, this.tear === tear ? opening : 0, (2 * dt) / WEATHER_SWITCH.skyS), most);
+      if (this.overcast === sky && this.rain === rain && this.opening === opening && this.tear === tear) this.coming = false;
     } else {
       this.overcast = sky;
       this.rain = rain;
+      this.opening = opening;
     }
     // Rain wets towards how hard it falls, light rain not quite through; without it things dry.
     const damp = Math.min(this.rain * 2, 1);
@@ -139,7 +185,17 @@ export class WeatherClock implements Weather {
 
   private rainDue(): number {
     if (this.chosen === 'auto') return rainAt(this.seed, this.distance);
-    return this.chosen === 'rain' ? HELD_RAIN : 0;
+    return this.chosen === 'rain' ? HELD_RAIN * thinned(this.openingDue()) : 0;
+  }
+
+  private openingDue(): number {
+    if (this.chosen === 'auto') return openingAt(this.seed, this.distance);
+    return this.chosen === 'rain' ? heldOpeningAt(this.seed, this.distance) : 0;
+  }
+
+  private tearDue(): number {
+    if (this.chosen === 'auto') return hash01(this.seed, Math.floor(this.distance / RAIN_SPELL.cellM), SALT_SPELL_TEAR);
+    return this.chosen === 'rain' ? hash01(this.seed, Math.floor(this.distance / RAIN_BREAK.held.cellM), SALT_BREAK_TEAR) : this.tear;
   }
 }
 

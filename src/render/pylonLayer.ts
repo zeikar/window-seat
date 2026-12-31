@@ -1,11 +1,11 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Mesh, Points, type Vector2 } from 'three';
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, Points, type Vector2 } from 'three';
 import { CAMERA_FOV_DEG, MIDDLE_BAND_MAX, PYLON, TRACK_POLES, WIRE_RENDER_ORDER } from '../config';
 import { ALBEDO, VILLAGE } from '../palette';
 import { pylonsIn, type Pylon } from '../world/pylons';
 import { poleLinesIn, TRACK_POLE_M, wireHeight, type PoleLine } from '../world/trackPoles';
 import { catenaryDrop, catenaryParameter } from '../world/wires';
 import type { FarChunk, FeatureLayer, LayerFactory, LayerKind } from './ChunkBuilder';
-import { createWireMaterial } from './surface';
+import { createSingle, createWireMaterial } from './surface';
 
 /*
  * The power lines' towers and wires (world/pylons.ts), in the far band: every member is a ribbon in
@@ -221,7 +221,7 @@ export const pylonLayer: LayerKind<FarChunk> = {
         g.setAttribute('normal', normal);
         g.setIndex(index);
         g.setDrawRange(0, 0);
-        const mesh = new Mesh(g, material);
+        const mesh = createSingle(g, material);
         mesh.name = 'pylon-lines';
         mesh.renderOrder = WIRE_RENDER_ORDER;
         mesh.visible = false;

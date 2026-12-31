@@ -15,7 +15,7 @@ import { COAST_PART_SIZE, seaFrontAt, shoreOpen } from '../world/coastFeatures';
 import type { ChunkDescription } from '../world/generate';
 import { FAR_CHUNK_LENGTH, type FarChunk, type FeatureLayer, type LayerFactory, type LayerKind } from './ChunkBuilder';
 import { MAX_CROSSINGS } from './crossings';
-import { createOutlineMaterial, createSurfaceMaterial } from './surface';
+import { createOutlineMaterial, createSingle, createSurfaceMaterial } from './surface';
 import { advanceWater, createWatersideMaterial, setDrawn, SURFACE_SAND, SURFACE_WATER } from './watersideMaterial';
 
 /*
@@ -286,7 +286,7 @@ class SeaWallMesh {
     const g = dynamicGeometry(MAX_WALL_PIECES * PIECE_VERTICES, { position: 3, normal: 3 }, wallIndex());
     this.mesh = new InstancedMesh(g, material, 1);
     this.mesh.name = 'sea-wall';
-    this.outline = new Mesh(g, outline);
+    this.outline = createSingle(g, outline);
     this.outline.name = 'sea-wall-outline';
   }
 
@@ -338,7 +338,8 @@ class SeaWallMesh {
     }
     const g = this.mesh.geometry;
     for (const name of Object.keys(g.attributes)) (g.getAttribute(name) as BufferAttribute).needsUpdate = true;
-    g.setDrawRange(0, count * (3 + 2) * 6);
+    // None at all: below 0, for no draw call either (setDrawn does so for meshes that are not instanced).
+    g.setDrawRange(0, count > 0 ? count * (3 + 2) * 6 : -1);
     if (count > 0) {
       g.computeBoundingSphere();
       this.mesh.computeBoundingSphere();

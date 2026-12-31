@@ -15,6 +15,9 @@ import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILE
 /** Numbers an instance has: its place (deg), foot (deg), scale and lane; its tile's rectangle (texels); its haze, opacity, softness and foot in the tile (deg). */
 export const CLOUD_PLACE_SIZE = 4;
 
+/** The gap's lane: none of the sky's. */
+export const GAP_LANE = -1;
+
 /** The atlas's tiles of a kind. */
 const tilesOf = (kind: CloudLane['kind']): readonly CloudTile[] => CLOUD_TILES.filter((t) => t.kind === kind);
 
@@ -185,6 +188,8 @@ export class CloudField {
   inView = 0;
   /** Whether the sky closes over, or is: without it the lanes of rain cloud are not there. */
   closing = false;
+  /** Whether that sky is breaking open (#304): the gap (render/Sky.ts) is then drawn after all of them, in the lane {@link GAP_LANE}. */
+  opening = false;
   /** Which instances the view's arrays hold. */
   private readonly shown: Uint8Array;
   private readonly lanes: readonly Lane[];
@@ -201,8 +206,9 @@ export class CloudField {
     this.tiles = new Float32Array(from * CLOUD_PLACE_SIZE);
     this.looks = new Float32Array(from * CLOUD_PLACE_SIZE);
     this.slid = new Float32Array(lanes.length);
-    this.view = { places: this.places.slice(), tiles: this.tiles.slice(), looks: this.looks.slice() };
-    this.shown = new Uint8Array(from);
+    const room = (from + 1) * CLOUD_PLACE_SIZE;
+    this.view = { places: new Float32Array(room), tiles: new Float32Array(room), looks: new Float32Array(room) };
+    this.shown = new Uint8Array(from + 1);
     this.move(0, 0);
   }
 
@@ -225,7 +231,8 @@ export class CloudField {
       for (let k = first; k < first + count; k++) {
         if (k >= kept && k < kept + count) continue;
         this.write(lane, k);
-        changed = true;
+        // The lanes of rain cloud are in no view while they are not there.
+        if (this.there(l)) changed = true;
       }
       lane.first = first;
     }
@@ -273,6 +280,9 @@ export class CloudField {
       if (seen !== shown[i]) changed = true;
       shown[i] = seen;
     }
+    const gap = this.opening ? 1 : 0;
+    if (gap !== shown[this.count]) changed = true;
+    shown[this.count] = gap;
     if (!changed) return false;
     let n = 0;
     for (let i = 0; i < this.count; i++) {
@@ -285,6 +295,7 @@ export class CloudField {
         view.looks[to + c] = looks[o + c]!;
       }
     }
+    if (gap) view.places[n++ * CLOUD_PLACE_SIZE + 3] = GAP_LANE;
     this.inView = n;
     return true;
   }

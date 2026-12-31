@@ -39,6 +39,7 @@ const kit = createChunkKit(look, getBakedTextures());
 
 /** A renderer that draws nothing, for the glass's reflection to be made with. */
 const idle = {
+  compile: () => undefined,
   render: () => undefined,
   setRenderTarget: () => undefined,
   getRenderTarget: () => null,

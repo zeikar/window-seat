@@ -20,7 +20,7 @@ import {
 import { nextStop } from '../src/world/line';
 import { roofTopAt } from '../src/world/stations';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
+import { COUNTS_VIEWPORT, firstFrameResources, keepFirstFrameResources, postersPrinted, resizeTo, SMALL_VIEWPORT, stopLoop, waitFrames } from './views';
 
 // The stations (#27), frozen at seed 7's first stop: the window frames the platform under its
 // roof, the name board in the middle (painted in the station-name face once it has loaded), the
@@ -47,6 +47,22 @@ const collectErrors = (page: Page): string[] => {
 async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__windowSeat?.frames ?? 0), RENDER_WAIT).toBeGreaterThan(2);
   await postersPrinted(page);
+}
+
+/**
+ * Stand at a stop, its boards painted, with the loop stopped, at 720p: there the names are to be read. The page settles small,
+ * and nothing read below needs the loop (each read of pixels draws its own frame).
+ */
+async function standAt720(page: Page, stop: number): Promise<void> {
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  await page.goto(`./?seed=${SEED}&freeze=${stop}`);
+  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 0, null, RENDER_WAIT);
+  // The boards are painted again once the station-name face has loaded: wait for it, then for
+  // a few more frames (the repaint happens in the next update, the upload in the next draw).
+  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
+  await waitFrames(page, 4);
+  await stopLoop(page);
+  await resizeTo(page, { width: 1280, height: 720 });
 }
 
 /** Where world points (distance along the line, height, lateral) fall on the canvas now. */
@@ -87,15 +103,7 @@ const SEAM_TOLERANCE = 25;
 test('frozen at the first stop, the window shows the roof and a legible name board', async ({ page }, testInfo) => {
   const errors = collectErrors(page);
   const stop = nextStop(SEED, 0).stop;
-  await page.goto(`./?seed=${SEED}&freeze=${stop}`);
-  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
-  // The boards are painted again once the station-name face has loaded: wait for it, then for
-  // a few more frames (the repaint happens in the next update, the upload in the next draw).
-  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
-  await waitFrames(page, 4);
-  // Nothing below needs the loop (each read of pixels draws its own frame), and every call would
-  // wait behind the frames it goes on drawing: a second or more each on CI.
-  await stopLoop(page);
+  await standAt720(page, stop);
   const { width, height } = await page.evaluate(() => ({ width: window.__windowSeat!.width, height: window.__windowSeat!.height }));
 
   // The main board, in the middle of the window: its panel's corners on the canvas. The train
@@ -204,11 +212,7 @@ test('at a stop with the doors on the left, the name board across the passing lo
   const errors = collectErrors(page);
   let station = nextStop(SEED, 0);
   while (station.doors === 'right') station = nextStop(SEED, station.stop);
-  await page.goto(`./?seed=${SEED}&freeze=${station.stop}`);
-  await page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 2, null, RENDER_WAIT);
-  await page.waitForFunction(() => document.fonts.check('700 32px "Window Seat Station"', '駅'), null, RENDER_WAIT);
-  await waitFrames(page, 4);
-  await stopLoop(page);
+  await standAt720(page, station.stop);
   const height = await page.evaluate(() => window.__windowSeat!.height);
   const bottom = PLATFORM_HEIGHT_M + STATION_BOARD_BOTTOM_M;
   const lateral = LOOP_TRACK_SPACING_M + FACING.boardM;

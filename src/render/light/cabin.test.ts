@@ -76,12 +76,12 @@ describe('contact shading', () => {
   });
 });
 
+const lit = (x: number, y: number, z: number, sun: Vector3): number => cabinSunlight(CABIN_OPENING, new Vector3(x, y, z), sun);
+
 describe('the sun through the window', () => {
   // The golden hour's sun, and a straight one to reckon with: level, square to the window.
   const golden = look.uniforms.uSunDir.value.clone();
   const square = new Vector3(0, 0, -1);
-  const lit = (x: number, y: number, z: number, sun: Vector3): number => cabinSunlight(CABIN_OPENING, new Vector3(x, y, z), sun);
-
   it('lights what faces the opening, and nothing behind the wall, the mullion or the bench back', () => {
     const middle = (WINDOW.bottom + WINDOW.top) / 2;
     expect(lit(0, middle, 0, square)).toBe(1);
@@ -276,6 +276,52 @@ describe('CabinLight', () => {
     cabin.passing.lamps = 0;
     cabin.update(1);
     expect(passed.toArray()).toEqual([1, 1]);
+  });
+
+  it('lets the light in through a break in the rain’s cloud, on the seats, by how far it is open (#304)', () => {
+    const own = createLook(RAINY_DAY);
+    const cabin = new CabinLight(own, CABIN_OPENING);
+    expect(strength(cabin)).toBe(0);
+    own.uniforms.uGap.value.x = 0.5;
+    cabin.update(1);
+    const half = strength(cabin);
+    own.uniforms.uGap.value.x = 1;
+    cabin.update(1);
+    expect(half).toBeGreaterThan(0.2);
+    expect(strength(cabin)).toBeCloseTo(2 * half, 6);
+    // From ahead, through the window; onto the seats.
+    expect(cabin.sun.z).toBeLessThan(0);
+    const seats = Array.from({ length: 50 }, (_, i) => lit(-2.5 + i * 0.1, BENCH.cushionTop, WALL_Z + 0.4, cabin.benchSun));
+    expect(Math.max(...seats)).toBeGreaterThan(0.8);
+    cabin.update(0);
+    expect(strength(cabin)).toBe(0);
+    // It is gone before the sun's comes, so that nothing sweeps over the seats from the one's side to the other's.
+    const clears = createLook(GOLDEN_HOUR);
+    clears.uniforms.uGap.value.x = 1;
+    clears.uniforms.uGapCast.value.w = 2;
+    const both = new CabinLight(clears, CABIN_OPENING);
+    const strengths: number[] = [];
+    for (let k = 0; k <= 100; k++) {
+      clears.uniforms.uOvercast.value = 1 - k / 100;
+      both.update(1);
+      strengths.push(strength(both));
+      expect(both.sun.equals(clears.uniforms.uSunDir.value)).toBe(k >= 50);
+      // And what a low sun throws back from across the aisle, and its wash over the walls, are never of the break's light; nor its patches of the sun's.
+      expect(both.uniforms.uCabinGlow.value).toBe(k >= 50 ? 1 : 0);
+      expect(both.uniforms.uCabinGap.value.x).toBe(k >= 50 ? 0 : 1);
+      expect(both.uniforms.uCabinGap.value.y).toBe(2);
+      if (k > 0) expect(Math.abs(strengths[k]! - strengths[k - 1]!)).toBeLessThan(0.12);
+    }
+    expect(strengths[50]).toBeCloseTo(0, 6);
+    expect(strengths[0]).toBeGreaterThan(0.5);
+    expect(strengths[100]).toBeGreaterThan(0.5);
+    // By night it is next to nothing, and with the sky closed the clear hours have what they had.
+    const night = createLook(RAINY_NIGHT);
+    night.uniforms.uGap.value.x = 1;
+    expect(strength(new CabinLight(night, CABIN_OPENING))).toBeLessThan(half);
+    const golden = createLook(GOLDEN_HOUR);
+    const shut = new CabinLight(golden, CABIN_OPENING);
+    expect(shut.sun.equals(golden.uniforms.uSunDir.value)).toBe(true);
   });
 
   it('is shared by every surface of the interior, which never gets bright enough to bloom', () => {

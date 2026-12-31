@@ -96,8 +96,8 @@ void main() {
     float lit = smoothstep(-aa, aa, -vAt.x * sign(vUp.y + 1e-4) - 0.15);
     color = mix(uDark, uBright, lit);
     alpha = (1.0 - smoothstep(1.0 - min(aa, 1.0), 1.0, across)) * mix(${f(D.wake.dark)}, ${f(D.wake.bright)}, lit) * vEnds.x;
-    // As it fades it draws together into beads.
-    float whole = smoothstep(0.35, 0.95, vEnds.x);
+    // Only close behind its drop is it whole; soon it draws together into beads.
+    float whole = smoothstep(0.8, 1.0, vEnds.x);
     alpha *= mix(smoothstep(0.1, 0.6, sin(vEnds.y) + 0.5 * sin(0.37 * vEnds.y)), 1.0, whole);
   } else {
     float d = length(vAt);

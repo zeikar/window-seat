@@ -14,7 +14,7 @@ const SIZE = { domElement: { width: 640, height: 360 } as HTMLCanvasElement };
 const OPEN = { distance: 500, speed: 60 / 3.6 };
 
 function rainAt(over: { rain: number; wet: number }, look: Look = createLook(GOLDEN_HOUR)) {
-  const weather = { overcast: over.rain, ...over };
+  const weather = { overcast: over.rain, opening: 0, tear: 0, ...over };
   return { look, weather, rain: new Rain({ look, seed: SEED, weather, preset: 'low' }) };
 }
 const instances = (rain: Rain): number[] => [rain.drops.mesh, rain.streaks.mesh].map((m) => (m.geometry as unknown as { instanceCount: number }).instanceCount);
