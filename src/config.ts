@@ -300,9 +300,10 @@ export const QUALITY_STORAGE_KEY = 'window-seat.quality';
  * The `localStorage` key of auto's record (render/quality.ts, AutoRecord): the preset a step
  * decided on GPU timer samples settled on, the preset auto last stepped down from (the
  * ceiling), and when. The next visit's `auto` starts there instead of on Medium. The choice
- * itself stays `auto`.
+ * itself stays `auto`. The 2 is the rule it was kept under (#317): the records of the first, under
+ * the bare key, may hold a rider on Low by the GPU timer's over-reading alone, and are never read.
  */
-export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto';
+export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto.2';
 /** Auto's record is ignored once it is older than this (ms): 7 days. */
 export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
@@ -312,6 +313,46 @@ export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
  * auto never steps below.
  */
 export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
+/**
+ * The timer alone is no ground to step down (#317): some GPUs' over-read (Apple's count overlapping
+ * work twice, and slow their clock under the fps cap). The frames must come late as well: of the
+ * slots the display allows (the cap's, or its refresh period where longer), more than this share
+ * goes by without a frame in AUTO_QUALITY_OVERLOAD_MS. Under 57 fps at 60 Hz: 18 ms frames leave 7%
+ * of them empty, which the mean's AUTO_QUALITY_RAF_SLOW would miss, 20 ms ones 17%.
+ */
+export const AUTO_QUALITY_LATE_SHARE = 0.05;
+/**
+ * And in every one of this many equal parts of that time more than the smaller share below: a stall,
+ * or a second of shaders compiling, does not reach them all. One late frame does in half a second at
+ * 60 Hz (3.3%), and the cap's uneven drawing at 75 Hz does not (2.7%).
+ */
+export const AUTO_QUALITY_LATE_PARTS = 4;
+export const AUTO_QUALITY_LATE_PART_SHARE = 0.03;
+/**
+ * That judges an overload as it comes. Where the timer reads over its budget all along, though the
+ * frames were in time, or where the load comes and goes with the scenery, no one stretch tells: auto
+ * counts late parts instead, and steps down once they come to AUTO_QUALITY_OVERLOAD_MS in all. A part
+ * with more than AUTO_QUALITY_LATE_SHARE empty counts by it, in full from this share on (20 ms frames
+ * leave 17%), so an overload far past the slot takes that time and one just past it (18 ms, 7%) up to twice
+ * it, as frames late here and there could look like that by chance.
+ */
+export const AUTO_QUALITY_LATE_FULL_SHARE = 0.125;
+/**
+ * What a part in time takes off that count, of one in full. So a second of shaders compiling is
+ * forgotten in time, and frames late for more than a fifth of the ride are not.
+ */
+export const AUTO_QUALITY_LATE_RELIEF = 0.25;
+/** The most slots one frame counts for there, so a stall leaves one empty, however long. */
+export const AUTO_QUALITY_LATE_CLIP_SLOTS = 2;
+/**
+ * Where every frame is due one slot after the last (a refresh of about the cap's slot or longer),
+ * a frame under this many slots is on time: the refresh estimate errs low, and a 60 Hz panel may
+ * save power at 48. The next refresh a frame can miss to is 1.33 slots away or more. By the same
+ * measure a refresh this many times longer than the estimate is another display's (gpuTimer.ts).
+ */
+export const AUTO_QUALITY_LATE_FRAME = 1.3;
+/** A refresh period from this share of the cap's slot on is "about" it: 60 Hz with its jitter, and not 75. */
+export const AUTO_QUALITY_LATE_EVEN = 0.9;
 /**
  * Without timer queries auto reads the interval between drawn frames, judged by the frame rate
  * achieved, not frame by frame: the fps cap draws unevenly on a display whose refresh is not
@@ -360,7 +401,9 @@ export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
  * gap to the next: with nothing drawn, that is one refresh of the display. A gap under
  * AUTO_QUALITY_THROTTLE_MS is the real refresh period (the cadence was an overload); a longer
  * one confirms a throttle. At most one probe per this interval (ms), doubled after each
- * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely.
+ * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely. On GPU
+ * samples only while the timer is over its budget, when the answer decides, and then once too
+ * where the estimate is a cadence slower than 60 Hz: 25 ms frames may be a 120 Hz display's.
  */
 export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
 export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
@@ -389,7 +432,7 @@ export const AUTO_QUALITY_WINDOW = 120;
 export const AUTO_QUALITY_MIN_SAMPLES = 5;
 /** Time (ms) after load, a preset switch or a restart of the loop whose frames auto ignores (shaders compile). */
 export const AUTO_QUALITY_WARMUP_MS = 2000;
-/** How long (ms) the p90 must stay over the budget before auto steps down. */
+/** How long (ms) the measure must stay over the budget before auto steps down. */
 export const AUTO_QUALITY_OVERLOAD_MS = 2000;
 /** How long (ms) the p90 must stay under AUTO_QUALITY_HEADROOM of the next preset's budget before auto steps up. */
 export const AUTO_QUALITY_STABLE_MS = 10_000;

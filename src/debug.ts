@@ -272,8 +272,9 @@ export interface DebugHandle {
   /**
    * Auto quality (#49): whether `auto` is the choice (`on`), the preset it resolves to, its
    * phase (warm-up, measuring, overloaded, headroom, switching) and pending switch, the frame
-   * times' source (`gpu` or `raf`), the last p90 (ms) and the frames it was read from, and
-   * whether it has stepped down or up this session. Null without a quality control.
+   * times' source (`gpu` or `raf`), the last measure (ms), how late the frames come on GPU time,
+   * the frames it was read from, and whether it has stepped down or up this session. Null
+   * without a quality control.
    */
   readonly autoQuality: (AutoQualityStatus & { on: boolean }) | null;
   /**
