@@ -223,6 +223,8 @@ export class GlassReflection implements DrawnOnce {
   setDirect(on: boolean): void {
     (this.material.uniforms.uDirect as { value: number }).value = on ? 1 : 0;
     this.glass.visible = !on;
+    // Going back leaves no more on the GPU than the start had there: the next reflection sends the pane's few corners again.
+    if (on) this.mesh.geometry.dispose();
   }
 
   /** The reflection's current opacity (0 while hidden). */

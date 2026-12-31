@@ -185,6 +185,13 @@ describe('GlassReflection', () => {
       }
     }
     expect((reflection.mesh.material as ShaderMaterial).fragmentShader).toMatch(/gl_FragColor = vec4\([^;]*, 0\.0\);/);
+    // Come back to Low, it frees what the other presets sent of the pane.
+    let freed = 0;
+    carriage.glass.geometry.addEventListener('dispose', () => freed++);
+    reflection.setDirect(false);
+    expect(freed).toBe(0);
+    reflection.setDirect(true);
+    expect(freed).toBe(1);
   });
 
   it('shows the ghost by a root on Low’s canvas, within a step of 255 of what sRGB would', () => {
