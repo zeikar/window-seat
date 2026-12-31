@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BASELINE_COUNTS,
   BUDGET_FACTORS,
-  CI_TREND_REFERENCE,
   CLOUD_LAYERS_TEXTURES,
   budgetOverruns,
   EXPECTED_RENDER_TARGETS,
@@ -36,6 +35,7 @@ import {
   PAINTED_SKY_ADDS,
   PLACE_FRAME,
   PRE_EPIC_BASELINE,
+  PRE_EPIC_COMMIT,
   RENDER_BUDGETS,
   REFERENCE_SEED,
   SKY_LIGHT_ADDS,
@@ -365,14 +365,7 @@ describe('frame-time percentiles', () => {
     expect(LOW_P90_BUDGET_FACTOR).toBe(1.25);
   });
 
-  it('have a CI-runner trend reference at every view they are held at', () => {
-    expect(Object.keys(CI_TREND_REFERENCE)).toEqual(FIRST_NAMES);
-    for (const name of FIRST_NAMES) {
-      const t = CI_TREND_REFERENCE[name];
-      expect(t.samples, name).toBeGreaterThan(40);
-      expect(t.p10, name).toBeGreaterThan(0);
-      expect(t.p10, name).toBeLessThanOrEqual(t.p50);
-      expect(t.p50, name).toBeLessThanOrEqual(t.p90);
-    }
+  it('name the commit it is held to in full, as a shallow checkout must ask for it', () => {
+    expect(PRE_EPIC_COMMIT).toMatch(/^455947c[0-9a-f]{33}$/);
   });
 });

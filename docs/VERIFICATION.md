@@ -228,10 +228,10 @@ The guard reads the table below, so keep to this format:
   - **Freeze hygiene.** At every preset and view, a frozen frame and one drawn after the loop's
     next frames hash alike, byte for byte, so nothing on screen moves without the engine's dt.
   - **Frame times.** The E2E tools workflow (`.github/workflows/e2e-tools.yml`), dispatched with
-    `timing`, measures p10, p50 and p90 at Low over the reference views, 1280×720, as the pre-epic
-    baseline was measured, and writes them to the job summary with each p90's ratio to the CI
-    runner's reference (`CI_TREND_REFERENCE` in e2e/budgets.ts, which the within/over verdict
-    holds to 125%) and to the pre-epic p90 (PLAN §6's Low budget, measured on another machine).
+    `timing`, measures p10, p50 and p90 at Low over the reference views, 1280×720, of the build
+    before the epic and of the present one, half a second of each in turn on the one runner (#327): it
+    builds the old one itself, from `PRE_EPIC_COMMIT` in e2e/budgets.ts. The job summary has both,
+    and the within/over verdict holds each p90 to 125% of the old build's (PLAN §6's Low budget).
     It never gates: shared runners are too noisy.
   - **Real GPUs.** Open https://zeikar.dev/window-seat/?measure in Chrome, on power, and keep the
     tab in front for about three minutes; then press Copy and paste the table into the
