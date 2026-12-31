@@ -132,18 +132,20 @@ The guard reads the table below, so keep to this format:
     length and never closed twice running, a wall to stand in place of the trees behind it
     (src/world/woods.test.ts), a cutting whole in the woods and clear of the line's features,
     low where it ends and its plants with it (src/world/cutting.test.ts), each river its own
-    mix, its stones and plants on the valley's ground (src/world/riverside.test.ts), and no
-    sliver in the valley's mesh, which would glow (src/render/waterside.test.ts). By eye, in
-    motion, on High and Low: near trunks pass calmly at 60 and 100 km/h, sky shows over a dark
-    wood at golden hour and dusk, a cutting is wet in the rain and runs out into the grass at
-    its ends with no line between them (#273), and no wall shows its edge beside a track or a
-    clearing.
+    mix, its stones and plants on the valley's ground, and the step beside a weir overgrown on Low
+    too (#332, src/world/riverside.test.ts), the reeds in upright canes of differing height
+    (src/render/vegetation/treePictures.test.ts), and no sliver in the valley's mesh, which would
+    glow (src/render/waterside.test.ts). By eye, in motion, on High and Low: near trunks pass calmly
+    at 60 and 100 km/h, sky shows over a dark wood at golden hour and dusk, a cutting is wet in the
+    rain and runs out into the grass at its ends with no line between them (#273), and no wall shows
+    its edge beside a track or a clearing.
   - **The woods on a tunnel's hill (#149).** Unit tests hold every tree on its hill's slope, clear of
-    the portal's face, the fence and the track, the scrub at the foot in one band, and the woods the
-    same however the line is cut into chunks (src/world/hillWoods.test.ts), and the hill's near side
-    drawn (src/render/tunnelLayers.test.ts). By eye, in motion, on High and Low: no tree comes or
-    goes as the train nears a portal or leaves it, none floats off the slope, and no bush hangs on
-    the wing wall's face (#194).
+    the portal's face, the fence and the track, the scrub at the foot in one band, most trunks by
+    the line with a mound close before their feet (#332), and the woods the same however the line is
+    cut into chunks (src/world/hillWoods.test.ts), and the hill's near side drawn
+    (src/render/tunnelLayers.test.ts). By eye, in motion, on High and Low: no tree comes or goes as
+    the train nears a portal or leaves it, none floats off the slope, no mound ends in a level shelf
+    (#332), and no bush hangs on the wing wall's face (#194).
   - **Coasts and birds (#198).** Unit tests hold that every coast has one feature, clear of the
     crossings, its parts on the land or in the sea as they belong
     (src/world/coastFeatures.test.ts); and that birds are met about every two or three minutes,
