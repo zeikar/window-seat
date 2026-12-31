@@ -336,6 +336,9 @@ function wearWall(atlas: Raster, band: KawaraBand, amounts: WearAmounts, rng: Ra
   for (let y = 0; y < 5; y++) for (let x = 0; x < p.w; x++) p.blend(x, y, shade, 0.4 * (1 - y / 5));
 }
 
+/** How many texels a glint on glass takes to come and to go. */
+const GLINT_EDGE_PX = 2.6;
+
 /**
  * Glass between `frame`s: the sky lying in it, bright high up and dark where one sees in, with a
  * soft slanting band of cloud across all the panes; `curtain` drawn part of the way behind it.
@@ -347,6 +350,9 @@ function paintPanes(p: CellRect, x: number, y: number, w: number, h: number, pan
   const x1 = x + w - 2;
   const y0 = y + 2;
   const y1 = y + h - 2;
+  // Its edges come over a few texels: on or off by the texel, the slant would be a stair on a large screen.
+  const soft = GLINT_EDGE_PX / (x1 - x0);
+  const glint = (slant: number, from: number, to: number): number => Math.min(Math.max(Math.min(slant - from, to - slant) / soft + 0.5, 0), 1);
   for (let j = y0; j < y1; j++) {
     for (let i = x0; i < x1; i++) {
       const f = (j - y0) / (y1 - y0);
@@ -354,7 +360,7 @@ function paintPanes(p: CellRect, x: number, y: number, w: number, h: number, pan
       let c = f < 0.5 ? mix(bright, sky, f * 1.4) : mix(sky, dark, Math.min((f - 0.5) * 2.2, 1));
       if (curtain && (across < 0.24 || across > 0.8) && f > 0.05) c = mix(c, curtain, i % 4 === 0 ? 0.4 : 0.62);
       const slant = across + f * 0.35;
-      if ((slant > 0.42 && slant < 0.6) || (slant > 0.66 && slant < 0.71)) c = mix(c, bright, 0.45);
+      c = mix(c, bright, 0.45 * Math.max(glint(slant, 0.42, 0.6), glint(slant, 0.66, 0.71)));
       p.set(i, j, c);
     }
   }
