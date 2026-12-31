@@ -280,6 +280,9 @@ const DOOR_HALF_M = 0.62;
 /** The windows' middles from the wagon's, their half width, sill and head from its floor (m). */
 const WAGON_WINDOWS = [-1.85, 1.85] as const;
 const WAGON_PANE = [0.42, 1.0, 1.68] as const;
+/** The same of the small pane high in its door; and how wide the frame round any of them is (m). */
+const WAGON_DOOR_PANE = [0.26, 1.12, 1.6] as const;
+const WAGON_RIM = 0.05;
 
 /** The curve of its roof, from its front edge over to its back: depth along (0–1) and rise (m). */
 const WAGON_ROOF = [[0, 0], [0.16, 0.17], [0.38, 0.29], [0.62, 0.29], [0.84, 0.17], [1, 0]] as const;
@@ -336,10 +339,10 @@ export function wagonFittings(w: TrimWriter, p: StationProp): void {
   const { lateral0: l0 } = p;
   const m = mid(p);
   const side = p.style.side;
-  // Inside: dark, with a bench along its far wall.
-  front(w, m - DOOR_HALF_M, m + DOOR_HALF_M, floor + 0.14, eaves + 0.2, l0 + 0.5, swatch('timber'));
+  // Inside: dark, with a bench along its far wall. Its walls end at the eaves, behind the board over the doorway: the roof comes down to them there.
+  front(w, m - DOOR_HALF_M, m + DOOR_HALF_M, floor + 0.14, eaves, l0 + 0.5, swatch('timber'));
   level(w, m - DOOR_HALF_M, m + DOOR_HALF_M, l0 + 0.05, l0 + 0.5, floor + 0.145, swatch('timberGrey'));
-  for (const s of [-1, 1]) across(w, m + s * DOOR_HALF_M, -s, l0 + 0.05, l0 + 0.5, floor + 0.14, eaves + 0.2, swatch('timberDark'));
+  for (const s of [-1, 1]) across(w, m + s * DOOR_HALF_M, -s, l0 + 0.05, l0 + 0.5, floor + 0.14, eaves, swatch('timberDark'));
   w.box(m - DOOR_HALF_M, m + DOOR_HALF_M, floor + 0.5, floor + 0.58, l0 + 0.18, l0 + 0.5, swatch('timberGrey'), ['front', 'top']);
   for (const t of [0.42, 0.78, 1.14, 1.5]) front(w, m - DOOR_HALF_M, m + DOOR_HALF_M, floor + 0.3 + t, floor + 0.315 + t, l0 + 0.49, swatch('timberDark'));
   // A pale band along it, rust under its windows, and the frames of these.
@@ -351,24 +354,31 @@ export function wagonFittings(w: TrimWriter, p: StationProp): void {
     const x = m + c;
     // The door slides over most of one of them: it has none there.
     if (Math.abs(x - door) < DOOR_HALF_M + half) continue;
-    front(w, x - half - 0.05, x + half + 0.05, floor + sill - 0.05, floor + head + 0.05, l0 + 0.035, paintCell('railing'));
+    front(w, x - half - WAGON_RIM, x + half + WAGON_RIM, floor + sill - WAGON_RIM, floor + head + WAGON_RIM, l0 + 0.035, paintCell('railing'));
     glazing(w, x - half, x + half, floor + sill, floor + head, l0 + 0.032, 0.14);
     front(w, x - 0.018, x + 0.018, floor + sill, floor + head, l0 + 0.022, paintCell('railing'));
   }
-  // A small pane high in the door.
-  glazing(w, door - 0.26, door + 0.26, floor + 1.12, floor + 1.6, l0 - 0.012, 0.14);
+  // A small pane high in the door, in a frame like theirs.
+  const [small, low, high] = WAGON_DOOR_PANE;
+  front(w, door - small - WAGON_RIM, door + small + WAGON_RIM, floor + low - WAGON_RIM, floor + high + WAGON_RIM, l0 - 0.017, paintCell('railing'));
+  glazing(w, door - small, door + small, floor + low, floor + high, l0 - 0.02, 0.14);
   if (p.style.age === 2) {
     const worn = createRandom(hash(p.segment >>> 0, 0x3a92));
     // Its paint has flaked from it in places, down to the undercoat and to rust, on its door too.
     for (let tries = 0, flakes = 0; tries < 60 && flakes < 8; tries++) {
       const x = worn.range(p.x0 + 0.3, p.x1 - 0.3);
       const [rx, ry] = [worn.range(0.05, 0.16), worn.range(0.05, 0.15)];
-      if (Math.abs(x - m) < DOOR_HALF_M + rx + 0.05 || Math.abs(Math.abs(x - door) - DOOR_HALF_M) < rx + 0.08 || WAGON_WINDOWS.some((c) => Math.abs(x - m - c) < half + rx + 0.07)) continue;
-      const on = wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.006);
+      // As far as a stain may reach (agedMesh.ts), clear of the doorway, the door's edges and every window with its frame.
+      const [reach, up] = [rx * 1.3, ry * 1.1];
       const y = floor + worn.range(0.4, 1.75);
+      const onDoor = Math.abs(x - door) < DOOR_HALF_M;
+      if (Math.abs(x - m) < DOOR_HALF_M + reach + 0.02 || Math.abs(Math.abs(x - door) - DOOR_HALF_M) < reach + 0.03 || WAGON_WINDOWS.some((c) => Math.abs(x - m - c) < half + WAGON_RIM + reach + 0.02)) continue;
+      if (onDoor && Math.abs(x - door) < small + WAGON_RIM + reach + 0.02 && y + up > floor + low - WAGON_RIM - 0.02 && y - up < floor + high + WAGON_RIM + 0.02) continue;
       flakes++;
-      stain(w, on, x, y, rx * 1.3, ry * 1.1, flakes % 3 ? 'undercoat' : 'rust', worn);
-      if (flakes % 3 === 1) blot(w, wallOf(Math.abs(x - door) < DOOR_HALF_M ? l0 - 0.01 : l0 + 0.05, 0.009), x, y - ry * 0.3, rx * 0.55, ry * 0.5, 'rust', worn);
+      // Over the pale band as well as the boards: never in its plane, where the two would tear.
+      const face = onDoor ? l0 - 0.01 : l0 + 0.05;
+      stain(w, wallOf(face, 0.011), x, y, reach, up, flakes % 3 ? 'undercoat' : 'rust', worn);
+      if (flakes % 3 === 1) blot(w, wallOf(face, 0.014), x, y - ry * 0.3, rx * 0.55, ry * 0.5, 'rust', worn);
     }
     raggedBand(w, wallOf(l0 - 0.05, 0.004), p.x0 + 0.05, p.x1 - 0.05, eaves, eaves - 0.045, 14, 'rust', worn);
   }
@@ -786,41 +796,4 @@ export function parkedCar(w: TrimWriter, p: StationCarProp): void {
     const placed: [V3, V3, V3, V3] = [place(corners[0]), place(corners[1]), place(corners[2]), place(corners[3])];
     sheet(w, placed, swatch(paint), [facing[0] * to, facing[1], facing[2] * to]);
   });
-}
-
-/** A palm, as southern stations have: a ringed trunk, and fronds that arch out and hang. */
-export function palm(w: TrimWriter, p: StationProp): void {
-  const [x, z] = [mid(p), -(p.lateral0 + p.lateral1) / 2];
-  const crown = p.top - 0.9;
-  const bark = swatch('timberGrey');
-  for (let i = 0; i < 5; i++) {
-    const [y0, y1] = [(crown * i) / 5, (crown * (i + 1)) / 5];
-    const r = 0.18 - 0.014 * i;
-    w.box(x - r, x + r, y0, y1, -z - r, -z + r, i % 2 ? swatch('timber') : bark, SIDES);
-  }
-}
-
-export function palmFronds(w: TrimWriter, p: StationProp): void {
-  const [x, z] = [mid(p), -(p.lateral0 + p.lateral1) / 2];
-  const crown = p.top - 0.9;
-  const rng = createRandom(0x9a1);
-  for (let i = 0; i < 12; i++) {
-    const turn = i * 2.4 + rng.range(-0.2, 0.2);
-    const lift = 0.95 - 0.115 * i;
-    const [c, s] = [Math.cos(turn), Math.sin(turn)];
-    // Along its arch: out, and up then down.
-    const rib = (t: number): V3 => [x + c * 1.75 * t, crown + (lift + 0.55) * t - 1.75 * t * t, z + s * 1.75 * t];
-    const paint = swatch(i < 4 ? 'hedgePale' : i < 9 ? 'hedge' : 'hedgeDark');
-    for (let k = 0; k < 3; k++) {
-      const [a, b] = [rib(k / 3 + 0.02), rib((k + 1) / 3)];
-      const [wa, wb] = [[0.1, 0.3, 0.24][k]!, [0.3, 0.24, 0.03][k]!];
-      for (const e of [-1, 1]) {
-        const out = (q: V3, by: number): V3 => [q[0] - s * by * e, q[1] - by * 0.55, q[2] + c * by * e];
-        const quad: [V3, V3, V3, V3] = [a, b, out(b, wb), out(a, wa)];
-        // Both ways, as it is seen from under as well.
-        sheet(w, quad, paint, [0, 1, 0]);
-        sheet(w, quad, paint, [0, -1, 0]);
-      }
-    }
-  }
 }

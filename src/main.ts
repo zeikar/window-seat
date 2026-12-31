@@ -207,7 +207,18 @@ const engine = new Engine({
   grade: (testable ? gradeParam(window.location.search) : null) ?? undefined,
   dither: textures.dither,
   sun,
+  // The whole hour and the light of the sky there now, in one go.
+  onSeen: () => {
+    hour.settle();
+    // One that was under way as the page went out of sight is half of the clouds as they stood then: over with it first.
+    skyLight.finish();
+    skyLight.update();
+    skyLight.finish();
+  },
   update: (dt) => {
+    // Out of sight the ride goes on to be heard (#207), and whatever draws on the GPU rests: the sky's light and table, the glass's reflection, the trees' pictures.
+    const { hidden } = engine;
+    treePainter(look).resting = hidden;
     weather.update(dt, engine.ride.distance);
     // First, so that everything below follows the hour this frame puts in force.
     day.update(dt, engine.ride.distance, engine.ride.speed);
@@ -223,11 +234,11 @@ const engine = new Engine({
     carriage.update(engine.ride.distance, engine.ride.speed, engine.sway);
     sky.update(dt, engine.camera, engine.ride.distance);
     // A refresh of the sky light under way captures one face a frame, then filters.
-    skyLight.update();
+    if (!hidden) skyLight.update();
     world.birds.rain = weather.rain;
     world.update(engine.ride.distance, dt);
     sun.raised = world.raised;
-    tunnels.update(engine.ride.distance);
+    if (!hidden) tunnels.update(engine.ride.distance);
     rain.update(dt, engine.ride, motion.reduced, engine.renderer);
     sound.frame(dt);
   },
@@ -271,9 +282,9 @@ const sound = new SoundSetting({
     const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
-    const fireworks = { time: () => world.time, shown: () => shownUnder(look.uniforms.uStars.value), calm: () => motion.reduced };
-    const hour = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour, meeting, weather, fireworks, ...line }), onLost: lost });
+    const fireworks = { time: () => world.time, shown: () => shownUnder(hour.starsNow), calm: () => motion.reduced };
+    const hourNow = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, meeting, weather, fireworks, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;

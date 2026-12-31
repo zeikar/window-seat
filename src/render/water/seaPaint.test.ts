@@ -40,6 +40,27 @@ describe("the sea's own hand (#301)", () => {
     expect(SEA_PAINT_GLSL).not.toMatch(/texture|sampler|dFd|fwidth/);
   });
 
+  it('is the same where the place along the line comes round as at 0 (#334)', () => {
+    // The shader's own cell, run here: which it is, and where in it a place lies.
+    const glsl = SEA_PAINT_GLSL.slice(SEA_PAINT_GLSL.indexOf('vec4 seaCell'), SEA_PAINT_GLSL.indexOf('float seaStroke('));
+    const body = glsl.slice(glsl.indexOf('{') + 1, glsl.lastIndexOf('}')).replaceAll('float ', 'const ').replace(/return vec4\((.*)\);/, 'return [$1];');
+    const { floor, max, pow } = Math;
+    const mod = (a: number, b: number): number => a - b * floor(a / b);
+    const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+    const run = new Function('uSeaAt', 'p', 'at', 'perDoubling', 'aspect', 'floor', 'max', 'mod', 'mix', 'exp2', body) as (...args: unknown[]) => [along: number, across: number, cell: number, row: number];
+    const kinds = [...SEA_STROKES.layers, ...[...SEA_GLITTER.cell, SEA_GLITTER.near].map(({ rows, aspect }) => [rows, aspect] as const)];
+    for (const [perDoubling, aspect] of kinds) {
+      for (const y of [30, 90, 400, 2000]) {
+        for (let x = -60; x < 60; x += 7.3) {
+          const cell = (seaAt: number) => run(seaAt, { x, y }, perDoubling * Math.log2(1 + nearM / y), perDoubling, aspect, floor, max, mod, mix, (n: number) => pow(2, n));
+          const [here, there] = [cell(0), cell(SEA_STROKES.wrapM)];
+          expect(there[2], `${perDoubling} rows, ${x} m, ${y} m`).toBe(here[2]);
+          expect(there[0]).toBeCloseTo(here[0], 6);
+        }
+      }
+    }
+  });
+
   it('sparkles under the sun and the moon, and never in rain', () => {
     for (const { seaGlitter } of [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT]) expect(seaGlitter).toBeGreaterThan(0.5);
     for (const { seaGlitter } of [RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(seaGlitter).toBe(0);

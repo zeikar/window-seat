@@ -2792,7 +2792,8 @@ export const FORECOURT = {
   leastM: 5,
   shed: { length: 3.8, depth: 1.9, height: 2.15, frontM: 15.4 },
   postBox: { length: 0.44, depth: 0.44, height: 1.4, frontM: 16.4 },
-  palm: { length: 0.36, depth: 0.36, height: 6.2, crown: 1.9, frontM: 17.6 },
+  /** A palm's trunk; its crown is in WOOD_CARDS. */
+  palm: { length: 0.36, depth: 0.36, frontM: 17.6 },
   carM: 17.2,
 } as const;
 /**
@@ -3305,7 +3306,7 @@ export const MOUNTAIN_CEDAR_STAND_SHARE = 0.85;
 /** Share of the other kind mixed into either. */
 export const FOREST_MIX = 0.12;
 /**
- * The cards a wood is closed with (render/vegetation/standPictures.ts), and a willow's and a great tree's: a card's width over its height, its
+ * The cards a wood is closed with (render/vegetation/standPictures.ts), and a willow's, a great tree's and a palm's: a card's width over its height, its
  * heights (m), and how high the dark at its foot reaches (m) with the share of the light its foot keeps. In those
  * seen into (`boles`, `sugiWall`, `caneWall`) that height is also how far up the light between its trunks fades.
  */
@@ -3320,6 +3321,8 @@ export const WOOD_CARDS = {
   // The leaves of the great tree by a platform (world/greatTree.ts), many to a tree: a clump in the light, and one in the shade behind.
   bough: { wide: 1.6, heightM: [0.7, 3], dark: [1.5, 0.86] },
   boughShade: { wide: 1.6, heightM: [0.9, 3.4], dark: [1.5, 0.8] },
+  // The palm in a station's yard (world/forecourt.ts), whole on one.
+  palm: { wide: 0.8, heightM: [5, 6.8], dark: [1.2, 0.62] },
 } as const;
 /**
  * How a wood is planted, from its edge in (world/woods.ts): ranks along the line, each a card or a tree, how far
