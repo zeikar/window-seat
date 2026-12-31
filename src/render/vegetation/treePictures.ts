@@ -3,7 +3,7 @@ import { createRandom, type Random } from '../../sim/random';
 import type { WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
 import { STAND_ASPECT, STAND_OUTLINES, STAND_PLANS } from './standPictures';
-import { WAYSIDE_OUTLINES, WAYSIDE_PLANS } from './waysidePictures';
+import { sword, WAYSIDE_OUTLINES, WAYSIDE_PLANS } from './waysidePictures';
 import { type YardStyle, YARD_ASPECT, YARD_OUTLINES, YARD_PLANS } from './yardPictures';
 import { blade, clamp, type Clump, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
@@ -72,7 +72,7 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   kudzu: { up: [0, 0.5, 0.9], half: [0.97, 0.96, 0.5] },
   hydrangea: { up: [0, 0.5, 0.9], half: [0.86, 0.87, 0.45] },
   daylilies: { up: [0, 0.28, 0.98], half: [0.68, 0.98, 0.82] },
-  reeds: { up: [0, 0.6, 0.96], half: [0.9, 0.97, 0.78] },
+  reeds: { up: [0, 0.76, 0.965], half: [0.96, 0.97, 0.56] },
   ...WAYSIDE_OUTLINES,
   ...STAND_OUTLINES,
   ...YARD_OUTLINES,
@@ -461,38 +461,52 @@ function hydrangea(rng: Random): TreePlan {
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.35, rx: half, ry: 0.6 } };
 }
 
-/** Reeds by the water: canes close together and nearly upright, long leaves standing off them to one side with the wind, and a few brown plumes. */
-function reeds(rng: Random): TreePlan {
+/**
+ * Reeds by the water (#332): canes standing up close together, no two as high, out of their own dark; long leaves that leave
+ * them by turns, upright at first, and arch over at their tips, more of them with the wind; and over the highest a brown
+ * plume, bowed the same way. Upright strokes lead: seen from the train they are what tells it from a bush.
+ */
+function reeds(variant: number, rng: Random): TreePlan {
   const half = ASPECT.reeds / 2;
   const strokes: Stroke[] = [];
-  for (let k = 0; k < 16; k++) {
-    const u = (k / 15) * 2 - 1;
-    strokes.push({ x: u * half * 0.82, y: rng.range(0.16, 0.24), hl: rng.range(0.2, 0.3), hw: 0.07, turn: Math.PI / 2, nx: 0.3 * u, ny: -0.5, tone: 0.24 + rng.range(-0.03, 0.03), z: -0.6 });
+  // How high they stand along the clump: highest off its middle, lower to its sides.
+  const peak = [-0.28, 0.2][variant % 2]!;
+  const rise = (u: number): number => 0.56 + 0.4 * Math.exp(-((u - peak) ** 2) / 0.34);
+  // The dark they stand in, blade beside blade, and before it their young growth, leaning out over the ground: no gap at the foot and no straight edge.
+  for (let k = 0; k < 22; k++) {
+    const u = (k / 21) * 2 - 1 + rng.range(-0.05, 0.05);
+    strokes.push({ x: u * half * 0.8, y: 0.08, hl: rise(u) * rng.range(0.4, 0.75), hw: 0.042, turn: Math.PI / 2 - 0.2 * u, nx: 0.3 * u, ny: -0.4, tone: (k % 3 ? 0.27 : 0.36) + rng.range(-0.03, 0.03), z: -0.9 + 0.001 * k, rooted: true });
   }
-  const n = 27;
+  for (let k = 0; k < 18; k++) {
+    const u = (k / 17) * 1.76 - 0.88;
+    const lean = 0.4 * u + rng.range(-0.3, 0.3);
+    const long = rng.range(0.14, 0.3) * (1.1 - 0.4 * Math.abs(u));
+    strokes.push({ x: u * half + Math.sin(lean) * long * 0.4, y: long * 0.36, hl: long * 0.6, hw: 0.015, turn: Math.PI / 2 - lean, nx: 0.3 * lean, ny: 0.1, tone: 0.44 + rng.range(-0.06, 0.14), z: 1 + 0.001 * k, rooted: true });
+  }
+  const n = 19;
   for (let k = 0; k < n; k++) {
-    const u = (k / (n - 1)) * 2 - 1 + rng.range(-0.05, 0.05);
-    const front = k % 3 === 0;
-    const x0 = u * half * 0.74;
-    const lean = 0.05 + 0.1 * u + rng.range(-0.05, 0.05);
-    const tall = rng.range(0.62, 0.9) * (1 - 0.46 * u * u) * (front ? 0.86 : 1);
-    const tone = clamp((front ? 0.6 : 0.44) + rng.range(-0.08, 0.08), 0.24, 0.8);
-    const z = (front ? 0.3 : -0.3) + 0.001 * k;
-    strokes.push({ x: x0 + (lean * tall) / 2, y: tall / 2, hl: tall * 0.52, hw: 0.007, turn: Math.PI / 2 - lean, nx: 0.2 * u, ny: 0.1, tone, z });
-    for (let j = 0; j < 5; j++) {
-      const t = 0.26 + 0.17 * j + rng.range(-0.04, 0.04);
-      const side = (j + k) % 4 === 0 ? -1 : 1;
-      const long = rng.range(0.13, 0.22) * (1.1 - 0.45 * t);
-      const at = side > 0 ? 0.98 : Math.PI - 1.1;
-      const x = x0 + lean * tall * t;
-      strokes.push({ x: clamp(x + Math.cos(at) * long * 0.8, -half + 0.06, half - 0.08), y: Math.min(tall * t + Math.sin(at) * long * 0.7, 0.94), hl: long, hw: 0.0125, turn: at - side * 0.18, nx: 0.3 * side, ny: 0.4, tone: clamp(tone + rng.range(-0.05, 0.08), 0.24, 0.85), z: z + 0.0002 * j });
+    // From the back to the front, the nearer the lower and the lighter.
+    const near = k / (n - 1);
+    const u = clamp(((((k * 7) % n) + 0.5) / n) * 2 - 1 + rng.range(-0.07, 0.07), -0.94, 0.94);
+    const x0 = u * half * 0.8;
+    const tall = Math.min(rise(u) * mix(1, 0.6, near) * rng.range(0.7, 1.12), 0.89);
+    const lean = 0.04 + 0.1 * u + rng.range(-0.04, 0.04);
+    const tone = mix(0.44, 0.62, near) + rng.range(-0.05, 0.05);
+    const z = -0.5 + near;
+    const at = (t: number): readonly [number, number] => [x0 + Math.sin(lean) * tall * t, tall * t];
+    strokes.push({ x: x0 + (Math.sin(lean) * tall) / 2, y: 0.01 + tall / 2, hl: tall * 0.56, hw: 0.0105, turn: Math.PI / 2 - lean, nx: 0.35, ny: 0.35, tone: tone + 0.12, z: z + 0.01, rooted: true });
+    const leaves = Math.round(1.4 + 2.4 * tall);
+    let side = k % 2 ? 1 : -1;
+    for (let j = 0; j < leaves; j++) {
+      const [x, y] = at(mix(0.16, 0.8, j / (leaves - 1)) + rng.range(-0.06, 0.06));
+      side = rng.next() < 0.2 ? 1 : -side;
+      const long = Math.min(rng.range(0.32, 0.46) * (1.12 - 0.4 * y), (half - 0.04 - side * x) / 0.5);
+      if (long > 0.12) sword(strokes, x, Math.max(Math.min(y, 0.95 - long * 0.86), 0.06), long, lean + side * rng.range(0.1, 0.27), side * (rng.next() < 0.3 ? 1.9 : rng.range(0.35, 1.1)), 0.0135, tone - 0.1 + 0.12 * y, 0.26, z + 0.0008 * j, false);
     }
-    // Its plume, brown and close, bowed over with the wind.
-    if (k % 4 === 1) {
-      for (let j = 0; j < 5; j++) {
-        const t = j / 4;
-        strokes.push({ x: x0 + lean * tall + 0.05 * t, y: Math.min(tall + 0.09 - 0.12 * (t - 0.3) ** 2 + 0.03 * t, 0.955), hl: 0.035, hw: 0.014 * (1.25 - t), turn: 1.35 - 1.2 * t, nx: 0.3, ny: 0.3, tone: BLOOM, z: z + 0.01 });
-      }
+    // Its plume, falling open to the wind's side.
+    if (near < 0.45 && tall > 0.6) {
+      const [px, py] = at(1);
+      for (let j = 0; j < 4; j++) sword(strokes, px + 0.006 * j, Math.min(py, 0.82) - 0.014 * j, 0.18 - 0.026 * j, 0.1 + 0.2 * j, 1.2 - 0.1 * j, 0.0125, BLOOM, 0, z + 0.03 + 0.001 * j, false);
     }
   }
   return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
@@ -533,7 +547,7 @@ function daylilies(rng: Random): TreePlan {
 /** How a style with a plan of its own is laid out: the rest are broadleaved trees. */
 const PLANS: Partial<Record<TreeStyle, (rng: Random, variant: number) => TreePlan>> = {
   sugi: (rng) => conifer(false, rng), hinoki: (rng) => conifer(true, rng), bamboo, pine: (rng, v) => pine(v, rng), bush, under: (rng, v) => undergrowth(v, rng), canopy,
-  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds, ...WAYSIDE_PLANS, ...STAND_PLANS, ...YARD_PLANS,
+  susuki, weeds: (rng, v) => weeds(v, rng), kudzu: (rng, v) => kudzu(v, rng), hydrangea, daylilies, reeds: (rng, v) => reeds(v, rng), ...WAYSIDE_PLANS, ...STAND_PLANS, ...YARD_PLANS,
 };
 
 /** Sprig edges, a dark body, then leaves from the clump's foot to its head. */
