@@ -410,10 +410,10 @@ void main() {
       float near = 1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z);
       float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines * near);
     #endif
-    // Under a break in the cloud the water may be so light that more than the whole of a row would leave it black.
-    if (uGap.x > 0.0) closed = mix(closed, min(closed, 1.0), min(4.0 * uGap.x, 1.0));
+    // No more than the whole of a row (Low’s strongest add up to more): over light water the rest would leave it black (#322).
+    closed = min(closed, 1.0);
     color = mix(color, rice, closed);
-    gapTakes = mix(gapTakes, 1.0, min(closed, 1.0));
+    gapTakes = mix(gapTakes, 1.0, closed);
     // RICE_ROWS_END
   } else if (vKind < 1.5) {
     // Dry fields: flat colours with the grass strokes softened into them, in broad patches of
