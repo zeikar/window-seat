@@ -45,6 +45,17 @@ describe('the rice rows', () => {
     expect(lines[1] * deepM[1]).toBeLessThanOrEqual(3 * deepM[1] - 2 * deepOff);
   });
 
+  it('go on to the far levee as strokes on a phone held sideways, where its tufts are too small to draw (#324)', () => {
+    // 390 pixels high at Low’s real resolution, 50° of view; a near field ends some 50 m out.
+    const px = (out: number): number => (2 * out * Math.tan((25 * Math.PI) / 180)) / 390;
+    const { merge, thin, tall, deepM } = RICE_TUFTS;
+    const behind = (out: number): number => (deepM[0] * CAMERA_HEIGHT) / (out * px(out));
+    expect(px(50) / tall[0]).toBeLessThan((thin[0] + thin[1]) / 2);
+    // The nearest are tufts yet, the farthest one stroke.
+    expect(behind(22)).toBeGreaterThan(merge.px.young[0]);
+    expect(behind(50)).toBeLessThan(merge.px.young[1]);
+  });
+
   it('stand unevenly on Low along the line, so that a frame’s step pairs no tuft up with its neighbour (#324)', () => {
     const { everyM, sway } = RICE_TUFTS.along;
     // Where they crowd and where they thin out; never one before the other.
