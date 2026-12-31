@@ -285,6 +285,9 @@ describe('the station mesh', () => {
           const frame = frames.find((q) => xs(q)[0] < xs(g)[0] - 0.03 && xs(q)[1] > xs(g)[1] + 0.03 && ys(q)[0] < ys(g)[0] - 0.03 && ys(q)[1] > ys(g)[1] + 0.03);
           expect(frame, `${side} ${segment}: a pane with no frame`).toBeDefined();
           expect(laterals(frame!)[0]).toBeGreaterThan(laterals(g)[0]);
+          // And before the wall or the door it is on.
+          const before = body.filter((q) => q.normal[2] > 0.5 && xs(q)[0] < xs(g)[0] && xs(q)[1] > xs(g)[1] && ys(q)[0] < ys(g)[0] && ys(q)[1] > ys(g)[1]);
+          for (const q of before) expect(laterals(q)[0], `${side} ${segment}: a frame behind its wall`).toBeGreaterThan(laterals(frame!)[1]);
           return frame!;
         });
         const flakes = fittings.filter((q) => flaked.some((c) => inCell(q, c)) && ys(q)[0] > p.bottom + 0.55 && ys(q)[1] < p.top - 0.35);

@@ -743,14 +743,16 @@ export function stationTrees(seed: number, features: readonly ChunkFeature[], st
     const great = greatTreeOf(seed, f.segment, look);
     const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
     const behind = forecourt(seed, f.segment, start + f.stopX, look, knoll);
+    // Behind a great tree the sky is left open: a palm's fronds would stick out from its trunk.
+    const hidden = (x: number): boolean => great !== null && Math.abs(x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M;
     for (const { kind, x, lateral, depth, height } of behind.things) {
-      if (kind !== 'palm' || !ownsPoint({ length }, x - start)) continue;
+      if (kind !== 'palm' || hidden(x) || !ownsPoint({ length }, x - start)) continue;
       out.push({ kind: 'broadleaf', card: 'palm', x: x - start, lateral: lateral + depth / 2, height, crown: (height * WOOD_CARDS.palm.wide) / 2.12, rotation: 0 });
     }
     for (const t of behind.trees) {
-      // Behind a great tree the sky is left open, and on a rise only its own bushes stand.
+      // On a rise only its own bushes stand.
       if (knoll && onKnoll(knoll, t.x - start - f.stopX, t.crown)) continue;
-      if (great && Math.abs(t.x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M) continue;
+      if (hidden(t.x)) continue;
       if (ownsPoint({ length }, t.x - start)) out.push({ ...t, x: t.x - start });
     }
     // Its leaves are all in the one its trunk is in, as its wood is.
