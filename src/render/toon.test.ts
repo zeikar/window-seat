@@ -54,23 +54,39 @@ describe('toon ramp', () => {
     expect(look.uniforms.uRamp.value).toBe(look.ramp);
   });
 
-  it('is worked out on Low’s land from the same edges and levels, never a step of 255 off (#327)', () => {
+  it('is worked out on Low’s land from the same edges and levels, its edges where the texture has them and as soft (#327)', () => {
+    const clamp = (v: number, a: number, b: number): number => Math.min(Math.max(v, a), b);
     const smooth = (a: number, b: number, x: number): number => {
-      const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+      const t = clamp((x - a) / (b - a), 0, 1);
       return t * t * (3 - 2 * t);
     };
+    const n = RAMP_TEXTURE_WIDTH;
     for (const hour of [GOLDEN_HOUR, SUMMER_DAY]) {
-      const { uRampEdges, uRampLevels, uRampSoft } = createLook(hour).uniforms;
-      const { x: mid, y: lit } = uRampEdges.value;
+      const look = createLook(hour);
+      const { uRampEdges, uRampLevels } = look.uniforms;
+      const texels = look.ramp.image.data as Uint8Array;
+      // RAMP_GLSL: three reads, filtered between the texels.
+      const read = (x: number): number => {
+        const at = clamp(x * n - 0.5, 0, n - 1);
+        const k = Math.min(Math.floor(at), n - 2);
+        return (texels[k * 4]! + (texels[(k + 1) * 4]! - texels[k * 4]!) * (at - k)) / 255;
+      };
+      const [mid, lit] = [uRampEdges.value.x, uRampEdges.value.y].map((edge) => Math.ceil(edge * n - 0.5) / n) as [number, number];
       const { x: low, y: middle, z: high } = uRampLevels.value;
-      const w = Math.max(uRampSoft.value, 0.001);
-      for (let i = 0; i <= 1000; i++) {
-        const x = i / 1000;
-        if (Math.min(Math.abs(x - mid), Math.abs(x - lit)) < 2 * w) continue;
-        const level = low + (middle - low) * smooth(mid - w, mid + w, x) + (high - middle) * smooth(lit - w, lit + w, x);
-        expect(Math.abs(level - rampLevel(hour.ramp, x) * (1 - hour.cloudCover)), `${x}`).toBeLessThan(1 / 255);
+      // From a flat field to a slope that turns quickly from pixel to pixel; past that an edge is a pixel or two wide either way.
+      for (const [perPixel, off] of [[0, 0.07], [0.001, 0.07], [0.003, 0.07], [0.01, 0.15]] as const) {
+        const w = 1.5 * perPixel + 0.0025;
+        const t = Math.max(perPixel, 0.0005);
+        for (let i = 0; i <= 5000; i++) {
+          const x = i / 5000;
+          const level = low + (middle - low) * smooth(mid - w, mid + w, x) + (high - middle) * smooth(lit - w, lit + w, x);
+          const old = (read(x - t) + read(x) + read(x + t)) / 3;
+          expect(Math.abs(level - old), `${perPixel} a pixel, at ${x}`).toBeLessThan(off);
+        }
       }
     }
+    expect(LAND_RAMP_GLSL).toContain('float w = max(1.5 * fwidth(x) + 0.0025, uRampSoft);');
+    expect(LAND_RAMP_GLSL).toContain('ceil(uRampEdges * 256.0 - 0.5) / 256.0');
     // Its three reads are Medium's and up's alone, whose pictures stay as they are.
     expect(LAND_RAMP_GLSL).toMatch(/#ifdef SURFACE_ENV_MAP[\s\S]*texture2D\(uRamp[\s\S]*#else(?:(?!texture)[\s\S])*#endif/);
   });

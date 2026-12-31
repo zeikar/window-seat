@@ -496,15 +496,17 @@ float rampLevel(float x) {
 
 /**
  * {@link RAMP_GLSL} for the land and the water: on Low (without SURFACE_ENV_MAP, water/waterShading.ts) worked out
- * from the ramp's edges and levels, as the surfaces' is (surface.ts), without its three reads. It never differs by more than a rounding.
+ * from the ramp's edges and levels, as the surfaces' is (surface.ts), without its three reads. Each edge lies where
+ * the texture has it, half way between two texels, and is as wide as the filter and the reads make it there.
  */
 export const LAND_RAMP_GLSL = /* glsl */ `
 #ifdef SURFACE_ENV_MAP
 ${RAMP_GLSL}
 #else
 float rampLevel(float x) {
-  float w = max(max(fwidth(x), uRampSoft), 0.001);
-  vec2 over = smoothstep(uRampEdges - w, uRampEdges + w, vec2(x));
+  float w = max(1.5 * fwidth(x) + 0.0025, uRampSoft);
+  vec2 edges = ceil(uRampEdges * ${RAMP_TEXTURE_WIDTH}.0 - 0.5) / ${RAMP_TEXTURE_WIDTH}.0;
+  vec2 over = smoothstep(edges - w, edges + w, vec2(x));
   return uRampLevels.x + dot(uRampLevels.yz - uRampLevels.xy, over);
 }
 #endif
