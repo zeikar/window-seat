@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALLAST_SHOULDER_M, BALLAST_TUFTS, CHUNK_LENGTH, GRASS_CREEP_M, GROUND_TILE_M, MIDDLE_BAND_MIN } from '../config';
+import { PADDY_ROWS } from '../materials';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
@@ -24,6 +25,16 @@ describe('ground material', () => {
     expect(rows).toContain('(vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW');
     expect(rows).toContain('riceLines(row, vLocal.y,');
     expect(shader).toContain(RICE_ROWS_GLSL);
+  });
+
+  it('never lays more than the whole of a rice row over the water, which light water would leave black (#322)', () => {
+    // A young field's strongest tufts add up to more on Low.
+    const { young } = PADDY_ROWS;
+    expect(young.tint + young.line).toBeGreaterThan(1);
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const [held, laid] = ['\n    closed = min(closed, 1.0);', 'color = mix(color, rice, closed);'].map((line) => shader.indexOf(line)) as [number, number];
+    expect(held).toBeGreaterThan(shader.lastIndexOf('float closed = '));
+    expect(laid).toBeGreaterThan(held);
   });
 
   it('stands the rain in a farm track’s wheel ruts, never in patches from side to side of it (#232)', () => {
