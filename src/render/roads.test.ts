@@ -279,7 +279,7 @@ describe('lanes, farm tracks and ditches', () => {
     expect(LANDUSE_TRACK_TOP_M).toBeGreaterThan(CROSSING_ROAD_LIFT_M);
   });
 
-  it('draws them in the middle slot’s own ground mesh, after its strips, the paddies’ levees and the grassy banks, in its one material', () => {
+  it('draws them in the middle slot’s own ground mesh, after the paddies’ levees, its strips and the grassy banks, in its one material: the levees before the water they hide (#327)', () => {
     const look = createLook(GOLDEN_HOUR);
     const kit = createChunkKit(look, getBakedTextures());
     const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
@@ -289,13 +289,14 @@ describe('lanes, farm tracks and ditches', () => {
     const g = slot.ground.geometry;
     const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank').length;
     const quads = landQuads(chunk);
-    // The paddies' levees and the banks, between the strips and the land use (render/parcels.ts, render/banks.ts).
+    // The paddies' levees before the strips, and the banks between those and the land use (render/parcels.ts, render/banks.ts).
     const counter = { count: 0, quad: () => counter.count++ };
     for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
     expect(counter.count).toBeGreaterThan(0);
+    const leveesFirst = counter.count;
     for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'bank') writeBank(counter as unknown as GroundWriter, s, chunk.length);
-    const levees = counter.count;
-    expect(g.drawRange.count / 6).toBe(strips + levees + quads.length);
+    const raised = counter.count;
+    expect(g.drawRange.count / 6).toBe(strips + raised + quads.length);
     expect(slot.ground.material).toBe(kit.groundMaterial);
     // The same quads, after the strips.
     const arrays: GroundArrays = {
@@ -307,8 +308,9 @@ describe('lanes, farm tracks and ditches', () => {
       kind: g.getAttribute('aKind').array as Float32Array,
       shade: g.getAttribute('aShade').array as Float32Array,
     };
-    expect(quadsOf(arrays, strips + levees, strips + levees + quads.length)).toEqual(quads);
-    for (const q of quadsOf(arrays, 0, strips)) expect(q.normal).toEqual([0, 1, 0]);
+    expect(quadsOf(arrays, strips + raised, strips + raised + quads.length)).toEqual(quads);
+    for (const q of quadsOf(arrays, leveesFirst, leveesFirst + strips)) expect(q.normal).toEqual([0, 1, 0]);
+    for (let v = 0; v < 4 * leveesFirst; v++) expect(arrays.kind[v]).toBe(GROUND_KIND.levee);
     // Rebuilt for another chunk, in place.
     const before = g.getAttribute('position').array;
     slot.build(generateChunk(7, 40));

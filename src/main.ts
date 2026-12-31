@@ -243,6 +243,7 @@ engine.scene.add(sky.object, carriage.object);
 // `?view=interior` (e2e and dev builds): the interior close-up reference view.
 if (testable && referenceView(window.location.search) === 'interior') lookAtInterior(engine.camera);
 engine.setWindow(carriage.object, GLASS_TINT);
+carriage.nearestFirst(initialPreset === 'low');
 // The cascades fit the view from the carriage (the engine refits them at every resize), and the
 // train's own shadow comes from a shadow-only body.
 sun.fit(engine.camera);
@@ -391,6 +392,7 @@ const applyPreset = (preset: QualityPreset): void => {
   setTreeQuality(look, preset);
   rain.setQuality(preset);
   posters.setQuality(preset);
+  carriage.nearestFirst(preset === 'low');
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   glassReflection.compile();

@@ -415,6 +415,20 @@ describe('Carriage', () => {
     expect(carriage.light.length()).toBeCloseTo(1, 9);
   });
 
+  it('is drawn from the nearest layer to the wall behind them on Low, where every pixel hidden after it is drawn is dear, and as it comes elsewhere (#327)', () => {
+    const { carriage } = setup();
+    const layers = [carriage.seat, carriage.stainless, carriage.posters, carriage.straps, carriage.panels];
+    expect(layers.map((m) => m.renderOrder)).toEqual([0, 0, 0, 0, 0]);
+    carriage.nearestFirst(true);
+    const orders = layers.map((m) => m.renderOrder);
+    expect([...orders].sort((a, b) => a - b)).toEqual(orders);
+    // Before all the world, whose least is a layer's of the ground or above.
+    expect(Math.max(...orders)).toBeLessThan(0);
+    expect(new Set(orders).size).toBe(orders.length);
+    carriage.nearestFirst(false);
+    expect(layers.map((m) => m.renderOrder)).toEqual([0, 0, 0, 0, 0]);
+  });
+
   it('opens the narrow pane alone: its slim sash bar crosses neither the horizon, the wide pane nor the straps’ handles', () => {
     const { carriage, camera } = setup();
     const w = WINDOW;

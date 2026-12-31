@@ -758,6 +758,9 @@ export function strapX(i: number): number {
   return STRAPS.offset + (place - Math.floor(STRAPS.count / 2)) * STRAPS.spacing;
 }
 
+/** The carriage before all the world, whose own nearest layers have orders between this and 0. */
+const NEAREST_FIRST = 1;
+
 const GLASS_VERTEX = /* glsl */ `
 void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -830,6 +833,7 @@ export class Carriage {
   /** The room's light: the sun through the window and what stainless reflects (light/cabin.ts). */
   readonly cabin: CabinLight;
 
+  private readonly frontToBack: readonly Mesh[];
   /** The ride at the last update. */
   private readonly ridden = { distance: 0, speed: 0, amount: 0 };
 
@@ -894,6 +898,7 @@ export class Carriage {
     strapsOutline.frustumCulled = false;
     this.interior.add(this.panels, this.seat, this.stainless, this.posters, this.straps);
     this.interior.add(stainlessOutline, strapsOutline);
+    this.frontToBack = [this.seat, this.stainless, this.posters, this.straps, this.panels, strapsOutline, stainlessOutline];
     this.glass = glassMesh();
     this.ended = [this.panels, this.seat, this.stainless, this.posters].map(({ geometry }) => ({ geometry, ordinary: geometry.drawRange.count }));
 
@@ -950,6 +955,14 @@ export class Carriage {
   /** Hang the advertisements printed in `texture` (posters/Posters.ts). */
   hangPosters(texture: Texture): void {
     this.posters.material.uniforms.uMap!.value = texture;
+  }
+
+  /**
+   * Draw what stands nearest first, or in whatever order three.js comes upon it. On Low the wall is not lit under the bench, the poles and the posters, nor the
+   * outlines' hulls under what they are drawn round: a seventh of what the carriage costs a software renderer. The other presets keep their pictures to the last bit.
+   */
+  nearestFirst(on: boolean): void {
+    this.frontToBack.forEach((mesh, i) => (mesh.renderOrder = on ? i - this.frontToBack.length - NEAREST_FIRST : 0));
   }
 
   /** Draw the wall, the bench and all along them out to a wide window's sides, or only as far as an ordinary one sees. */

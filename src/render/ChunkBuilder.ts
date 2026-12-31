@@ -206,6 +206,8 @@ export const FAR_CHUNK_LENGTH = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 /** The trees' cards: after what is solid, before the slopes and the land they stand on. */
 export const TREE_RENDER_ORDER = 0.1;
 export const GROUND_RENDER_ORDER = 0.25;
+/** The embankment lies below what one sees of the fields: they stand before it wherever the two overlap in the view, and hide it. */
+const EMBANKMENT_RENDER_ORDER = 0.26;
 export const FAR_RENDER_ORDER = 0.5;
 
 /**
@@ -410,7 +412,7 @@ export class NearSlot {
     for (let q = 0; q < MAX_TROUGHS * 2; q++) float32(ground, 'aShade').fill(q % 2 === 0 ? 0.9 : 0.15, bank + q * 4, bank + q * 4 + 4);
     this.ground = new Mesh(ground, kit.groundMaterial);
     this.ground.name = 'embankment';
-    this.ground.renderOrder = GROUND_RENDER_ORDER;
+    this.ground.renderOrder = EMBANKMENT_RENDER_ORDER;
     const index = ground.index as BufferAttribute;
     index.setUsage(DynamicDrawUsage);
     this.groundIndex = (index.array as Uint16Array | Uint32Array).slice();
@@ -607,17 +609,17 @@ export class MiddleSlot {
   build(chunk: ChunkDescription): void {
     const g = this.ground.geometry;
     const w = this.writer;
-    // The strips, each one quad (no more than the strips' share of the pool), then the paddies'
-    // levees, then the lanes, farm tracks and ditches, on the same ground.
+    // The paddies' levees before the water they hide, whose every pixel is dear; then the strips, each one quad (no more than the
+    // strips' share of the pool), then the lanes, farm tracks and ditches, on the same ground.
     w.count = 0;
-    w.capacity = MAX_GROUND_STRIPS;
+    w.capacity = MAX_LEVEE_QUADS;
+    for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'paddy') writeLevees(w, strip, chunk.length);
+    w.capacity = w.count + MAX_GROUND_STRIPS;
     for (const strip of chunk.middle.groundStrips) {
       const draw = this.coverDraw[strip.cover];
       // A cover drawn by its own layer leaves no strip here, and a bank is raised, below.
       if (draw !== 'none' && draw !== 'bank') writeStrip(w, strip, groundKind(draw));
     }
-    w.capacity = w.count + MAX_LEVEE_QUADS;
-    for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'paddy') writeLevees(w, strip, chunk.length);
     w.capacity = w.count + MAX_BANK_QUADS;
     for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'bank') writeBank(w, strip, chunk.length);
     w.capacity = w.count + MAX_LAND_QUADS;
