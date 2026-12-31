@@ -288,6 +288,9 @@ test('the settings menu picks the quality, moves by the arrows and persists the 
   }
   await page.keyboard.press('ArrowRight');
   await expect(item('medium')).toBeFocused();
+  // Alt and Left is the browser's way back, and not the menu's.
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(item('medium')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowDown');
   await expect(item('medium')).toBeFocused();

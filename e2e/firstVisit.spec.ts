@@ -80,10 +80,11 @@ test.describe('on a phone', () => {
         if (!document.querySelector('#first[data-passed]')) return;
         watch.disconnect();
         const { x, y, width, height } = document.querySelector('#sound-note')!.getBoundingClientRect();
-        const under = document.elementFromPoint(x + width / 2, y + height / 2) as HTMLElement;
+        const at = () => document.elementFromPoint(x + width / 2, y + height / 2) as HTMLElement;
+        const under = at();
         const before = localStorage.getItem('window-seat.sound');
         under.click();
-        Object.assign(window, { __pressed: { id: under.id, height, before } });
+        Object.assign(window, { __pressed: { id: under.id, height, before, then: at().id } });
       });
       watch.observe(document, { attributes: true, subtree: true });
     });
@@ -91,10 +92,12 @@ test.describe('on a phone', () => {
     await page.route(/RideSound/, () => {});
     await page.goto(FROZEN);
     await pictured(page);
-    expect(await page.evaluate(() => (window as unknown as { __pressed: unknown }).__pressed)).toEqual({ id: 'sound-note', height: 44, before: null });
+    // They have done their part: a second press, while they fade, is not theirs and doesn't turn it off again.
+    const pressed = await page.evaluate(() => (window as unknown as { __pressed: { then: string } }).__pressed);
+    expect(pressed).toMatchObject({ id: 'sound-note', height: 44, before: null });
+    expect(pressed.then).not.toBe('sound-note');
     await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
-    // They have done their part, and don't turn it off again.
     await expect(page.locator('#sound-note')).toBeHidden();
   });
 

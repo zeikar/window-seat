@@ -1271,7 +1271,8 @@ export function installControls(options: ControlsOptions): Controls {
       return true;
     }
     const index = menuItems.indexOf(doc.activeElement as HTMLButtonElement);
-    const target = menuFocusTarget(event.key, index, menuItems.length);
+    // With Alt or Cmd, Left is the browser's own way back a page.
+    const target = event.ctrlKey || event.metaKey || event.altKey ? null : menuFocusTarget(event.key, index, menuItems.length);
     if (target !== null) {
       event.preventDefault();
       menuItems[target]?.focus();
