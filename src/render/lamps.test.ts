@@ -1,8 +1,9 @@
-import { type InstancedMesh, Raycaster, Vector3, type ShaderMaterial } from 'three';
+import { Color, type InstancedMesh, Raycaster, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, HUT, LOOP_TRACK_SPACING_M } from '../config';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { REFERENCE_VIEWS } from '../referenceViews';
+import { generateChunk } from '../world/generate';
 import { generateHamletEdges } from '../world/hamletEdges';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
@@ -86,6 +87,49 @@ describe('the lamps’ light (#139)', () => {
       world.dispose();
     }
     expect(lit).toBeGreaterThan(2);
+  });
+
+  it('by night brings the ground before a row of vending machines up by little more than before one, and as cold, by a street lamp or not (#333)', () => {
+    const linear = (hex: number): number[] => new Color(hex).toArray();
+    const ambient = linear(NIGHT.ambient);
+    const shade = linear(NIGHT.shadowTint).map((c, k) => c + ambient[k]!);
+    shade[0] = Math.max(shade[0]!, 0.52 * shade[1]!);
+    const colours = Object.values(LAMP_LIGHTS).map(linear);
+    // What a set of pools multiplies the ground at (x, z) by, a colour each, as the glow's shader and its blending have it: each times all before it.
+    const brought = (pools: readonly number[][], x: number, z: number): number[] =>
+      [0, 1, 2].map((k) =>
+        pools.reduce((all, l) => {
+          const e = Math.max(1 - 1.08 * (((x - l[12]!) / (1.25 * l[0]!)) ** 2 + ((z - l[14]!) / (1.25 * l[1]!)) ** 2), 0);
+          return all * (1 + (0.88 * l[8]! * e * e * (0.35 + 0.65 * e * e) * colours[l[3]! % 16]![k]!) / shade[k]!);
+        }, 1));
+    const kind = (name: string): number => Object.keys(LAMP_LIGHTS).indexOf(name);
+    const one = brought([[2.6, 2.6, 0, kind('vending'), 0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 1]], 0, 0);
+    let [machines, rows, byLamp] = [0, 0, 0];
+    // Rows of one, two and three, side-on and facing the line, alone and by a lamp.
+    for (const [seed, at] of [[11, 2700], [11, 5455], [37, 2434]] as const) {
+      const { world, meshes } = lamps(NIGHT, at, seed);
+      // All along the line: a row's pool may lie past its chunk's end.
+      const starts = meshes('lamp-pools').map((mesh) => CHUNK_LENGTH * Math.round((at - mesh.getWorldPosition(new Vector3()).x) / CHUNK_LENGTH));
+      const pools = meshes('lamp-pools').flatMap((mesh, i) => lights([mesh]).map((l) => (l[12]! += starts[i]!, l))).filter((l) => Math.floor(l[3]! / 16) === GLOW.pool && [kind('street'), kind('vending')].includes(l[3]! % 16));
+      for (const m of starts.flatMap((start) => generateChunk(seed, start / CHUNK_LENGTH).middle.vendingMachines.map((v) => ({ ...v, x: start + v.x })))) {
+        machines++;
+        for (const out of [0.6, 1.3, 2]) {
+          const ground = brought(pools, m.x + Math.sin(m.rotation) * out, -m.lateral + Math.cos(m.rotation) * out);
+          const where = `${out} m before ${m.x.toFixed(1)}, ${m.lateral.toFixed(1)} m out`;
+          for (const k of [0, 1, 2]) expect(ground[k]! / one[k]!, where).toBeLessThan(2.25);
+          expect(ground[0]! / ground[2]! / (one[0]! / one[2]!), where).toBeLessThan(1.25);
+          // And lit it is still.
+          if (out === 1.3) expect(ground[1]! / one[1]!, where).toBeGreaterThan(0.95);
+        }
+      }
+      // Those of the villages: a platform's lies higher.
+      rows += pools.filter((l) => l[3]! % 16 === kind('vending') && l[13]! < 0.5).length;
+      byLamp += pools.filter((l) => l[3]! % 16 === kind('street') && l[0]! < 6).length;
+      world.dispose();
+    }
+    expect(rows).toBeGreaterThan(10);
+    expect(machines).toBeGreaterThan(rows);
+    expect(byLamp).toBeGreaterThan(5);
   });
 
   it('lies in strokes in the flooded paddies before the windows, straight under them and within the water (#305)', () => {

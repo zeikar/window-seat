@@ -1,5 +1,5 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M } from '../config';
+import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import { COAST_PART_SIZE, type CoastPartKind, harbourLights } from '../world/coastFeatures';
@@ -7,7 +7,7 @@ import { farVillageAt, type FarVillage } from '../world/farVillages';
 import type { ChunkDescription } from '../world/generate';
 import { STREET_LAMP, streetLamps } from '../world/lamps';
 import type { StationProp } from '../world/stations';
-import { generateVillage, type House } from '../world/villages';
+import { generateVillage, type House, type VendingMachine } from '../world/villages';
 import { trackRise } from '../world/rise';
 import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { frontMoment } from './houseMesh';
@@ -211,6 +211,67 @@ function writeStrokes(chunk: ChunkDescription, halos: GlowWriter, lamps: readonl
   for (const h of far?.houses ?? []) if (h.x >= start && h.x < start + length) lit({ ...h, x: h.x - start });
 }
 
+/** How far round a street lamp its pool reaches at dusk (m); and with vending machines nearer than `by`, what share of the way off from them, and of the way there it may reach. */
+const STREET_POOL = { reach: 6, by: 9, aside: 0.25, upTo: 0.62 } as const;
+/** How far round the spot before a vending machine its pool does, how strong it is, and by what share stronger for each metre a row is longer than one. */
+const VENDING_POOL = { reach: 2.6, strength: 0.55, more: 0.6 } as const;
+
+/** Vending machines side by side: the line before their fronts that their light falls about, between the middles of its two ends (chunk-local, m; z = −lateral). */
+interface VendingRow {
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
+  /** When the first of them comes on. */
+  readonly on: number;
+}
+
+/**
+ * The chunk's rows of machines, and those just past its ends. Pools multiply one another: three of them, one a machine, come to
+ * hundreds of times the night's ground, and in its poorest colour the most, so the cold white burns out as gold (#333). So a row has one.
+ */
+function vendingRows(chunk: ChunkDescription): VendingRow[] {
+  const { seed, start, length, middle } = chunk;
+  const machines: Pick<VendingMachine, 'x' | 'lateral' | 'rotation'>[] = [];
+  // A row may stand across the chunk's end, and one past it by a lamp of its own.
+  const beside = (from: number): void => {
+    for (const m of generateVillage(seed, start + from, start + from + STREET_POOL.by).vendingMachines) machines.push({ ...m, x: m.x + from });
+  };
+  beside(-STREET_POOL.by);
+  machines.push(...middle.vendingMachines);
+  beside(length);
+  const out: { x0: number; x1: number; z0: number; z1: number; on: number; rotation: number }[] = [];
+  for (const m of machines) {
+    const before = VILLAGE_VENDING_DEPTH_M / 2 + 0.9;
+    const x = m.x + Math.sin(m.rotation) * before;
+    const z = -m.lateral + Math.cos(m.rotation) * before;
+    // By its chunk, as its front has it.
+    const on = vendingMoment(m.x - length * Math.floor(m.x / length), -m.lateral);
+    const row = out.find((r) => r.rotation === m.rotation && Math.hypot(Math.max(r.x0 - x, x - r.x1, 0), Math.max(r.z0 - z, z - r.z1, 0)) < 1.1 * VILLAGE_VENDING_WIDTH_M);
+    if (!row) out.push({ x0: x, x1: x, z0: z, z1: z, on, rotation: m.rotation });
+    else Object.assign(row, { x0: Math.min(row.x0, x), x1: Math.max(row.x1, x), z0: Math.min(row.z0, z), z1: Math.max(row.z1, z), on: Math.min(row.on, on) });
+  }
+  return out;
+}
+
+/**
+ * Where a street lamp at (x, z) throws its pool, and how far round. By a row of vending machines it lies off to the row's other side and ends before it:
+ * on that ground the machines' own cold white is the stronger light, and two pools there would come to more than both.
+ */
+function streetPool(x: number, z: number, rows: readonly VendingRow[]): { x: number; z: number; reach: number } {
+  const away = (r: VendingRow, px: number, pz: number): [number, number] => [px - Math.min(Math.max(px, r.x0), r.x1), pz - Math.min(Math.max(pz, r.z0), r.z1)];
+  let [dx, dz, d] = [0, 0, STREET_POOL.by as number];
+  for (const r of rows) {
+    const [ax, az] = away(r, x, z);
+    const far = Math.hypot(ax, az);
+    if (far < d) [dx, dz, d] = [ax, az, far];
+  }
+  if (d === STREET_POOL.by) return { x, z, reach: STREET_POOL.reach };
+  const aside = (STREET_POOL.aside * (STREET_POOL.by - d)) / Math.max(d, 0.01);
+  const at = { x: x + dx * aside, z: z + dz * aside };
+  return { ...at, reach: rows.reduce((least, r) => Math.min(least, STREET_POOL.upTo * Math.hypot(...away(r, at.x, at.z))), STREET_POOL.reach as number) };
+}
+
 function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter): void {
   const inWater: { light: LampLight; on: number; x: number; y: number; z: number; w: number }[] = [];
   const streak = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number): void => {
@@ -225,13 +286,15 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   // What only wet ground shows, written once all the rest is.
   const wet: (() => void)[] = [];
 
+  const rows = vendingRows(chunk);
   for (const l of streetLamps(chunk)) {
     const { height } = l;
     const { reach } = STREET_LAMP[l.mount];
     const x = l.x + Math.sin(l.rotation) * reach;
     const z = -l.lateral + Math.cos(l.rotation) * reach;
     halos.add(GLOW.halo, 'street', l.moment, x, height - 0.03, z + 0.25, 1.1, 1.1, 1);
-    pools.add(GLOW.pool, 'street', l.moment, x, OVER_M, z, 6, 6, 0.75);
+    const pool = streetPool(x, z, rows);
+    pools.add(GLOW.pool, 'street', l.moment, pool.x, OVER_M, pool.z, pool.reach, pool.reach, 0.75);
     streak('street', l.moment, x, height, z, 0.35, 0.35);
     // And by night the hedge or the wall behind a lane's lamp, up to its top and no farther along than it runs: nothing is lit through the square but that.
     if (l.mount !== 'post') continue;
@@ -239,12 +302,16 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     if (lit) pools.add(GLOW.wall, 'street', l.moment, x, lit.height / 2, -lit.lateral0 + LAMP_LIT.before, LAMP_LIT.w, lit.height / 2, LAMP_LIT.strength, [lit.x0, lit.x1, -1e6, 1e6], 0, 0, 'night');
   }
 
+  // A row's one pool: longer by as much as the row is, and a little stronger for every machine more.
+  for (const { x0, x1, z0, z1, on } of rows) {
+    const x = (x0 + x1) / 2;
+    const [w, h] = [(x1 - x0) / 2, (z1 - z0) / 2];
+    if (x >= 0 && x < chunk.length) pools.add(GLOW.pool, 'vending', on, x, OVER_M, (z0 + z1) / 2, VENDING_POOL.reach + w, VENDING_POOL.reach + h, VENDING_POOL.strength * (1 + VENDING_POOL.more * 2 * Math.max(w, h)));
+  }
   for (const m of chunk.middle.vendingMachines) {
     const on = vendingMoment(m.x, -m.lateral);
     const front = VILLAGE_VENDING_DEPTH_M / 2;
-    const [sin, cos] = [Math.sin(m.rotation), Math.cos(m.rotation)];
-    pools.add(GLOW.pool, 'vending', on, m.x + sin * (front + 0.9), OVER_M, -m.lateral + cos * (front + 0.9), 2.6, 2.6, 0.55);
-    if (cos > 0.5) {
+    if (Math.cos(m.rotation) > 0.5) {
       halos.add(GLOW.wall, 'vending', on, m.x, VILLAGE_VENDING_HEIGHT_M * 0.6, -m.lateral + front + 0.3, 1.9, 1.7, 0.12);
       streak('vending', on, m.x, 1.2, -m.lateral, 0.6, 0.3);
     }
