@@ -58,6 +58,8 @@ const viewHalf = (out: number): number => Math.min(VIEW_HALF_WIDTH_TAN, HILL_WOO
 /** Within the tunnel the window shows its wall. */
 const walled = (eye: number, length: number): boolean => eye > 6 && eye < length - 6;
 
+const clamp = (x: number, a: number, b: number): number => Math.min(Math.max(x, a), b);
+
 /** Whether a tree at `u` m from the entrance is ever in view from the train: not behind the hill, nor above the window. */
 function seen(hill: TunnelHill, u: number, lateral: number, ground: number, top: number): boolean {
   const length = hill.x1 - hill.x0;
@@ -106,13 +108,14 @@ export function generateHillWoods(seed: number, start: number, length: number): 
         if (x < 0 || x >= length || ground < HILL_WOODS.bankFootM * (young ? 0.6 : 1) || ground - CAMERA_HEIGHT > (lateral + EYE_OUT) * VIEW_UP_TAN) continue;
         trees.push({ kind: young ? 'broadleaf' : 'bush', x, lateral, height, crown, rotation: r(5) * Math.PI * 2, ground, rank: young ? Math.min((k >> 1) / 5, 0.9) : (k >> 2) / 4 });
         if (!young) continue;
-        // Its foot, in a mound before it on the ground there, no higher than where the trunk ends.
-        const low = UNDERGROWTH.heightM[0] + 0.5 + 0.8 * r(6);
+        // Its foot, in a mound close before it on the slope there, high enough to hide where the slope cuts the trunk.
+        const low = UNDERGROWTH.heightM[0] + 1.2 + 0.8 * r(6);
         const wide = low * (UNDERGROWTH.crown[0] + (UNDERGROWTH.crown[1] - UNDERGROWTH.crown[0]) * r(7));
-        const beside = Math.max(lateral - 1, PORTAL_FACE_LATERAL + 0.3);
+        const beside = Math.max(lateral - 0.4, PORTAL_FACE_LATERAL + 0.3);
         const sits = at(u, beside);
-        const sinks = sits - Math.min(at(u - 0.6 * wide, beside), at(u + 0.6 * wide, beside));
-        trees.push({ kind: 'bush', under: true, x, lateral: beside, height: low, crown: wide, rotation: r(8) * Math.PI * 2, ground: Math.max(Math.min(sits - Math.min(sinks, 0.45 * low), ground), sits - 0.45 * low) - 0.05 * low, rank: Math.min((k >> 1) / 5, 0.9) });
+        const [before, after] = [at(u - 0.6 * wide, beside), at(u + 0.6 * wide, beside)];
+        const slope = clamp((after - before) / (1.2 * wide), -HILL_WOODS.steepest, HILL_WOODS.steepest);
+        trees.push({ kind: 'bush', under: true, x, lateral: beside, height: low, crown: wide, rotation: r(8) * Math.PI * 2, ground: sits - clamp(sits - Math.min(before, after, ground), 0.1 * low, 0.52 * low), slope, rank: Math.min((k >> 1) / 5, 0.9) });
       }
     }
     // Plant one with its trunk at `u`, `lateral`, if it stands on the hill and the train can see it.
@@ -126,10 +129,11 @@ export function generateHillWoods(seed: number, start: number, length: number): 
       // A card is flat and the slope is not: it is let in as far as the ground falls away under its foot, a mound's its whole width,
       // but never past half its height.
       const half = crown * (tree.under ? 0.85 : HILL_WOODS.seat);
-      const fall = ground - Math.min(ground, Math.max(at(u - half, lateral), -0.3), Math.max(at(u + half, lateral), -0.3));
-      const foot = ground - Math.min(fall, 0.5 * height) - 0.04 * height;
+      const [before, after] = [Math.max(at(u - half, lateral), -0.3), Math.max(at(u + half, lateral), -0.3)];
+      const foot = ground - Math.min(ground - Math.min(ground, before, after), 0.5 * height) - 0.04 * height;
       if (!seen(hill, u, lateral, foot, foot + height)) return false;
-      trees.push({ ...tree, x, lateral, height, crown, rotation: turn * Math.PI * 2, ground: foot, rank });
+      const slope = clamp((after - before) / (2 * half), -HILL_WOODS.steepest, HILL_WOODS.steepest);
+      trees.push({ ...tree, x, lateral, height, crown, rotation: turn * Math.PI * 2, ground: foot, ...(tree.under ? { slope } : null), rank });
       return true;
     };
     const mound = (low: number, a: number, b: number): [height: number, crown: number] => {
@@ -157,11 +161,11 @@ export function generateHillWoods(seed: number, start: number, length: number): 
           const shape = TREE_SHAPES[kind];
           const height = (shape.minHeight + (shape.maxHeight - shape.minHeight) * r(4)) * (0.6 + 0.4 * smooth(0, 24, lateral - PORTAL_FACE_LATERAL));
           const crown = height * shape.crown;
-          // Undergrowth at its foot, so that no trunk ends in the open.
+          // Undergrowth at its foot, so that no trunk ends in the open: one close before it, high enough to hide it where the slope falls away before that, and one beside.
           if (plant({ kind }, height, crown, u, lateral, r(5), rank, ground)) {
             for (let k = 0; k < (kind === 'broadleaf' || far < 0.5 ? 2 : 1); k++) {
-              const [h, c] = mound(UNDERGROWTH.heightM[0] + 0.5, r(24 + k), r(32 + k));
-              plant({ kind: 'bush', under: true }, h, c, u + (k === 0 ? r(40) - 0.5 : r(41) < 0.5 ? -c : c), lateral - 0.8 - 0.4 * r(48 + k), r(56 + k), rank);
+              const [h, c] = mound(UNDERGROWTH.heightM[0] + (k === 0 ? 1 : 0.5), r(24 + k), r(32 + k));
+              plant({ kind: 'bush', under: true }, h, c, u + (k === 0 ? 0.6 * r(40) - 0.3 : r(41) < 0.5 ? -c : c), lateral - (k === 0 ? 0.3 : 0.8) - 0.2 * r(48 + k), r(56 + k), rank);
             }
           }
         } else if (full > 0.5 && r(16) < HILL_WOODS.scrub) {

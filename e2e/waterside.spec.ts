@@ -82,8 +82,8 @@ test('frozen on a bridge, the lower part of the window shows the river below', a
     expect(p[2], `water ${p}`).toBeGreaterThan(p[1]);
     expect(p[0] + p[1] + p[2], `water ${p}`).toBeGreaterThan(300);
   }
-  // Out to the sides, beyond the gravel, the valley's meadow is green.
-  const [meadow] = await pixels(page, [[0.12, 0.6]]);
+  // Out to the sides, beyond the gravel and its reeds, the valley's meadow is green.
+  const [meadow] = await pixels(page, [[0.12, 0.52]]);
   expect(meadow![1], `meadow ${meadow}`).toBeGreaterThan(meadow![2]);
 
   const shot = await page.screenshot({ path: testInfo.outputPath('seed-7-bridge.png') });

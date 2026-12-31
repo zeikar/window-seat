@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { RIVER_VALLEY_SIDE_M } from '../config';
 import { chunkStart, generateChunk } from './generate';
 import { featuresIn } from './line';
 import { channelEdges, riverValley, valleyHeight, valleyReach, waterHeight, whiteWater } from './river';
 import { layRiverside, RIVER_PART_KINDS } from './riverside';
+
+/** The share of the plants along a river that Low draws (render/quality.ts, banks). */
+const LOW = 0.28;
 
 /** The first rivers of some seeds. */
 const VALLEYS = [1, 2, 4, 5, 7, 8].flatMap((seed) => featuresIn(seed, 0, 60_000).filter((f) => f.kind === 'bridge').slice(0, 5).map((f) => ({ seed, v: riverValley(seed, f) })));
@@ -51,6 +55,36 @@ describe('what lies along a river (#197)', () => {
       const [e0, e1] = channelEdges(v, lateral);
       expect(parts.filter((p) => p.kind === 'weir-end').map((p) => p.x)).toEqual([expect.closeTo(e0, 0), expect.closeTo(e1, 0)]);
     }
+  });
+
+  it('breaks the edge of the step beside a weir with plants and stones, on Low too, and leaves the weir clear (#332)', () => {
+    let brows = 0;
+    let bare = 0;
+    let long = 0;
+    for (const { seed, v } of VALLEYS) {
+      if (!v.weir) continue;
+      const { lateral } = v.weir;
+      const { parts, plants } = layRiverside(seed, v);
+      const edges = channelEdges(v, lateral);
+      // What stands on the face or at its foot and is higher than its edge; on the gravel, any stone by it.
+      const over = plants.filter((t) => t.rank! < LOW && t.lateral < lateral + 0.3 && t.lateral > lateral - 2.5 && t.ground! + t.height > valleyHeight(v, t.x, lateral + 0.1) + 0.1);
+      const covers: [number, number][] = [...over.map((t): [number, number] => [t.x - t.crown, t.x + t.crown]), ...parts.filter((p) => p.kind.startsWith('boulder') && Math.abs(p.lateral - lateral) < 2.5).map((p): [number, number] => [p.x - p.scale, p.x + p.scale])];
+      for (const [from, to] of [[v.x0 + 0.35 * RIVER_VALLEY_SIDE_M, edges[0]], [edges[1], v.x1 - 0.35 * RIVER_VALLEY_SIDE_M]] as const) {
+        if (to - from < 10) continue;
+        brows++;
+        let at = from;
+        for (const [a, b] of [...covers.filter(([a, b]) => b > from && a < to).sort((p, q) => p[0] - q[0]), [to, to] as const]) {
+          long = Math.max(long, a - at);
+          bare += Math.max(a - at, 0) / (to - from);
+          at = Math.max(at, b);
+        }
+      }
+      for (const t of over) if (t.verge !== 'reeds') expect(t.x < edges[0] || t.x > edges[1], `${seed}, ${t.x}`).toBe(true);
+    }
+    expect(brows).toBeGreaterThan(8);
+    // A few strides at the most without anything, and far less than half of it in all.
+    expect(long).toBeLessThan(12);
+    expect(bare / brows).toBeLessThan(0.4);
   });
 
   it('is shared out between the chunks a valley lies in, each thing in one', () => {

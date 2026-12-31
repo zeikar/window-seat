@@ -1,4 +1,4 @@
-import { RIVER_LOOK, RIVER_REEDS, RIVER_STONES, RIVER_TREES, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, RIVER_WEEDS, VERGE_PLANT_WIDE, WOOD_CARDS } from '../config';
+import { RIVER_BROW, RIVER_LOOK, RIVER_REEDS, RIVER_STONES, RIVER_TREES, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, RIVER_WEEDS, VERGE_PLANT_WIDE, WOOD_CARDS } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
 import type { Tree } from './forests';
 import type { FootprintSource } from './gauge';
@@ -43,6 +43,9 @@ const SALT_REED_RUN = 0x8819;
 const SALT_WEED = 0x8821;
 const SALT_WEED_EACH = 0x8841;
 const SALT_TREE = 0x8851;
+const SALT_BROW = 0x8901;
+const SALT_BROW_RUN = 0x8941;
+const SALT_BROW_STONE = 0x8961;
 
 interface Riverside {
   readonly parts: RiverPart[];
@@ -141,6 +144,40 @@ export function layRiverside(seed: number, v: RiverValley): Riverside {
       if (into < bar + 0.4 || into > bar + room || lateral < 14) continue;
       const height = between(RIVER_WEEDS.heightM[kind], r(3)) * (1 - 0.4 * far * far);
       plant({ kind: 'bush', verge: kind }, from(side, lateral, into), lateral, height, (height * VERGE_PLANT_WIDE[kind]) / 2.12, r(4), i / RIVER_WEEDS.each);
+    }
+  }
+  // Where the floor steps up beside a weir, its brow is overgrown in clumps, so that no straight
+  // edge runs over the valley (#332); on the gravel, stones have come out of it. The weir between its ends stays clear.
+  if (v.weir) {
+    const { lateral: brow } = v.weir;
+    const { pitchM, everyM, from: bare, alone, heightM, stoneM, stones } = RIVER_BROW;
+    const edges = channelEdges(v, brow);
+    for (const side of [0, 1] as const) {
+      const bar = barWidth(v, side, brow);
+      const room = (side === 0 ? edges[0] - v.x0 : v.x1 - edges[1]) - 0.35 * RIVER_VALLEY_SIDE_M;
+      let k = 0;
+      let since = 0;
+      for (let into = bar + 0.5; into < room; into += pitchM) {
+        const r = own(SALT_BROW + 32 * side, k++);
+        const full = valueNoise1D(seed, SALT_BROW_RUN + v.id * 2 + side, into / everyM) - bare;
+        // Between two clumps a plant by itself, before the edge runs on bare too far: at every preset.
+        if (full <= 0 && ++since < alone) continue;
+        since = 0;
+        const kind = r(1) < 0.55 ? 'weeds' : r(1) < 0.8 ? 'kudzu' : 'susuki';
+        const height = between(heightM[kind], r(2)) * (0.75 + 0.25 * Math.min(Math.max(full * 5, 0), 1));
+        // Most just under the edge, so that they stand over it, not on it as on a shelf; the rest at the face's foot.
+        const lateral = brow - (full <= 0 || r(3) < 0.7 ? RIVER_LOOK.weir.runM * (0.1 + 0.5 * r(4)) : RIVER_LOOK.weir.runM + 0.1 + 0.5 * r(4));
+        plant({ kind: 'bush', verge: kind }, from(side, lateral, into + (r(5) - 0.5) * pitchM), lateral, height, (height * VERGE_PLANT_WIDE[kind]) / 2.12, r(6), full <= 0 ? 0 : 0.4 * r(7));
+      }
+      k = 0;
+      for (let into = 1.2; into < bar; into += stoneM) {
+        const r = own(SALT_BROW_STONE + 16 * side, k++);
+        if (r(1) > stones) continue;
+        const lateral = brow + (r(2) < 0.6 ? 0.3 : -RIVER_LOOK.weir.runM - 0.7 * r(3));
+        const x = from(side, lateral, into + (r(4) - 0.5) * stoneM);
+        const scale = 0.3 + 0.55 * r(5) ** 2;
+        parts.push({ kind: r(6) < 0.5 ? 'boulder-a' : 'boulder-b', x, lateral, y: valleyHeight(v, x, lateral) - 0.25 * scale, rotation: r(7) * Math.PI * 2, scale });
+      }
     }
   }
   // The bank's trees: willows out on the floor, or a clump of bamboo or two on the valley's side.

@@ -1532,11 +1532,15 @@ export const RIVER_LOOK = {
 } as const;
 /**
  * What lies and grows along a river (world/riverside.ts): its boulders, how many, where and how big; its reeds, in
- * runs along the water; the rough grass on the valley's floor; and which rivers' banks have willows or bamboo.
+ * runs along the water; the rough grass on the valley's floor; and which rivers' banks have willows or bamboo. By a weir
+ * the whole floor steps up with the water, in one straight line (world/river.ts, floorHeight): what breaks its edge
+ * (`RIVER_BROW`) is a plant every `pitchM` wherever a noise `everyM` long is over `from`, one by itself at every `alone`th
+ * place between, and on the gravel a stone at a share (`stones`) of the places `stoneM` apart.
  */
 export const RIVER_STONES = { count: [26, 54], lateral: [19, 105], scale: [0.3, 1.7] } as const;
 export const RIVER_REEDS = { pitchM: 1.25, lateral: [18, 112], heightM: [1.5, 2.5], run: { everyM: 13, from: 0.62, lush: 0.3 } } as const;
 export const RIVER_WEEDS = { patches: [38, 50], each: 18, acrossM: [5, 15], deep: 0.16, lateral: [17, 110], heightM: { weeds: [1, 1.9], reeds: [1.5, 2.4], susuki: [1.5, 2.3], kudzu: [0.9, 2] } } as const;
+export const RIVER_BROW = { pitchM: 1.1, everyM: 6, from: 0.28, alone: 4, heightM: { weeds: [1, 1.7], kudzu: [1, 1.6], susuki: [1.3, 2] }, stoneM: 1.5, stones: 0.75 } as const;
 export const RIVER_TREES = { willow: 0.5, bamboo: 0.3, lateral: [38, 100] } as const;
 /** Where the valley has levelled out, the water lies this far above the far plain (m). */
 export const RIVER_WATER_LIFT_M = 0.08;
@@ -2480,12 +2484,13 @@ export const TUNNEL_HILL_SINK_M = 1;
  * band of scrub at its foot runs (`footM`); the bushes over the wing wall beside a portal's
  * face and the young trees behind it (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
  * a tree is let into the slope for (`seat`), and how many of them nearer the eye its card is drawn, clear
- * of the slope (`clearOfSlope`); and how far to the side the train can see (a tangent, to a
- * 21:9 window's edge).
+ * of the slope at its top (`clearOfSlope`); how steeply at most a mound's shade follows the slope along the line
+ * (`steepest`, m/m), and how much higher its leaves end at its sides than under its middle (`round`, of its height);
+ * and how far to the side the train can see (a tangent, to a 21:9 window's edge).
  */
 export const HILL_WOODS = {
   pitchM: 4.4, share: [0.95, 0.55], edgeM: [0.2, 2.2], topsM: 7.5, shade: 0.6, clearM: 0.6, cedar: 0.6, standM: 26,
-  scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, viewTan: 1.15,
+  scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, steepest: 0.4, round: 0.32, viewTan: 1.15,
 } as const;
 /**
  * Far ridges in the mountain biome, round every tunnel: each layer, nearest first, rises by this

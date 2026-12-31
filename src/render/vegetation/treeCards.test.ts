@@ -1,6 +1,6 @@
 import { DataArrayTexture, ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
+import { CHUNK_LENGTH, FAR_CHUNK_SPAN, HILL_WOODS, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { BAY_LOOKS, coastFeaturesIn } from '../../world/coastFeatures';
 import { farVillageFrom } from '../../world/farVillages';
@@ -197,6 +197,27 @@ describe('the painted trees (#136)', () => {
     expect(shade(6)).toBeLessThan(0.4 * 6);
     // Never so low as to be read as a tree's that is no tall card (VERTEX, c.y).
     expect(shade(3)).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it('end round and leaf by leaf where a mound stands on a hill’s slope, and as painted on level ground; a tree’s foot is as deep as it stands (#332)', () => {
+    const middle = (tree: Tree): number[] => {
+      const pick = pickTree(tree, 7, 400, pictures, newPick());
+      const out = new Float32Array(16);
+      putCard(tree, pick, pictures[pick.leaves]!, atlas, TREE_CARDS.bulge, 0, out, 0);
+      return [...out.slice(8, 11)];
+    };
+    const mound: Tree = { kind: 'bush', under: true, x: 12, lateral: 30, height: 2, crown: 1.8, rotation: 0 };
+    const [slope, at, round] = middle({ ...mound, slope: -0.25 });
+    expect([slope, round]).toEqual([-0.25, expect.closeTo(HILL_WOODS.round)]);
+    // Told by its middle from every tree, which the shader reads a bulge of.
+    expect(at).toBeLessThan(0.5);
+    expect(middle(mound)[2]).toBe(0);
+    for (const kind of ['broadleaf', 'cedar'] as const) expect(middle({ ...mound, kind, under: undefined, height: 9 })[1]).toBeGreaterThan(0.5);
+
+    const { vertexShader, fragmentShader } = createTreeCardMaterials(createLook(GOLDEN_HOUR), { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 }).card;
+    // Drawn as if nearer the eye at its top alone: the slope hides what is let into it.
+    expect(vertexShader).toContain('if (c.y > 0.5) nearer *= at.y;');
+    expect(fragmentShader).toContain('if (vHeight.z > 0.0)');
   });
 
   it('come from pictures that lie in the atlas without overlapping, nor sharing a texel at any level', () => {

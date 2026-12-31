@@ -29,7 +29,7 @@ type Rise = (u: number) => number;
 const rise = (peak: number, least: number, wide: number): Rise => (u) => (least + (1 - least) * Math.exp(-((u - peak) ** 2) / wide)) * (1 - 0.72 * clamp((Math.abs(u) - 0.6) / 0.4) ** 2);
 
 /** A blade or a stem out of (x, y): `long`, setting out at `lean` from the upright and bowing on over by `bend`, in three pieces, each lighter than the one below. */
-function sword(out: Stroke[], x: number, y: number, long: number, lean: number, bend: number, wide: number, tone: number, lit: number, z: number, rooted = true): [number, number] {
+export function sword(out: Stroke[], x: number, y: number, long: number, lean: number, bend: number, wide: number, tone: number, lit: number, z: number, rooted = true): [number, number] {
   const third = long / 3;
   let px = x;
   let py = y;

@@ -131,3 +131,28 @@ describe('the young trees within a plantation (#289)', () => {
     });
   }
 });
+
+describe('the reeds by the water (#332)', () => {
+  for (const preset of ['low', 'high'] as const) {
+    it(`stand in upright canes out of the ground, of differing height, with leaves that arch, on ${preset}`, () => {
+      const pictures = treePictures(PRESETS[preset].trees).filter((p) => p.style === 'reeds');
+      layOut(pictures, 2048);
+      expect(pictures.length).toBeGreaterThan(1);
+      for (const p of pictures) {
+        const list: number[] = [];
+        dabPicture(p, list);
+        const dabs = Array.from({ length: list.length / DAB_FLOATS }, (_, i) => list.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS) as [number, number, number, number, number]);
+        // None is left out: a cane starts below the picture's foot, where the painter cuts it.
+        const canes = dabs.filter(([, y, along, across, turn]) => along > 12 * across && Math.abs(turn - Math.PI / 2) < 0.3 && y - along < p.y + 0.01 * p.h);
+        const tops = canes.map(([, y, along]) => (y + along - p.y) / p.h).sort((a, b) => a - b);
+        expect(tops.length).toBeGreaterThan(12);
+        expect(tops[0]).toBeLessThan(0.6);
+        expect(tops.at(-1)! - tops[0]!).toBeGreaterThan(0.25);
+        // Leaves at every slope, not at two: some in each sixth of the half-turn.
+        const slopes = [0, 0, 0, 0, 0, 0];
+        for (const [, , , , turn] of dabs) slopes[Math.floor((((turn % Math.PI) + Math.PI) % Math.PI) / (Math.PI / 6 + 1e-9))]!++;
+        for (const n of slopes) expect(n / dabs.length, slopes.join()).toBeGreaterThan(0.03);
+      }
+    });
+  }
+});
