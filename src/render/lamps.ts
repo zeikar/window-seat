@@ -213,10 +213,10 @@ function writeStrokes(chunk: ChunkDescription, halos: GlowWriter, lamps: readonl
 
 /** How far round a street lamp its pool reaches at dusk (m); and with vending machines nearer than `by`, what share of the way off from them, and of the way there it may reach. */
 const STREET_POOL = { reach: 6, by: 9, aside: 0.25, upTo: 0.62 } as const;
-/** How far round the spot before a vending machine its pool does, how strong it is, and by what share stronger for each metre a row is longer than one. */
-const VENDING_POOL = { reach: 2.6, strength: 0.55, more: 0.6 } as const;
+/** How far round the spot before a vending machine its pool does, how strong it is, and by what share stronger for each machine more in the row; and how near such spots across a lane share one (m). */
+const VENDING_POOL = { reach: 2.6, strength: 0.55, more: 0.6, across: 4 } as const;
 
-/** Vending machines side by side: the line before their fronts that their light falls about, between the middles of its two ends (chunk-local, m; z = −lateral). */
+/** Vending machines side by side, and those that face them across a lane: where before their fronts their light falls about, a line or a box (chunk-local, m; z = −lateral). */
 interface VendingRow {
   readonly x0: number;
   readonly x1: number;
@@ -224,11 +224,13 @@ interface VendingRow {
   readonly z1: number;
   /** When the first of them comes on. */
   readonly on: number;
+  /** How many stand side by side: the more of the two sides of a lane. */
+  readonly count: number;
 }
 
 /**
  * The chunk's rows of machines, and those just past its ends. Pools multiply one another: three of them, one a machine, come to
- * hundreds of times the night's ground, and in its poorest colour the most, so the cold white burns out as gold (#333). So a row has one.
+ * hundreds of times the night's ground, and in its poorest colour the most, so the cold white burns out as gold (#333). So a row has one, and so have two that face each other across a lane.
  */
 function vendingRows(chunk: ChunkDescription): VendingRow[] {
   const { seed, start, length, middle } = chunk;
@@ -240,17 +242,24 @@ function vendingRows(chunk: ChunkDescription): VendingRow[] {
   beside(-STREET_POOL.by);
   machines.push(...middle.vendingMachines);
   beside(length);
-  const out: { x0: number; x1: number; z0: number; z1: number; on: number; rotation: number }[] = [];
+  // A row may be laid from either end: in order along it, each stands by the last.
+  machines.sort((a, b) => a.x + a.lateral - b.x - b.lateral);
+  const out: (VendingRow & { rotation: number })[] = [];
+  const add = (row: VendingRow & { rotation: number }, near: number, turn: number, both: (a: number, b: number) => number): void => {
+    const at = out.findIndex((r) => Math.cos(r.rotation - row.rotation) * turn > 0.5 && Math.hypot(Math.max(r.x0 - row.x1, row.x0 - r.x1, 0), Math.max(r.z0 - row.z1, row.z0 - r.z1, 0)) < near);
+    const r = out[at];
+    if (!r) out.push(row);
+    else out[at] = { x0: Math.min(r.x0, row.x0), x1: Math.max(r.x1, row.x1), z0: Math.min(r.z0, row.z0), z1: Math.max(r.z1, row.z1), on: Math.min(r.on, row.on), count: both(r.count, row.count), rotation: r.rotation };
+  };
   for (const m of machines) {
     const before = VILLAGE_VENDING_DEPTH_M / 2 + 0.9;
     const x = m.x + Math.sin(m.rotation) * before;
     const z = -m.lateral + Math.cos(m.rotation) * before;
     // By its chunk, as its front has it.
     const on = vendingMoment(m.x - length * Math.floor(m.x / length), -m.lateral);
-    const row = out.find((r) => r.rotation === m.rotation && Math.hypot(Math.max(r.x0 - x, x - r.x1, 0), Math.max(r.z0 - z, z - r.z1, 0)) < 1.1 * VILLAGE_VENDING_WIDTH_M);
-    if (!row) out.push({ x0: x, x1: x, z0: z, z1: z, on, rotation: m.rotation });
-    else Object.assign(row, { x0: Math.min(row.x0, x), x1: Math.max(row.x1, x), z0: Math.min(row.z0, z), z1: Math.max(row.z1, z), on: Math.min(row.on, on) });
+    add({ x0: x, x1: x, z0: z, z1: z, on, count: 1, rotation: m.rotation }, 1.1 * VILLAGE_VENDING_WIDTH_M, 1, (a, b) => a + b);
   }
+  for (const row of out.splice(0)) add(row, VENDING_POOL.across, -1, Math.max);
   return out;
 }
 
@@ -303,10 +312,10 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   }
 
   // A row's one pool: longer by as much as the row is, and a little stronger for every machine more.
-  for (const { x0, x1, z0, z1, on } of rows) {
+  for (const { x0, x1, z0, z1, on, count } of rows) {
     const x = (x0 + x1) / 2;
     const [w, h] = [(x1 - x0) / 2, (z1 - z0) / 2];
-    if (x >= 0 && x < chunk.length) pools.add(GLOW.pool, 'vending', on, x, OVER_M, (z0 + z1) / 2, VENDING_POOL.reach + w, VENDING_POOL.reach + h, VENDING_POOL.strength * (1 + VENDING_POOL.more * 2 * Math.max(w, h)));
+    if (x >= 0 && x < chunk.length) pools.add(GLOW.pool, 'vending', on, x, OVER_M, (z0 + z1) / 2, VENDING_POOL.reach + w, VENDING_POOL.reach + h, VENDING_POOL.strength * (1 + VENDING_POOL.more * (count - 1)));
   }
   for (const m of chunk.middle.vendingMachines) {
     const on = vendingMoment(m.x, -m.lateral);

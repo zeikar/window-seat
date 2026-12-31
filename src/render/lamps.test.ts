@@ -105,8 +105,8 @@ describe('the lamps’ light (#139)', () => {
     const kind = (name: string): number => Object.keys(LAMP_LIGHTS).indexOf(name);
     const one = brought([[2.6, 2.6, 0, kind('vending'), 0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 1]], 0, 0);
     let [machines, rows, byLamp] = [0, 0, 0];
-    // Rows of one, two and three, side-on and facing the line, alone and by a lamp.
-    for (const [seed, at] of [[11, 2700], [11, 5455], [37, 2434]] as const) {
+    // Rows of one, two and three, side-on and facing the line, alone and by a lamp; one laid across a chunk's end from its far end; and two threes that face each other across a lane.
+    for (const [seed, at] of [[11, 2700], [11, 5455], [37, 2434], [1, 71_400], [424_242, 32_887]] as const) {
       const { world, meshes } = lamps(NIGHT, at, seed);
       // All along the line: a row's pool may lie past its chunk's end.
       const starts = meshes('lamp-pools').map((mesh) => CHUNK_LENGTH * Math.round((at - mesh.getWorldPosition(new Vector3()).x) / CHUNK_LENGTH));
