@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_QUALITY_GPU_BUDGET_MS,
-  AUTO_QUALITY_HEADROOM,
   AUTO_QUALITY_LATE_FULL_SHARE,
   AUTO_QUALITY_LATE_PART_SHARE,
   AUTO_QUALITY_LATE_PARTS,
@@ -10,6 +9,7 @@ import {
   AUTO_QUALITY_OVERLOAD_MS,
   AUTO_QUALITY_RAF_SLOW,
   AUTO_QUALITY_STABLE_MS,
+  AUTO_QUALITY_STEP_UP_MS,
   AUTO_QUALITY_THROTTLE_MS,
   AUTO_QUALITY_WARMUP_MS,
   AUTO_QUALITY_WINDOW,
@@ -36,13 +36,13 @@ interface Switch {
 /**
  * Feed `policy` one frame every `interval` ms from `from` to `to` (ms), each frame's time
  * given by `frameTime(t)`. GPU samples come with the intervals `paceMs` between drawn frames on a
- * 60 Hz display, by default late ones: what is tried is the timer. A decided switch is committed `applyMs` later, as Quality does
+ * 60 Hz display, by default late ones, so that a step down is up to the timer alone (and none goes up). A decided switch is committed `applyMs` later, as Quality does
  * outside the frame callback. Returns the switches and where the clock ended.
  */
 function run(
   policy: AutoQualityPolicy,
   frameTime: (t: number, preset: QualityPreset) => number,
-  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number; refreshMs?: number; paceMs?: number },
+  options: { from?: number; to: number; source?: FrameSampleSource; interval?: number; applyMs?: number; refreshMs?: number; paceMs?: number | ((t: number) => number) },
 ): Switch[] {
   const switches: Switch[] = [];
   const interval = options.interval ?? FRAME_MS;
@@ -54,7 +54,8 @@ function run(
       commitAt = Number.NaN;
     }
     const from = policy.preset;
-    if (source === 'gpu') policy.interval(options.paceMs ?? 2 * interval, t, FRAME_MS);
+    const { paceMs = 2 * interval } = options;
+    if (source === 'gpu') policy.interval(typeof paceMs === 'number' ? paceMs : paceMs(t), t, FRAME_MS);
     // Intervals come with the refresh period: a 60 Hz display unless the test says.
     const to = policy.sample(frameTime(t, from), source, t, source === 'raf' ? (options.refreshMs ?? FRAME_MS) : Number.NaN);
     if (to !== null) {
@@ -108,7 +109,9 @@ describe('the auto-quality policy', () => {
     expect([AUTO_QUALITY_LATE_FULL_SHARE, AUTO_QUALITY_LATE_RELIEF]).toEqual([0.125, 0.25]);
     expect(AUTO_QUALITY_WINDOW).toBe(120);
     expect([AUTO_QUALITY_WARMUP_MS, AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS]).toEqual([2000, 2000, 10_000]);
-    expect(AUTO_QUALITY_HEADROOM).toBe(0.6);
+    // The step up has limits of its own (#326): to High 60% of a 60 fps slot, else 60% of the next preset's budget.
+    expect(AUTO_QUALITY_STEP_UP_MS).toEqual({ medium: 6, high: 10, ultra: 4.8 });
+    expect(AUTO_QUALITY_STEP_UP_MS.high).toBeCloseTo((0.6 * 1000) / FPS_CAP, 9);
   });
 
   it('steps down on a sustained overload, about 2 s after the warm-up', () => {
@@ -135,7 +138,7 @@ describe('the auto-quality policy', () => {
   });
 
   it('does not step down on a single spike, a short burst, or an overload shorter than 2 s', () => {
-    // 7 ms frames: within Medium's budget, without the headroom to step up.
+    // 7 ms frames, late: within Medium's budget, and no ground to step up.
     const spike = new AutoQualityPolicy('medium');
     expect(run(spike, (t) => (Math.abs(t - 5000) < FRAME_MS / 2 ? 250 : 7), { to: 30_000 })).toEqual([]);
     // Nor as the first frame after the warm-up, while the window holds only a few frames.
@@ -205,37 +208,51 @@ describe('the auto-quality policy', () => {
 
   it('steps up at most once a session, after 10 s with the next preset’s headroom', () => {
     const policy = new AutoQualityPolicy('low');
-    // 3 ms: under 60% of every preset's budget (6 ms for Medium and High, 4.8 ms for Ultra).
-    const switches = run(policy, () => 3, { to: 120_000 });
+    // 3 ms, the frames in time: under every preset's limit (6 ms for Medium, 10 for High, 4.8 for Ultra).
+    const inTime = { to: 120_000, paceMs: FRAME_MS };
+    const switches = run(policy, () => 3, inTime);
     expect(switches.map((s) => [s.from, s.to])).toEqual([['low', 'medium']]);
     expect(switches[0]!.at).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS);
     expect(switches[0]!.at).toBeLessThan(AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS + 300);
     expect(policy.steppedUp).toBe(true);
 
-    // Not without the headroom: 6.5 ms is within Medium's 10 ms but over 60% of it.
-    const tight = new AutoQualityPolicy('low');
-    expect(run(tight, () => 6.5, { to: 60_000 })).toEqual([]);
+    // Each on its own limit, and not over it.
+    for (const [start, under, over] of [['low', 5.9, 6.1], ['medium', 9.9, 10.1], ['high', 4.7, 4.9]] as const) {
+      const next = AUTO_LADDER[AUTO_LADDER.indexOf(start) + 1];
+      expect(run(new AutoQualityPolicy(start), () => under, inTime).map((s) => s.to), start).toEqual([next]);
+      expect(run(new AutoQualityPolicy(start), () => over, inTime), start).toEqual([]);
+    }
     // Nor when the headroom breaks off before 10 s.
     const broken = new AutoQualityPolicy('low');
-    expect(run(broken, (t) => (Math.floor(t / 8000) % 2 === 0 ? 3 : 7), { to: 60_000 })).toEqual([]);
+    expect(run(broken, (t) => (Math.floor(t / 8000) % 2 === 0 ? 3 : 7), inTime)).toEqual([]);
+    // Nor when the frames come late, or did for a while within the 10 s.
+    expect(run(new AutoQualityPolicy('low'), () => 3, { to: 120_000 })).toEqual([]);
+    const late = new AutoQualityPolicy('low');
+    run(late, () => 3, { to: 8000, paceMs: FRAME_MS });
+    run(late, () => 3, { from: 8000, to: 9000 });
+    const after = run(late, () => 3, { from: 9000, to: 60_000, paceMs: FRAME_MS });
+    expect(after.map((s) => s.to)).toEqual(['medium']);
+    expect(after[0]!.at).toBeGreaterThan(9000 + AUTO_QUALITY_STABLE_MS);
   });
 
   it('never oscillates: after a step down, step-ups are locked out', () => {
     const policy = new AutoQualityPolicy('high');
-    // Heavy for 6 s, then light for good: down once, never back up.
-    const switches = run(policy, (t) => (t < 6000 ? 25 : 2), { to: 300_000 });
+    // Heavy for 6 s, then light for good, the frames late and then in time: down once, never back up.
+    const pace = (heavy: (t: number) => boolean) => ({ to: 300_000, paceMs: (t: number) => (heavy(t) ? 2 * FRAME_MS : FRAME_MS) });
+    const switches = run(policy, (t) => (t < 6000 ? 25 : 2), pace((t) => t < 6000));
     expect(switches.map((s) => s.to)).toEqual(['medium']);
     expect(policy.status()).toMatchObject({ preset: 'medium', steppedDown: true, steppedUp: false });
 
     // Load that comes and goes in waves: every switch goes down, none up.
     const waves = new AutoQualityPolicy('ultra');
-    const wavy = run(waves, (t) => (Math.floor(t / 7000) % 2 === 0 ? 20 : 2), { to: 300_000 });
+    const heavy = (t: number) => Math.floor(t / 7000) % 2 === 0;
+    const wavy = run(waves, (t) => (heavy(t) ? 20 : 2), pace(heavy));
     expect(wavy.length).toBeGreaterThan(0);
     for (const s of wavy) expect(AUTO_LADDER.indexOf(s.to)).toBeLessThan(AUTO_LADDER.indexOf(s.from));
 
     // After its one step up, a step down is still allowed, and then nothing more.
     const upThenDown = new AutoQualityPolicy('medium');
-    const both = run(upThenDown, (t) => (t < 20_000 ? 3 : t < 22_500 ? 14 : 3), { to: 300_000 });
+    const both = run(upThenDown, (t) => (t < 20_000 ? 3 : t < 23_000 ? 14 : 3), pace((t) => t >= 20_000 && t < 23_000));
     expect(both.map((s) => s.to)).toEqual(['high', 'medium']);
   });
 
@@ -265,13 +282,13 @@ describe('the auto-quality policy', () => {
     const stall = new AutoQualityPolicy('medium');
     expect(run(stall, (t) => (Math.abs(t - 6000) < FRAME_MS / 2 ? 2000 : FRAME_MS), { to: 30_000, source: 'raf' })).toEqual([]);
 
-    // 8 ms intervals would show the headroom to step up (8 < 60% of 1.25 × 16.7 ms), but only
+    // 5 ms intervals are under Medium's limit of 6 ms for a step up, but only
     // GPU time steps up: the intervals hide a light frame behind the cap.
     const fast = new AutoQualityPolicy('low');
-    expect(run(fast, () => 8, { to: 120_000, source: 'raf', interval: 8 })).toEqual([]);
+    expect(run(fast, () => 5, { to: 120_000, source: 'raf', interval: 5 })).toEqual([]);
     expect([fast.steppedUp, fast.phase]).toEqual([false, 'measuring']);
     const fastGpu = new AutoQualityPolicy('low');
-    expect(run(fastGpu, () => 3, { to: 120_000 }).map((s) => s.to)).toEqual(['medium']);
+    expect(run(fastGpu, () => 3, { to: 120_000, paceMs: FRAME_MS }).map((s) => s.to)).toEqual(['medium']);
   });
 
   it('steps down promptly after a burst of quick frames, however slow the ones that follow', () => {
@@ -322,11 +339,11 @@ describe('the auto-quality policy', () => {
 
   it('never steps up to the ceiling (where an earlier visit stepped down from) or above', () => {
     const capped = new AutoQualityPolicy('low', { ceiling: 'medium' });
-    expect(run(capped, () => 2, { to: 120_000 })).toEqual([]);
+    expect(run(capped, () => 2, { to: 120_000, paceMs: FRAME_MS })).toEqual([]);
     expect(capped.status()).toMatchObject({ ceiling: 'medium', steppedUp: false });
     // Below it, the one step up is still there.
     const room = new AutoQualityPolicy('low', { ceiling: 'high' });
-    expect(run(room, () => 2, { to: 120_000 }).map((s) => s.to)).toEqual(['medium']);
+    expect(run(room, () => 2, { to: 120_000, paceMs: FRAME_MS }).map((s) => s.to)).toEqual(['medium']);
     // A step down is never held back by it.
     const down = new AutoQualityPolicy('medium', { ceiling: 'high' });
     expect(run(down, () => 14, { to: 30_000 }).map((s) => s.to)).toEqual(['low']);
@@ -1139,13 +1156,97 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
     expect(ride({ hz: 60, timer: () => 45, gpu: () => 45, throttled: () => true }).switches.map((s) => s.to)).toEqual(['low']);
   });
 
-  it('gives no frame up to a probe while the timer is within budget', () => {
-    expect(ride({ hz: 60, timer: () => 7, throttled: () => true })).toMatchObject({ switches: [], probes: [] });
+  it('gives no frame up to a probe while the timer is within budget, with no room to step up', () => {
+    // High's budget is 10 ms, and Ultra's limit 4.8.
+    expect(ride({ hz: 60, start: 'high', timer: () => 7, throttled: () => true })).toMatchObject({ switches: [], probes: [] });
   });
 
   it('stays where the frames are late but the timer is within budget: the CPU’s doing', () => {
-    const { switches, probes, frames } = ride({ hz: 60, timer: () => 7, page: () => 25 });
+    const { switches, probes, frames } = ride({ hz: 60, start: 'high', timer: () => 7, page: () => 25 });
     expect([switches, probes]).toEqual([[], []]);
     expect(frames).toBeLessThan(1000);
+  });
+
+  describe('the step up to High, by its gate of 60 fps (#326)', () => {
+    /** Times about a median, 9 in 10 of them under `p90`: a ride's spread. */
+    const spread = (p50: number, p90: number, seed: number) => {
+      const random = chance(seed);
+      return () => p50 + ((p90 - p50) / 1.2816) * Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+    };
+    const upOnce = AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS;
+
+    it('goes up once and stays, with an Apple M4’s readings', () => {
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        // Riding on 2026-12-31: Medium 8.46 ms at the median and 9.71 at p90, High 19.52 and 20.21, both without a late frame.
+        const reads = { medium: spread(8.46, 9.71, seed), high: spread(19.52, 20.21, seed) } as Record<QualityPreset, () => number>;
+        const { switches, probes, policy } = ride({ hz: 60, seconds: 300, timer: (_, preset) => reads[preset](), gpu: (_, preset) => (preset === 'medium' ? 8 : 14) });
+        expect(switches.map((s) => s.to), `seed ${seed}`).toEqual(['high']);
+        // Over 10 ms for a moment, it counts its 10 s again.
+        expect(switches[0]!.at, `seed ${seed}`).toBeGreaterThanOrEqual(upOnce);
+        expect(switches[0]!.at, `seed ${seed}`).toBeLessThan(20_000);
+        expect(probes).toEqual([]);
+        expect(policy.status()).toMatchObject({ preset: 'high', phase: 'measuring', steppedUp: true, steppedDown: false });
+      }
+    });
+
+    it('goes up once, back once within seconds and no more, where High’s frames come late', () => {
+      for (const hz of [60, 75, 120]) {
+        for (const depth of [1, 2]) {
+          const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 9.9 : 18);
+          const { switches, policy } = ride({ hz, depth, seconds: 300, timer: ms, gpu: ms });
+          const label = `${hz} Hz, ${depth} in flight`;
+          expect(switches.map((s) => s.to), label).toEqual(['high', 'medium']);
+          expect(switches[1]!.at - switches[0]!.at, label).toBeLessThan(6000);
+          expect(policy.status(), label).toMatchObject({ preset: 'medium', steppedUp: true, steppedDown: true });
+        }
+      }
+    });
+
+    it('never goes up where Medium’s own frames come late by the CPU, whatever the display', () => {
+      for (const hz of [50, 60, 75, 120, 144, 240]) {
+        for (const page of [25, 30, 40, 60, 110]) {
+          const { switches, probes } = ride({ hz, seconds: 60, timer: () => 5, page: () => page });
+          expect(switches, `${page} ms at ${hz} Hz`).toEqual([]);
+          // An even cadence of them hides the display's refresh: it is asked for, seldom.
+          expect(probes.length, `${page} ms at ${hz} Hz`).toBeLessThanOrEqual(4);
+        }
+      }
+      // Late here and there, a second at a time: few frames are given up for it.
+      const random = chance(5);
+      let page = 0;
+      const { switches, probes } = ride({ hz: 60, seconds: 120, timer: () => 5, page: (_, frame) => (frame % 60 === 0 ? (page = 10 + 20 * random()) : page) });
+      expect(switches).toEqual([]);
+      expect(probes.length).toBeLessThanOrEqual(6);
+    });
+
+    it.each([30, 40, 48, 50, 60, 63, 72, 75, 90, 100, 120, 144, 165, 240])('goes up at %i Hz, the frames in time by that display', (hz) => {
+      for (const measured of [true, false]) {
+        const { switches, probes } = ride({ hz, seconds: 60, timer: (_, preset) => (preset === 'medium' ? 8 : 9), measured });
+        expect(switches.map((s) => s.to), `measured ${measured}`).toEqual(['high']);
+        expect(switches[0]!.at).toBeLessThan(upOnce + 1000);
+        // A display slower than the cap is asked whether it is one.
+        expect(probes.length).toBeLessThanOrEqual(hz < 60 ? 2 : 0);
+      }
+    });
+
+    it('waits while the display’s refresh is unknown, and the wait ends with a probe', () => {
+      // Never answered, it never goes up.
+      const policy = new AutoQualityPolicy('medium');
+      let t = 0;
+      for (; t < 60_000; t += 2 * FRAME_MS) {
+        policy.interval(2 * FRAME_MS, t, Number.NaN);
+        expect(policy.sample(8, 'gpu', t)).toBeNull();
+      }
+      expect([policy.phase, policy.asksRefresh]).toEqual(['headroom', true]);
+      expect(policy.status().late).toBeNaN();
+      // A 60 Hz display's, those frames were late; a 30 Hz one's, or a throttle's, they were in time.
+      policy.interval(2 * FRAME_MS, t, FRAME_MS);
+      expect(policy.sample(8, 'gpu', t)).toBeNull();
+      expect([policy.phase, policy.asksRefresh]).toEqual(['measuring', false]);
+      const { switches, probes } = ride({ hz: 60, timer: () => 8, throttled: () => true });
+      expect(switches.map((s) => s.to)).toEqual(['high']);
+      expect(probes.length).toBeGreaterThanOrEqual(1);
+      expect(probes.length).toBeLessThanOrEqual(2);
+    });
   });
 });

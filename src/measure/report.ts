@@ -1,4 +1,4 @@
-import { AUTO_QUALITY_GPU_BUDGET_MS, AUTO_QUALITY_HEADROOM, AUTO_QUALITY_LATE_SHARE, FPS_CAP } from '../config';
+import { AUTO_QUALITY_GPU_BUDGET_MS, AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, FPS_CAP } from '../config';
 import type { ReferenceViewName } from '../referenceViews';
 import type { AutoQualityStatus } from '../render/autoQuality';
 import type { QualityPreset } from '../render/quality';
@@ -240,9 +240,9 @@ function autoText({ from, to, moves, seconds }: AutoResult): string {
 /** A line for what auto read at each move, and one for the preset it ended on. */
 function autoReadings({ to, moves, last }: AutoResult): string[] {
   const lines = moves.map((m) => {
-    // Within its budget it stepped up, on the next preset's, less its headroom.
-    const next = m.read.measured <= m.read.budget ? (AUTO_QUALITY_GPU_BUDGET_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
-    const limit = next === undefined ? undefined : `under ${Math.round(100 * AUTO_QUALITY_HEADROOM)}% of ${PRESET_LABELS[m.to]}'s limit of ${next} ms`;
+    // Within its budget it stepped up, by the limit for that.
+    const up = m.read.measured <= m.read.budget ? (AUTO_QUALITY_STEP_UP_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
+    const limit = up === undefined ? undefined : `under the ${ms(up)} ms for a step up to ${PRESET_LABELS[m.to]}`;
     return `  - Went to ${PRESET_LABELS[m.to]} on: ${readingText(m.read, limit)}`;
   });
   return last.source === null || last.measured === 0 ? lines : [...lines, `  - Last read on ${PRESET_LABELS[to]}: ${readingText(last)}`];

@@ -352,6 +352,23 @@ describe('Quality on auto', () => {
     expect(readAutoRecord(storage, NOW + 2 * DAY)).toEqual({ preset: 'medium', ceiling: null, ceilingAt: null, at: NOW });
   });
 
+  it('tries High once where its frames come late, and not again for a week (#326)', () => {
+    const { applied, storage, frames, runQueued } = autoQuality();
+    // Medium 9.9 ms in time; High 18 ms, late.
+    frames(9.9, 13);
+    runQueued();
+    frames(18, 6);
+    runQueued();
+    expect(applied).toEqual(['high', 'medium']);
+    expect(readAutoRecord(storage, NOW)).toEqual({ preset: 'medium', ceiling: 'high', ceilingAt: NOW, at: NOW });
+    for (const visit of [autoQuality({ storage }), autoQuality({ storage })]) {
+      visit.frames(9.9, 60);
+      visit.runQueued();
+      expect(visit.applied).toEqual([]);
+    }
+    expect(readAutoRecord(storage, NOW + 8 * DAY)).toBeNull();
+  });
+
   it('turns auto off on a manual choice, dropping a switch it had decided and clearing its record', () => {
     const storage = memoryStorage();
     storeAutoRecord(storage, { preset: 'medium', ceiling: 'high', ceilingAt: NOW - DAY, at: NOW - DAY });

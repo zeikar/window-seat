@@ -307,10 +307,10 @@ export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto.2';
 /** Auto's record is ignored once it is older than this (ms): 7 days. */
 export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
- * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) each preset must keep
- * under (PLAN §6, "Quality presets and budgets"). Low has none here: its budget is whole-frame
- * wall time against the pre-epic SwiftShader baseline (e2e/budgets.ts), and it is the floor
- * auto never steps below.
+ * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) over which a preset is
+ * stepped down from where its frames come late as well (PLAN §6, "Quality preset selection"). It is
+ * no gate of the preset's (#326): High rides at 60 fps over it on an Apple M4. Low has none: it is the
+ * floor auto never steps below.
  */
 export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
 /**
@@ -402,8 +402,9 @@ export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
  * AUTO_QUALITY_THROTTLE_MS is the real refresh period (the cadence was an overload); a longer
  * one confirms a throttle. At most one probe per this interval (ms), doubled after each
  * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely. On GPU
- * samples only while the timer is over its budget, when the answer decides, and then once too
- * where the estimate is a cadence slower than 60 Hz: 25 ms frames may be a 120 Hz display's.
+ * samples only while the timer is over its budget or has the room to step up, when the answer
+ * decides, and then once too where the estimate is a cadence slower than 60 Hz: 25 ms frames may be
+ * a 120 Hz display's.
  */
 export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
 export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
@@ -434,10 +435,14 @@ export const AUTO_QUALITY_MIN_SAMPLES = 5;
 export const AUTO_QUALITY_WARMUP_MS = 2000;
 /** How long (ms) the measure must stay over the budget before auto steps down. */
 export const AUTO_QUALITY_OVERLOAD_MS = 2000;
-/** How long (ms) the p90 must stay under AUTO_QUALITY_HEADROOM of the next preset's budget before auto steps up. */
+/** How long (ms) the p90 must stay under AUTO_QUALITY_STEP_UP_MS, the frames in time, before auto steps up. */
 export const AUTO_QUALITY_STABLE_MS = 10_000;
-/** Auto steps up only while the p90 is under this fraction of the next preset's budget. */
-export const AUTO_QUALITY_HEADROOM = 0.6;
+/**
+ * The p90 GPU frame time (ms) of the preset in force under which auto steps up, by the preset it goes to:
+ * to High under 60% of a 60 fps slot, as High's gate is that rate (#326), to the others under 60% of their
+ * own budget above. Where the next preset is too heavy after all, its late frames bring auto back.
+ */
+export const AUTO_QUALITY_STEP_UP_MS = { medium: 6, high: 10, ultra: 4.8 } as const;
 /** The p90 auto reads: this quantile of the window. */
 export const AUTO_QUALITY_QUANTILE = 0.9;
 /**
