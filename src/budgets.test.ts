@@ -160,12 +160,12 @@ describe('render budgets', () => {
     expect(QUALITY_PRESET_NAMES.map((preset) => BUDGET_FACTORS[preset].calls)).toEqual([1.15, 2, 3, 3]);
   });
 
-  it('start from the pre-epic baseline: its counts fit every preset, and a higher preset never gets less room', () => {
+  it('start from the pre-epic baseline: its counts fit every preset but Low’s programs, which are fewer by now, and a higher preset never gets less room', () => {
     for (const name of NAMES) {
       const base = BASELINE_COUNTS[name];
       for (const preset of QUALITY_PRESET_NAMES) {
         const budget = RENDER_BUDGETS[preset][name];
-        expect(budgetOverruns({ ...base, renderTargets: 0 }, budget), `${preset} at ${name}`).toEqual([]);
+        expect(budgetOverruns({ ...base, renderTargets: 0 }, budget), `${preset} at ${name}`).toEqual(preset === 'low' ? ['programs: 25 > budget 21'] : []);
         expect(budget.renderTargets, preset).toBeGreaterThanOrEqual(EXPECTED_RENDER_TARGETS[preset]);
       }
       for (let i = 1; i < QUALITY_PRESET_NAMES.length; i++) {
@@ -210,7 +210,7 @@ describe('render budgets', () => {
   });
 
   it('hold programs and textures to PLAN §6’s limits', () => {
-    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([1, 1.56, 1.64, 1.64]);
+    expect([BUDGET_FACTORS.low.programs, BUDGET_FACTORS.medium.programs, BUDGET_FACTORS.high.programs, BUDGET_FACTORS.ultra.programs]).toEqual([0.84, 1.4, 1.48, 1.48]);
     expect([BUDGET_FACTORS.low.textures, BUDGET_FACTORS.medium.textures, BUDGET_FACTORS.high.textures, BUDGET_FACTORS.ultra.textures]).toEqual([1.25, 2.92, 3.34, 3.42]);
     // High and Ultra hold the maps, the clouds, the post (bloom and the shafts), the sky light, the
     // grass (#64) and the leaf cards (#65), less the near band's (#67), the carriage's (#66) and the
@@ -321,7 +321,7 @@ describe('render budgets', () => {
     }
     expect(GRASS_CALLS_PER_SLOT).toBe(6);
     expect(QUALITY_PRESETS.low.grass.rangeM).toBe(0);
-    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 1, textures: 1.25, renderTargets: 0 });
+    expect(BUDGET_FACTORS.low).toEqual({ calls: 1.15, triangles: 1.15, programs: 0.84, textures: 1.25, renderTargets: 0 });
   });
 
   it('hold the surface material’s added programs to its define combinations, within every preset’s budget', () => {

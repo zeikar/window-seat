@@ -82,11 +82,12 @@ import { HOUSE_LAMPS } from './houseMesh';
 import { getBakedTextures } from './bake';
 import { STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, STATION_MAP_SCALE } from './stationAtlas';
 import { INK_LEVELS } from './post/edges';
+import { CabinLight } from './light/cabin';
 import { CpuSkySh, createSh, evalSh, skyLightSh } from './light/ibl';
 import { SHADOW_DEFINE, SHADOW_FRAGMENT_GLSL, shadowReceiversOn } from './light/shadows';
 import { WATER_GLSL } from './water/waterShading';
 import { createWatersideMaterial } from './watersideMaterial';
-import { Carriage } from './Carriage';
+import { Carriage, CABIN_OPENING } from './Carriage';
 import { World } from './World';
 import { createGroundMaterial } from './worldMaterials';
 import { labOf, linearToSrgb, mapRgb } from '../testing/color';
@@ -569,21 +570,36 @@ describe('the surface material', () => {
 
   it('multiplies in vertex tints only when asked', () => {
     const look = createLook(GOLDEN_HOUR);
-    expect(createSurfaceMaterial(look, 'concrete').vertexColors).toBe(false);
+    expect(createSurfaceMaterial(look, 'concrete').uniforms.uTinted!.value).toBe(0);
     const tinted = createSurfaceMaterial(look, 'vertexPaintedMetal', { vertexColors: true });
     expect(tinted.uniforms.uBaseColor!.value.getHex()).toBe(NEUTRAL_ALBEDO);
+    expect(tinted.uniforms.uTinted!.value).toBe(1);
     expect(tinted.vertexColors).toBe(true);
     expect(tinted.vertexShader).toContain('vTint = color');
-    expect(tinted.fragmentShader).toContain('base *= vTint');
+    expect(tinted.fragmentShader).toContain('if (uTinted > 0.5) base *= vTint;');
   });
 
   it('uses the baked map only when given one', () => {
     const look = createLook(GOLDEN_HOUR);
-    expect(createSurfaceMaterial(look, 'wood').defines).not.toHaveProperty('USE_SURFACE_MAP');
+    const plain = createSurfaceMaterial(look, 'wood');
+    expect([plain.uniforms.uMapped!.value, plain.uniforms.uMap!.value]).toEqual([0, null]);
     const map = createLook(GOLDEN_HOUR).ramp;
     const textured = createSurfaceMaterial(look, 'wood', { map });
-    expect(textured.defines).toHaveProperty('USE_SURFACE_MAP');
-    expect(textured.uniforms.uMap!.value).toBe(map);
+    expect([textured.uniforms.uMapped!.value, textured.uniforms.uMap!.value]).toEqual([1, map]);
+    expect(textured.fragmentShader).toMatch(/if \(uMapped > 0\.5\) \{\s*texel = texture2D\(uMap, vUv\);/);
+  });
+
+  it('is one program with tints and a map or without, the world’s and the carriage’s each (#316)', () => {
+    const look = createLook(GOLDEN_HOUR);
+    const map = new Texture();
+    const cabinLight = new CabinLight(look, CABIN_OPENING);
+    const cabin = { light: new Vector3(0, 1, 0), lightColors: cabinLight.lamps, cabin: { uniforms: cabinLight.uniforms, sun: cabinLight.sun } };
+    // What three keys a program by, of what a material itself brings.
+    const key = (m: ShaderMaterial): string => JSON.stringify([m.vertexShader, m.fragmentShader, m.defines, m.vertexColors, m.lights]);
+    for (const own of [{}, cabin]) {
+      const all = [own, { ...own, vertexColors: true }, { ...own, map }, { ...own, map, vertexColors: true }].map((options) => createSurfaceMaterial(look, 'plastic', options));
+      expect(new Set(all.map(key)).size).toBe(1);
+    }
   });
 
   it('gives the engine every surface’s own texture to upload, drawn yet or not, once each, and the shared maps on the presets that draw them (#42)', () => {
@@ -760,13 +776,12 @@ vec3 surfaceAerial(vec3 color, vec3 world) { return applyAtmosphereAt(color, wor
 const PINNED_MAIN = /* glsl */ `
 void main() {
   vec3 base = uBaseColor;
-  #ifdef USE_COLOR
-    base *= vTint;
-  #endif
-  #ifdef USE_SURFACE_MAP
-    vec4 texel = texture2D(uMap, vUv);
+  if (uTinted > 0.5) base *= vTint;
+  vec4 texel = vec4(1.0);
+  if (uMapped > 0.5) {
+    texel = texture2D(uMap, vUv);
     base *= texel.rgb * vPane;                        // the hour's sky in a dark pane, else 1
-  #endif
+  }
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   vec3 turn = n;                                      // options.round, from how fast the shape's own normal turns (1/m)
@@ -775,7 +790,7 @@ void main() {
   n = surfaceNormal(n);
   bool land = false;                                  // grown land in a map (#300) lies in the light of the fields about it
   float reached = 1.0;
-  #ifdef USE_SURFACE_MAP
+  if (uMapped > 0.5) {
     land = vGlow.y < 0.0 && vGlow.y > -0.0002;
     float own = mix(0.04, 1.0, smoothstep(0.12, 0.45, uSunDir.y));
     if (land) {
@@ -783,7 +798,7 @@ void main() {
       reached = smoothstep(0.11, 0.20, uSunDir.y);    // a light as low as the moon's passes over it
       base *= mix(0.74, 1.0, reached);
     }
-  #endif
+  }
   vec3 orm = surfaceOrm();                            // options.occlusion, roughness, metalness
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
@@ -854,9 +869,7 @@ void main() {
     }
   }
 
-  #ifdef USE_SURFACE_MAP
-    color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
-  #endif
+  color += base * (vGlow.x * max(1.0 - texel.a, vGlow.y));
 
   gl_FragColor = vec4(surfaceAerial(color, vWorld), 1.0 - uInk * step(vUv.x, 512.0) * (1.0 + gl_FragCoord.w));  // the ink mask (post/edges.ts), no colour
   #ifdef TONE_MAPPING
@@ -1195,7 +1208,7 @@ describe('outlines', () => {
     expect(outlineWidthAt(150)).toBe(0);
   });
 
-  it('and the surfaces of the world are drawn as instances, one or many, and the carriage’s that have a like: no program of theirs is made twice', () => {
+  it('and the surfaces of the world and of the carriage are drawn as instances, one or many: no program of theirs is made twice', () => {
     const own = createLook(GOLDEN_HOUR);
     const textures = getBakedTextures();
     const world = new World(own, textures, { seed: 7 });
@@ -1206,8 +1219,7 @@ describe('outlines', () => {
         if (o instanceof Mesh && !(o instanceof InstancedMesh) && /^surface/.test((o.material as ShaderMaterial).name)) plain.push(o.name);
       });
     }
-    // The moquette and the posters have a map, and nothing instanced in the carriage has one.
-    expect(plain).toEqual(['carriage-seat', 'carriage-posters']);
+    expect(plain).toEqual([]);
     world.dispose();
   });
 
@@ -1223,6 +1235,11 @@ describe('outlines', () => {
     geometry.computeBoundingSphere();
     expect(single.boundingSphere).toEqual(geometry.boundingSphere);
     expect(single.boundingSphere!.center.x).toBe(10);
+    // Asked for its own, as the layers ask of their instanced meshes, it is the geometry's still, and not empty.
+    geometry.translate(1, 0, 0);
+    single.computeBoundingSphere();
+    expect(single.boundingSphere).toBe(geometry.boundingSphere);
+    expect([single.boundingSphere!.center.x, single.boundingSphere!.radius]).toEqual([11, expect.closeTo(2 * Math.sqrt(3), 6)]);
   });
 
   it('compute that width in the vertex shader as the CPU mirror does, in the viewport the look shares', () => {

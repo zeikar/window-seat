@@ -862,14 +862,14 @@ export class Carriage {
     });
 
     const tints = { color: NEUTRAL_ALBEDO, vertexColors: true, ...lit };
-    // The panels and the stainless in the straps' program, and their outline in every outline's.
+    // All of it in the straps' program, and the outlines in every outline's.
     this.panels = createSingle(panelGeometry(), createSurfaceMaterial(look, 'carriagePanel', tints));
     this.panels.name = 'carriage-panels';
-    this.seat = new Mesh(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette, cabin: { ...cabin, sun: this.cabin.benchSun } }));
+    this.seat = createSingle(seatGeometry(), createSurfaceMaterial(look, 'moquette', { ...tints, map: textures.moquette, cabin: { ...cabin, sun: this.cabin.benchSun } }));
     this.seat.name = 'carriage-seat';
     this.stainless = createSingle(stainlessGeometry(), createSurfaceMaterial(look, 'stainless', tints));
     this.stainless.name = 'carriage-stainless';
-    this.posters = new Mesh(
+    this.posters = createSingle(
       posterGeometry(),
       createSurfaceMaterial(look, 'paper', { color: CARRIAGE.poster, map: textures.posters, vertexColors: true, ...lit }),
     );

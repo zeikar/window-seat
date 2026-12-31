@@ -496,12 +496,8 @@ vec3 cabinRoom(vec3 p, vec3 r) {
 
 void main() {
   vec3 base = uBaseColor;
-  #ifdef USE_COLOR
-    base *= vTint;
-  #endif
-  #ifdef USE_SURFACE_MAP
-    base *= texture2D(uMap, vUv).rgb;
-  #endif
+  if (uTinted > 0.5) base *= vTint;
+  if (uMapped > 0.5) base *= texture2D(uMap, vUv).rgb;
   vec3 n = normalize(vNormalW);
   if (!gl_FrontFacing) n = -n;
   float open = vCabinOpen;
