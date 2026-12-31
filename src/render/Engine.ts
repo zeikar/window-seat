@@ -734,7 +734,7 @@ export class Engine {
     const dt = this.clock.tick(now);
     if (dt === SKIP) return;
     // Before the draw: GPU samples read back during it are stamped with this frame's time.
-    this.feed?.frame(now, this.clock.heldMs);
+    this.feed?.frame(now, this.clock.heldMs, this.clock.dueMs);
     this.draw(dt);
   }
 

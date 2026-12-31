@@ -138,7 +138,8 @@ export function storeQuality(storage: QualityStorage | null, choice: QualityChoi
 /**
  * Auto's record of an earlier visit (PLAN §6, "Quality preset selection"): kept only for a
  * step decided on GPU timer samples (a step decided on frame intervals holds for its visit
- * only), and ignored after QUALITY_AUTO_RECORD_MAX_AGE_MS. A manual choice clears it.
+ * only, but for one down from a kept preset above AUTO_PRESET, which it takes back), and
+ * ignored after QUALITY_AUTO_RECORD_MAX_AGE_MS. A manual choice clears it.
  */
 export interface AutoRecord {
   /** The preset auto settled on: the next visit's `auto` starts there. */
@@ -319,8 +320,8 @@ export class Quality implements FrameTimeSink {
   }
 
   /** The interval between drawn frames beside their GPU time (FrameTimeSink). Allocates nothing. */
-  interval(ms: number, now: number, refreshMs: number): void {
-    if (this.current === 'auto') this.policy.interval(ms, now, refreshMs);
+  interval(ms: number, now: number, refreshMs: number, dueMs = 0): void {
+    if (this.current === 'auto') this.policy.interval(ms, now, refreshMs, dueMs);
   }
 
   /** Whether auto needs the display's refresh to judge by, on GPU time (FrameTimeSink). */
@@ -349,10 +350,14 @@ export class Quality implements FrameTimeSink {
     this.policy.commit();
     // Only GPU time tells this device's cost apart from the display's pacing or a throttle,
     // so only its steps outlive the visit. A step down sets the ceiling, dated now; a step up
-    // keeps the ceiling it started under, with that ceiling's own date.
-    if (source === 'gpu') {
+    // keeps the ceiling it started under, with that ceiling's own date. But a step down from a preset the
+    // record holds as reached by a step up takes that back, whatever it was decided on: timer queries that
+    // starve there would else have every visit start on it and stutter.
+    const down = AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(from);
+    const undone = down && AUTO_LADDER.indexOf(from) > AUTO_LADDER.indexOf(AUTO_PRESET) && readAutoRecord(this.storage, this.now())?.preset === from;
+    if (source === 'gpu' || undone) {
       const at = this.now();
-      if (AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(from)) {
+      if (down) {
         storeAutoRecord(this.storage, { preset: target, ceiling: from, ceilingAt: at, at });
       } else {
         storeAutoRecord(this.storage, { preset: target, ceiling: this.policy.ceiling, ceilingAt: this.ceilingAt, at });

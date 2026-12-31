@@ -189,7 +189,8 @@ describe('render budgets', () => {
     expect(QUALITY_PRESETS.low.shadows.cascades).toBe(0);
     expect(BUDGET_FACTORS.low.renderTargets).toBe(0);
     // Each HDR preset's room is one target per pass of PLAN §6's table, GTAO's two counted as
-    // two, bloom's levels as one each and the shafts' two as two.
+    // two, bloom's levels as one each and the shafts' two as two, and the one kept for a planar
+    // reflection, which nothing draws into (#63).
     for (const preset of QUALITY_PRESET_NAMES) {
       const p = QUALITY_PRESETS[preset];
       if (p.renderPath !== 'hdr') continue;

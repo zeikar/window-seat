@@ -21,7 +21,10 @@ import { LAND_MIRROR_GLSL } from './landMirror';
 //   average the slopes away where a pixel spans several waves, so far water is calm, never sparkling.
 // - Reflection: the sky in the mirrored direction, by Schlick's Fresnel. From Medium up it is the
 //   sky's PMREM (light/ibl.ts), the clouds in it, at a roughness that grows with distance; on
-//   Low the sky view's table, without the clouds. Only the sky: no hills, trees or houses.
+//   Low the haze's light stands in for it. The hour's own paint lies over that, and in a river the
+//   painted cloud towers where the hour has them. The still paddies and ditches (CLOUD_WASH) read
+//   the sky view's table instead, on every preset, and mirror the towers, the woods and the hills
+//   (landMirror.ts, #302). Nothing is drawn a second time for it.
 // - Mirrored light takes over from the water's own colour with distance: close by one looks down
 //   into the mud, far off along the surface.
 // - Glints: the sun's path across the water, broken by the waves, and short dashes on the crests

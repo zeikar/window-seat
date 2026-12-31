@@ -1,3 +1,4 @@
+import { AUTO_QUALITY_LATE_FRAME } from '../config';
 import { selectQuantile } from '../render/autoQuality';
 
 // Timing frames one at a time, and the statistics over them. No Three.js and no DOM: the tests
@@ -248,7 +249,7 @@ export function summarizeCosts(costs: readonly number[]): Cost {
 export interface Pace {
   readonly fps: number;
   readonly frames: number;
-  /** Frames that came more than half a slot late. */
+  /** Frames that came late: over AUTO_QUALITY_LATE_FRAME slots after the last, as auto takes it. */
   readonly late: number;
   readonly longest: number;
   /** Times a late frame followed one on time, or the other way round: an even 30 fps has none, an uneven one many. */
@@ -257,7 +258,7 @@ export interface Pace {
 
 export function summarizePace(intervals: readonly number[], slotMs: number): Pace {
   const total = intervals.reduce((sum, ms) => sum + ms, 0);
-  const late = intervals.map((ms) => ms > 1.5 * slotMs);
+  const late = intervals.map((ms) => ms > AUTO_QUALITY_LATE_FRAME * slotMs);
   return {
     fps: total > 0 ? (intervals.length * 1000) / total : Number.NaN,
     frames: intervals.length,

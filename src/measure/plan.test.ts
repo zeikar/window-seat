@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { aboutTime, FULL_PLAN, measurePlan, PASSES, planSteps, remainingMs, SHORT_PLAN } from './plan';
+import { AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS, AUTO_QUALITY_WARMUP_MS } from '../config';
+import { AutoQualityPolicy } from '../render/autoQuality';
+import { chance } from '../testing/display';
+import { aboutTime, FULL_PLAN, measurePlan, PASSES, planSteps, remainingMs, SHORT_PLAN, watchesAuto } from './plan';
 
 describe('the measuring plan', () => {
   it('times every preset at every reference view, rides at each, and lets auto choose, in under four minutes', () => {
@@ -15,6 +18,60 @@ describe('the measuring plan', () => {
     const presets = steps.flatMap((s) => (s.kind === 'auto' ? [] : [s.preset]));
     expect(presets.filter((p, i) => p !== presets[i - 1])).toEqual(['low', 'medium', 'high', 'ultra']);
     expect(remainingMs(steps, 0, 0)).toBeLessThan(230_000);
+  });
+
+  it('watches auto long enough to see it step up, and settle after', () => {
+    const { settleMs, ms, afterMs } = FULL_PLAN.auto!;
+    const up = AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS;
+    expect(settleMs).toBeGreaterThanOrEqual(up);
+    // Room for a timer that reads over the limit for a while first.
+    expect(ms).toBeGreaterThanOrEqual(up + 5000);
+    // A step back down takes a warm-up and up to twice the overload's time.
+    expect(afterMs).toBeGreaterThanOrEqual(AUTO_QUALITY_WARMUP_MS + 2 * AUTO_QUALITY_OVERLOAD_MS);
+    // What is announced for it holds the usual ride: a step up, and what comes after.
+    expect(planSteps(FULL_PLAN)[0]!.ms).toBeGreaterThanOrEqual(up + afterMs);
+  });
+
+  /** Auto's ride on a 60 Hz display, its frames in time, with these GPU times (ms), as the run watches it: when it went up, and when the watching ended (ms). */
+  function watched(timer: (at: number, preset: string) => number): { up: number | null; end: number } {
+    const policy = new AutoQualityPolicy('medium');
+    let up: number | null = null;
+    let at = 0;
+    for (; watchesAuto(FULL_PLAN.auto!, at, up, policy.status()); at += 1000 / 60) {
+      policy.interval(1000 / 60, at, 1000 / 60, 1000 / 60);
+      if (policy.sample(timer(at, policy.preset), 'gpu', at) === null) continue;
+      up = at;
+      policy.commit();
+    }
+    return { up, end: at };
+  }
+
+  it('sees auto go up on an Apple M4, whose Medium reads about the limit and over it at first', () => {
+    for (const overForMs of [0, 5000, 9000, 11_000, 14_000]) {
+      let seen = 0;
+      for (let seed = 1; seed <= 40; seed++) {
+        const random = chance(seed);
+        // Medium 8.46 ms at the median and 9.71 at p90 (2026-12-31), over 10 at p90 before that.
+        const spread = () => (1.25 / 1.2816) * Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+        const { up, end } = watched((at, preset) => (preset === 'high' ? 19.5 : (at < overForMs ? 9.6 : 8.46) + spread()));
+        if (up === null) continue;
+        seen++;
+        expect(end - up).toBeGreaterThanOrEqual(FULL_PLAN.auto!.afterMs);
+      }
+      expect(seen, `over for ${overForMs} ms`).toBeGreaterThanOrEqual(38);
+    }
+  });
+
+  it('watches auto no longer than it must where it has nothing to decide', () => {
+    const { settleMs, ms } = FULL_PLAN.auto!;
+    // Far over the limit, the frames in time.
+    expect(watched(() => 14)).toEqual({ up: null, end: expect.closeTo(settleMs, -2) });
+    // Just over it, it may yet go up.
+    expect(watched(() => 10.5)).toEqual({ up: null, end: expect.closeTo(ms, -2) });
+    const late = { preset: 'medium', phase: 'measuring', source: 'gpu', measured: 8, late: 0.2 } as const;
+    expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, late)).toBe(false);
+    expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, { ...late, source: 'raf', late: Number.NaN })).toBe(false);
+    expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, { ...late, phase: 'overloaded' })).toBe(true);
   });
 
   it('is shortened only where testable, and only when asked', () => {

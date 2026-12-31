@@ -18,7 +18,7 @@
  * brings the cap's grid back, until it is measured again.
  */
 
-import { FPS_MAX, FPS_MIN, HOLD_DOUBTS, HOLD_NEAR, HOLD_OFF, REFRESH_AGREE_MS, REFRESH_CALLBACKS, REFRESH_NEAR, REFRESH_WAIT_MS } from '../config';
+import { FPS_MAX, FPS_MIN, FRAME_RESYNC_MS, HOLD_DOUBTS, HOLD_NEAR, HOLD_OFF, REFRESH_AGREE_MS, REFRESH_CALLBACKS, REFRESH_NEAR, REFRESH_WAIT_MS } from '../config';
 
 /** Returned by {@link FrameClock.tick} for a refresh that should not be drawn. */
 export const SKIP = -1;
@@ -51,6 +51,22 @@ function refreshesHeld(hz: number, fpsCap: number): number {
   return hz / held < FPS_MIN ? 0 : held;
 }
 
+/**
+ * How long (ms) every picture is due to be shown for on a display of `hz`: the refreshes it is held for, each refresh of a display
+ * slower than the cap, or the cap's slot where it is a whole number of refreshes. 0 where the cap's grid draws unevenly, however
+ * light the frame: also at 62 or 125 Hz, whose refreshes gain on the slot faster than the grid re-anchors, so it skips one now and then.
+ */
+export function pictureMs(hz: number, held: number, fpsCap: number): number {
+  const refresh = 1000 / hz;
+  if (held > 0) return held * refresh;
+  if (hz <= fpsCap) return refresh;
+  const slot = 1000 / fpsCap;
+  const shown = Math.round(hz / fpsCap) * refresh;
+  // (A third, as the stamps' own jitter comes on top.)
+  if (!(slot - shown <= FRAME_RESYNC_MS / 3 && shown / slot - 1 <= REFRESH_NEAR)) return 0;
+  return Math.max(shown, slot);
+}
+
 export class FrameClock {
   private readonly intervalMs: number;
   private readonly maxDtMs: number;
@@ -71,6 +87,8 @@ export class FrameClock {
   /** The refresh period last measured (ms; NaN for unknown), and the refreshes a picture is held for (0 on the cap's grid). */
   private refresh = Number.NaN;
   private held = 0;
+  /** {@link dueMs}. */
+  private due = 0;
   /** While holding: the last callback's stamp and whether it was drawn, how far the callbacks are ahead of the refresh (ms), and the pictures that broke the hold. */
   private seen = 0;
   private drew = false;
@@ -92,6 +110,14 @@ export class FrameClock {
   /** How long (ms) a picture is held where that is a whole number of refreshes; 0 on the cap's grid. */
   get heldMs(): number {
     return this.held === 0 ? 0 : this.held * this.refresh;
+  }
+
+  /**
+   * How long (ms) a picture is due to be shown for by the display last measured ({@link pictureMs}); 0 for unknown, or uneven. It
+   * stays where late pictures broke a hold: they were due by it.
+   */
+  get dueMs(): number {
+    return this.due;
   }
 
   /** The refresh last measured (Hz; NaN for unknown), and the refreshes a picture is held for (0 on the cap's grid). */
@@ -118,11 +144,17 @@ export class FrameClock {
     if (this.unsure && now - (stamps[0] as number) < REFRESH_WAIT_MS) return true;
     this.stamps = null;
     this.hold(refreshesHeld(1000 / this.refresh, 1000 / this.intervalMs));
+    this.due = this.unsure ? 0 : pictureMs(1000 / this.refresh, this.held, 1000 / this.intervalMs);
     return false;
   }
 
   /** The display may be another now: the cap's grid at once, until it is measured again. */
   doubt(): void {
+    this.giveUp();
+    this.due = 0;
+  }
+
+  private giveUp(): void {
     this.unsure = true;
     this.stamps = null;
     this.hold(0);
@@ -159,7 +191,8 @@ export class FrameClock {
       const kept = held === 1 ? drew : late <= Math.max(1, off) && (late >= -off || (!drew && now - seen <= refresh + off));
       this.doubts = kept ? Math.max(0, this.doubts - 0.25) : this.doubts + 1;
     }
-    if (this.ahead > 1.5 * refresh || this.doubts > HOLD_DOUBTS) this.doubt();
+    if (this.ahead > 1.5 * refresh) this.doubt();
+    else if (this.doubts > HOLD_DOUBTS) this.giveUp();
     return dt;
   }
 
