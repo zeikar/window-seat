@@ -185,9 +185,9 @@ export class LiveHour {
       if (this.renewing) this.end();
       if (this.asked) this.begin();
       else if (this.behind) {
-        // As the next frame would, however far the day has come.
+        // As the next frame would, however far the day has come; at an hour of its own it is there already.
         this.behind = false;
-        this.step();
+        if (this.passing) this.step();
       } else if (this.busy) this.enforce(this.skies);
       else break;
     }

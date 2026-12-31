@@ -210,6 +210,8 @@ const engine = new Engine({
   // The whole hour and the light of the sky there now, in one go.
   onSeen: () => {
     hour.settle();
+    // One that was under way as the page went out of sight is half of the clouds as they stood then: over with it first.
+    skyLight.finish();
     skyLight.update();
     skyLight.finish();
   },

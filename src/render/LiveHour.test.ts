@@ -277,6 +277,8 @@ describe('the live hour', () => {
       expect(shownUnder(one.live.starsNow)).toBe(1);
       show(one, false, looping);
       one.live.settle();
+      // At rest the sky's light goes by the sun and the palette again.
+      expect(one.skyLight.following).toBe(true);
       one.frame();
       const night = ride(NIGHT);
       night.frame();

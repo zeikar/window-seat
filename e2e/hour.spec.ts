@@ -116,8 +116,8 @@ test('?quality=medium: heard out of sight, the ride through a passing hour and i
       };
     }
   });
-  // Three minutes before the rain, two before the day turns.
-  await page.goto('./?seed=3&at=3500&quality=medium&time=auto&weather=auto');
+  // Three minutes before the rain, two before the day turns, and a tunnel on the way, whose dark the glass's image would be drawn for.
+  await page.goto('./?seed=100&at=3500&quality=medium&time=auto&weather=auto');
   await postersPrinted(page);
   await page.keyboard.press('m');
   const look = () =>

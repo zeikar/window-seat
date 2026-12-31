@@ -286,7 +286,7 @@ describe('Engine', () => {
 
   describe('and what is on the canvas (#334)', () => {
     /** An engine whose canvas is empty, or holds what was last drawn, on a display of `hz`. */
-    function shown(hz: number) {
+    function shown(hz: number, sun = false) {
       const page = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
       const doc = { visibilityState: 'visible' };
       vi.stubGlobal('window', page);
@@ -296,7 +296,7 @@ describe('Engine', () => {
       onTestFinished(() => {
         vi.unstubAllGlobals();
       });
-      const { engine } = qualityEngine('low');
+      const { engine } = qualityEngine('low', { sun });
       const canvas = { empty: true, frames: 0, seen: 0 };
       const { setSize, render } = engine.renderer;
       engine.renderer.setSize = (...size) => {
@@ -370,6 +370,19 @@ describe('Engine', () => {
         canvas.empty = true;
         engine.restoreContext();
         expect(callback()).toBe(true);
+      }
+    });
+
+    it('draws again after the frame a preset change draws for its shadow programs alone: what follows the preset after the engine is not in it', () => {
+      for (let skipped = 0; skipped < 2; skipped++) {
+        const { engine, callback, show } = shown(120, true);
+        show('visible');
+        for (let i = 0; i < 40 + skipped; i++) callback();
+        const draw = vi.spyOn(engine, 'renderFrame');
+        engine.setQuality('medium');
+        expect(draw).toHaveBeenCalledTimes(1);
+        callback();
+        expect(draw).toHaveBeenCalledTimes(2);
       }
     });
 
