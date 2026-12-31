@@ -1,6 +1,7 @@
-import { AUTO_QUALITY_GPU_BUDGET_MS, AUTO_QUALITY_HEADROOM, AUTO_QUALITY_LATE_SHARE, FPS_CAP } from '../config';
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, REFRESH_NEAR } from '../config';
 import type { ReferenceViewName } from '../referenceViews';
 import type { AutoQualityStatus } from '../render/autoQuality';
+import { pictureMs } from '../render/frameClock';
 import type { QualityPreset } from '../render/quality';
 import type { PassName, PassPreset } from './plan';
 import type { Cost, HeldSource, Pace, Summary } from './sampling';
@@ -125,7 +126,7 @@ export function formatReport(r: MeasureReport): string {
 
   if (r.views.length > 0) {
     out.push('', `#### Standing at each view: ${clock} per frame (ms)`, '');
-    out.push(`${FPS_CAP} fps cap off: each frame starts as soon as the one before is done, so the GPU stays at its working clock.`, '');
+    out.push(`${FPS_CAP} fps cap off: each frame starts as soon as the one before is done, so the GPU stays at its working clock. These times are for information: no preset is judged by them.`, '');
     out.push(
       ...table(
         2,
@@ -208,27 +209,24 @@ function overReads(r: MeasureReport): string[] {
 }
 
 /**
- * High's gate (#71): its worst p90 over the reference views against its budget; null where the run
- * can't tell. A view over it by a timer that reads too high there is not over it for sure: within it
- * where the clock is, and unknown elsewhere.
+ * High's gate (#71), its target in the text: that it rides at 60 fps with no late frame; null where the run holds no such ride.
+ * What a rider sees decides, so it needs no timer. A frame that comes late is only High's fault where the display
+ * shows an even 60 fps: a slower one can't show that rate, and at 75 Hz the cap's grid is uneven, or a frame is
+ * due sooner than at 60. (62 Hz is no even 60 either: the grid skips a refresh now and then.)
  */
 function highVerdict(r: MeasureReport): string | null {
-  const views = r.views.filter((v) => v.preset === 'high');
-  if (r.source !== 'gpu' || r.short || r.failed !== null || views.length === 0) return null;
-  const budget = AUTO_QUALITY_GPU_BUDGET_MS.high;
-  const empty = views.filter((v) => v.time.samples === 0).map((v) => v.view);
-  if (empty.length > 0) return `High's budget of ${budget} ms: can't tell, nothing was timed at ${empty.join(', ')}`;
-  // No more than the clock's: the GPU's own time is under both.
-  const most = (v: (typeof views)[number]): number => Math.min(v.time.p90, v.wall.p90);
-  const worst = views.reduce((a, b) => (most(b) > most(a) ? b : a));
-  const beyond = views.filter((v) => most(v) > budget);
-  const over = beyond.filter((v) => !overRead(v.time, v.wall)).map((v) => v.view);
-  const unknown = beyond.filter((v) => overRead(v.time, v.wall)).map((v) => v.view);
-  const verdicts = [
-    ...(over.length > 0 ? [`over it at ${over.join(', ')}`] : []),
-    ...(unknown.length > 0 ? [`can't tell at ${unknown.join(', ')}, where the timer reads too high and the clock is over it`] : []),
-  ];
-  return `High's budget of ${budget} ms: ${verdicts.join('; ') || 'within it at every view'} (worst p90 ${ms(most(worst))} ms at most, ${worst.view})`;
+  const pace = r.rides.find(({ preset }) => preset === 'high')?.pace;
+  if (r.short || r.failed !== null || pace === undefined || pace.frames === 0) return null;
+  const { hz } = r.display;
+  // The rate the display shows, drawn on the cap's grid (infinite for unknown, or uneven).
+  const shown = 1000 / pictureMs(hz, 0, FPS_CAP);
+  const even = Math.abs(shown / FPS_CAP - 1) <= REFRESH_NEAR;
+  let verdict = Number.isNaN(hz) ? "can't tell, as the display's refresh is unknown" : `can't tell on a display of about ${Math.round(hz)} Hz`;
+  // (59.94 Hz is 60.)
+  if (pace.late === 0 && pace.fps >= FPS_CAP - 1) verdict = 'met';
+  // (On a fast display a frame can be a refresh short of late, and the rate tells.)
+  else if (even && (pace.late > 0 || pace.fps < shown - 1)) verdict = 'not met';
+  return `High's target, ${FPS_CAP} fps with no late frame: ${verdict} (${pace.late} of ${pace.frames} late, ${pace.fps.toFixed(1)} fps)`;
 }
 
 function autoText({ from, to, moves, seconds }: AutoResult): string {
@@ -238,21 +236,25 @@ function autoText({ from, to, moves, seconds }: AutoResult): string {
 }
 
 /** A line for what auto read at each move, and one for the preset it ended on. */
-function autoReadings({ to, moves, last }: AutoResult): string[] {
-  const lines = moves.map((m) => {
-    // Within its budget it stepped up, on the next preset's, less its headroom.
-    const next = m.read.measured <= m.read.budget ? (AUTO_QUALITY_GPU_BUDGET_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
-    const limit = next === undefined ? undefined : `under ${Math.round(100 * AUTO_QUALITY_HEADROOM)}% of ${PRESET_LABELS[m.to]}'s limit of ${next} ms`;
-    return `  - Went to ${PRESET_LABELS[m.to]} on: ${readingText(m.read, limit)}`;
+function autoReadings({ from, to, moves, last }: AutoResult): string[] {
+  const lines = moves.map((m, i) => {
+    // Within its budget it stepped up, by the limit for that.
+    const up = m.read.measured <= m.read.budget ? (AUTO_QUALITY_STEP_UP_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
+    const limit = up === undefined ? undefined : `under the ${ms(up)} ms for a step up to ${PRESET_LABELS[m.to]}`;
+    return `  - Went to ${PRESET_LABELS[m.to]} on: ${readingText(m.read, limit !== undefined || AUTO_QUALITY_STRICT.includes(moves[i - 1]?.to ?? from), limit)}`;
   });
-  return last.source === null || last.measured === 0 ? lines : [...lines, `  - Last read on ${PRESET_LABELS[to]}: ${readingText(last)}`];
+  return last.source === null || last.measured === 0 ? lines : [...lines, `  - Last read on ${PRESET_LABELS[to]}: ${readingText(last, AUTO_QUALITY_STRICT.includes(to))}`];
 }
 
-function readingText({ source, measured, budget, late }: AutoReading, limit = budget === Number.POSITIVE_INFINITY ? 'no limit' : `limit ${ms(budget)} ms`): string {
-  if (source !== 'gpu') return `frames ${ms(measured)} ms apart on average, ${limit}`;
+/** `strict`: where auto takes a few late frames for late already, as on High, or before a step up. */
+function readingText({ source, measured, budget, late }: AutoReading, strict: boolean, up?: string): string {
+  const none = budget === Number.POSITIVE_INFINITY;
+  if (source !== 'gpu') return `frames ${ms(measured)} ms apart on average, ${up ?? (none ? 'no limit' : `limit ${ms(budget)} ms`)}`;
+  // (No budget of the preset's: High rides at 60 fps far over it on an Apple M4.)
+  const limit = up ?? (none ? 'no limit' : `steps down over ${ms(budget)} ms if frames come late too`);
   const lateness = Number.isNaN(late)
     ? 'how late the frames came is unknown'
-    : `at least ${(100 * Math.max(0, late)).toFixed(1)}% of the display's slots without a frame (late: over ${Math.round(100 * AUTO_QUALITY_LATE_SHARE)}%)`;
+    : `at least ${(100 * Math.max(0, late)).toFixed(1)}% of the display's slots without a frame (late: over ${Math.round(100 * AUTO_QUALITY_LATE_SHARE)}%${strict ? ', or a late frame every second or two' : ''})`;
   return `GPU timer p90 ${ms(measured)} ms, ${limit}; ${lateness}`;
 }
 

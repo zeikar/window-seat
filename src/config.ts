@@ -25,8 +25,7 @@ export const CAMERA_FAR_M = 8000;
 // Render pipeline (#46; render/post/) and quality presets (#47; render/quality.ts).
 /**
  * The quality presets (PLAN §6, "Quality presets and budgets"): one entry per preset, with
- * one flag or size per feature, so each feature reads only its own entry. The values are the
- * plan's starting point; #71 measures and tunes them.
+ * one flag or size per feature, so each feature reads only its own entry.
  *
  * - `renderPath`: how frames reach the screen. `hdr` draws the scene into a linear half-float
  *   target, then one final pass to the canvas; `direct` draws straight to the canvas with its
@@ -62,8 +61,8 @@ export const CAMERA_FAR_M = 8000;
  * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
  *   radial blur (render/post/shafts.ts).
  * - `grade`: the grading LUT, vignette and chromatic aberration in the final pass.
- * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
- *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
+ * - `water`: sizes meant for a planar reflection, which was decided against (#63, PLAN §6). Nothing
+ *   draws by them: no preset renders the scene a second time for its water.
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
  *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
@@ -307,10 +306,10 @@ export const QUALITY_AUTO_STORAGE_KEY = 'window-seat.quality.auto.2';
 /** Auto's record is ignored once it is older than this (ms): 7 days. */
 export const QUALITY_AUTO_RECORD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
- * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) each preset must keep
- * under (PLAN §6, "Quality presets and budgets"). Low has none here: its budget is whole-frame
- * wall time against the pre-epic SwiftShader baseline (e2e/budgets.ts), and it is the floor
- * auto never steps below.
+ * Auto quality (#49; render/autoQuality.ts): the p90 GPU frame time (ms) over which a preset is
+ * stepped down from where its frames come late as well (PLAN §6, "Quality preset selection"). It is
+ * no gate of the preset's (#326): High rides at 60 fps over it on an Apple M4. Low has none: it is the
+ * floor auto never steps below.
  */
 export const AUTO_QUALITY_GPU_BUDGET_MS = { medium: 10, high: 10, ultra: 8 } as const;
 /**
@@ -342,6 +341,14 @@ export const AUTO_QUALITY_LATE_FULL_SHARE = 0.125;
  * forgotten in time, and frames late for more than a fifth of the ride are not.
  */
 export const AUTO_QUALITY_LATE_RELIEF = 0.25;
+/**
+ * Where auto went up, it holds to High's own gate, 60 fps with no late frame (#326): 17 ms frames are late twice a
+ * second and never leave 5% of the slots empty. On these presets, and where the clock knows how long a picture is due to be
+ * shown for (render/frameClock.ts, pictureMs; at 75 Hz it is held for 13.3 ms), a part with one late frame counts in full.
+ * So one late in every two seconds or so brings auto back, and a stray one now and then does not. The same count, from
+ * half of AUTO_QUALITY_LATE_PARTS on, keeps auto from going up from a preset whose own frames come late.
+ */
+export const AUTO_QUALITY_STRICT: readonly string[] = ['high', 'ultra'];
 /** The most slots one frame counts for there, so a stall leaves one empty, however long. */
 export const AUTO_QUALITY_LATE_CLIP_SLOTS = 2;
 /**
@@ -402,8 +409,9 @@ export const AUTO_QUALITY_REFRESH_MIN_VALUES = 8;
  * AUTO_QUALITY_THROTTLE_MS is the real refresh period (the cadence was an overload); a longer
  * one confirms a throttle. At most one probe per this interval (ms), doubled after each
  * throttle it confirms, up to the maximum, so a throttled display loses a frame rarely. On GPU
- * samples only while the timer is over its budget, when the answer decides, and then once too
- * where the estimate is a cadence slower than 60 Hz: 25 ms frames may be a 120 Hz display's.
+ * samples only while the timer is over its budget or has the room to step up, when the answer
+ * decides, and then once too where the estimate is a cadence slower than 60 Hz: 25 ms frames may be
+ * a 120 Hz display's.
  */
 export const AUTO_QUALITY_PROBE_INTERVAL_MS = 4000;
 export const AUTO_QUALITY_PROBE_MAX_INTERVAL_MS = 64_000;
@@ -434,10 +442,14 @@ export const AUTO_QUALITY_MIN_SAMPLES = 5;
 export const AUTO_QUALITY_WARMUP_MS = 2000;
 /** How long (ms) the measure must stay over the budget before auto steps down. */
 export const AUTO_QUALITY_OVERLOAD_MS = 2000;
-/** How long (ms) the p90 must stay under AUTO_QUALITY_HEADROOM of the next preset's budget before auto steps up. */
+/** How long (ms) the p90 must stay under AUTO_QUALITY_STEP_UP_MS, the frames in time, before auto steps up. */
 export const AUTO_QUALITY_STABLE_MS = 10_000;
-/** Auto steps up only while the p90 is under this fraction of the next preset's budget. */
-export const AUTO_QUALITY_HEADROOM = 0.6;
+/**
+ * The p90 GPU frame time (ms) of the preset in force under which auto steps up, by the preset it goes to:
+ * to High under 60% of a 60 fps slot, as High's gate is that rate (#326), to the others under 60% of their
+ * own budget above. Where the next preset is too heavy after all, its late frames bring auto back.
+ */
+export const AUTO_QUALITY_STEP_UP_MS = { medium: 6, high: 10, ultra: 4.8 } as const;
 /** The p90 auto reads: this quantile of the window. */
 export const AUTO_QUALITY_QUANTILE = 0.9;
 /**

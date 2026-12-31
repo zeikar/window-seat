@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AUTO_QUALITY_LATE_FRAME,
   FPS_CAP,
   FRAME_EARLY_TOLERANCE_MS,
   FRAME_RESYNC_MS,
@@ -8,7 +9,7 @@ import {
   REFRESH_WAIT_MS,
 } from '../config';
 import { chance, holds, STAMPS, watch, type DisplayOptions } from '../testing/display';
-import { FrameClock, SKIP } from './frameClock';
+import { FrameClock, pictureMs, SKIP } from './frameClock';
 
 const newClock = (): FrameClock =>
   new FrameClock({
@@ -360,5 +361,42 @@ describe('FrameClock, the refresh measured (#276)', () => {
     expect(clock.heldMs).toBe(0);
     clock.measure();
     expect(clock.measuring).toBe(true);
+  });
+});
+
+describe('how long a picture is due to be shown for', () => {
+  /** A minute of a page with little to do, on a clock that measured the display: with the longest it showed a picture for (ms). */
+  function lightPage(hz: number) {
+    const clock = newClock();
+    clock.measure();
+    const random = chance(3);
+    const shown = watch(clock, { hz, seconds: 60, jitter: () => 0.6 * (random() - 0.5) });
+    return { clock, longest: (1000 * Math.max(...holds(shown.slice(10)))) / hz };
+  }
+
+  it.each([48, 50, 57.5, 59.94, 60, 61, 63, 72, 75, 90, 100, 119.88, 120, 122, 144, 165, 180, 240])('is what a light page keeps to at %d Hz', (hz) => {
+    const { clock, longest } = lightPage(hz);
+    expect(clock.dueMs).toBeGreaterThan(13);
+    expect(clock.dueMs).toBe(pictureMs(clock.pacing.hz, clock.pacing.held, FPS_CAP));
+    // Never late, as auto takes it.
+    expect(longest).toBeLessThan(AUTO_QUALITY_LATE_FRAME * clock.dueMs);
+  });
+
+  it.each([62, 62.5, 80, 124, 125])('is 0 at %d Hz, where the grid skips a refresh however light the page', (hz) => {
+    const { clock, longest } = lightPage(hz);
+    expect(clock.dueMs).toBe(0);
+    expect(longest).toBeGreaterThan((AUTO_QUALITY_LATE_FRAME * 1000) / FPS_CAP);
+    expect(pictureMs(Number.NaN, 0, FPS_CAP)).toBe(0);
+  });
+
+  it('stays where late pictures broke the hold, and goes with the display', () => {
+    const clock = newClock();
+    clock.measure();
+    expect(clock.dueMs).toBe(0);
+    watch(clock, { hz: 144, seconds: 10, work: (i) => (i % 2 ? 20 : 3) });
+    expect(clock.pacing.held).toBe(0);
+    expect(clock.dueMs).toBeCloseTo(2000 / 144, 1);
+    clock.doubt();
+    expect(clock.dueMs).toBe(0);
   });
 });
