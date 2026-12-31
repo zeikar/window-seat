@@ -91,6 +91,8 @@ export interface Tree {
   low?: true;
   /** Its foot above the ground datum (m), where it stands on a hill (world/hillWoods.ts). */
   ground?: number;
+  /** A mound's on a hill: how steeply the ground under it rises along the line (m/m). It is drawn round below. */
+  slope?: number;
   /** The woods' undergrowth: a `bush` lower than it is wide. */
   under?: true;
   /** What a wood is closed with, drawn on a card of its own: see {@link WoodCard}. */

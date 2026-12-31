@@ -90,6 +90,25 @@ describe('the woods on a tunnel’s hill (#149)', () => {
     }
   });
 
+  it('hide the foot of every trunk by the line in a mound close before it, which follows the slope (#332)', () => {
+    for (const h of HILLS) {
+      const near = h.trees.filter((t) => !t.under && t.kind !== 'bush' && t.lateral < 40);
+      const hidden = near.filter((t) => {
+        const ground = tunnelHillHeight(longOf(h), h.peak, h.phase, t.u, t.lateral);
+        return h.trees.some((m) => m.under && m.rank === t.rank && m.lateral <= t.lateral && t.lateral - m.lateral < 0.6 && Math.abs(m.u - t.u) < 0.35 && m.ground + m.height > ground + 0.2);
+      });
+      // All but where the mound would stand off the hill, or be out of view.
+      expect(hidden.length / near.length).toBeGreaterThan(0.65);
+      for (const t of h.trees) {
+        if (!t.under) expect(t.slope).toBeUndefined();
+        else expect(Math.abs(t.slope!)).toBeLessThanOrEqual(HILL_WOODS.steepest);
+      }
+      // Uphill into the hill on either flank.
+      const leaning = (flank: -1 | 1): number => h.trees.filter((t) => t.under && (flank < 0 ? t.u < 0 : t.u > longOf(h)) && t.slope! * flank < 0).length / h.trees.filter((t) => t.under && (flank < 0 ? t.u < 0 : t.u > longOf(h))).length;
+      for (const flank of [-1, 1] as const) expect(leaning(flank)).toBeGreaterThan(0.9);
+    }
+  });
+
   it('are left out evenly by a preset that draws a share of them, a tree with the undergrowth at its foot', () => {
     for (const h of HILLS) {
       const woods = h.trees.filter((t) => !onBank(t));

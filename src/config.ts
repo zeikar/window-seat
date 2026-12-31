@@ -2478,12 +2478,13 @@ export const TUNNEL_HILL_SINK_M = 1;
  * band of scrub at its foot runs (`footM`); the bushes over the wing wall beside a portal's
  * face and the young trees behind it (`bank`) and their feet's least height (`bankFootM`); how much of a crown's radius to each side
  * a tree is let into the slope for (`seat`), and how many of them nearer the eye its card is drawn, clear
- * of the slope (`clearOfSlope`); and how far to the side the train can see (a tangent, to a
- * 21:9 window's edge).
+ * of the slope at its top (`clearOfSlope`); how steeply at most a mound's shade follows the slope along the line
+ * (`steepest`, m/m), and how much higher its leaves end at its sides than under its middle (`round`, of its height);
+ * and how far to the side the train can see (a tangent, to a 21:9 window's edge).
  */
 export const HILL_WOODS = {
   pitchM: 4.4, share: [0.95, 0.55], edgeM: [0.2, 2.2], topsM: 7.5, shade: 0.6, clearM: 0.6, cedar: 0.6, standM: 26,
-  scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, viewTan: 1.15,
+  scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, steepest: 0.4, round: 0.32, viewTan: 1.15,
 } as const;
 /**
  * Far ridges in the mountain biome, round every tunnel: each layer, nearest first, rises by this
