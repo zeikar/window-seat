@@ -40,9 +40,10 @@ export interface FrameTimeSink {
   frameTime(ms: number, source: FrameSampleSource, now: number, refreshMs: number): void;
   /**
    * While the frame times are GPU time: the interval (ms) from the last drawn frame to the one at
-   * `now`, with the display's refresh period, before that frame's times. The same limits hold.
+   * `now`, with the display's refresh period, before that frame's times, and how long each picture is
+   * due to be shown for (ms; 0 for unknown, or uneven: FrameClock.dueMs). The same limits hold.
    */
-  interval?(ms: number, now: number, refreshMs: number): void;
+  interval?(ms: number, now: number, refreshMs: number, dueMs: number): void;
   /** While the frame times are GPU time: whether the display's refresh is worth a frame left undrawn ({@link FrameTimeFeed.probe}). */
   readonly asksRefresh?: boolean;
   /** The loop (re)started after a stop (load, pause, a hidden page): the frames before are another run. */
@@ -467,9 +468,9 @@ export class FrameTimeFeed {
    * A frame of the loop is drawn now (call it before the draw, with the frame's rAF
    * timestamp). It hands out the interval since the last drawn frame, as the frame's time on the
    * interval source, else beside the GPU's. Where pictures are held for whole refreshes,
-   * `heldMs`, that is the period to judge it by.
+   * `heldMs`, that is the period to judge it by. `dueMs` is handed on beside the GPU's.
    */
-  frame(now: number, heldMs = 0): void {
+  frame(now: number, heldMs = 0, dueMs = 0): void {
     this.now = now;
     if (this.sink && this.source === 'gpu' && ++this.sinceGpu > this.starvedFrames) {
       this.starved = true;
@@ -480,7 +481,7 @@ export class FrameTimeFeed {
       this.interval = now - this.last;
       const refreshMs = Math.max(this.refreshMs, heldMs);
       if (this.source === 'raf') this.sink?.frameTime(this.interval, 'raf', now, refreshMs);
-      else this.sink?.interval?.(this.interval, now, refreshMs);
+      else this.sink?.interval?.(this.interval, now, refreshMs, dueMs);
     }
     this.last = now;
   }

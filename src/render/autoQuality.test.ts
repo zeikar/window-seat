@@ -252,7 +252,7 @@ describe('the auto-quality policy', () => {
 
     // After its one step up, a step down is still allowed, and then nothing more.
     const upThenDown = new AutoQualityPolicy('medium');
-    const both = run(upThenDown, (t) => (t < 20_000 ? 3 : t < 23_000 ? 14 : 3), pace((t) => t >= 20_000 && t < 23_000));
+    const both = run(upThenDown, (t) => (t < 20_000 ? 3 : t < 22_500 ? 14 : 3), pace((t) => t >= 20_000 && t < 22_500));
     expect(both.map((s) => s.to)).toEqual(['high', 'medium']);
   });
 
@@ -929,6 +929,7 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
     const probes: number[] = [];
     const phases: { at: number; phase: string }[] = [];
     const lates: number[] = [];
+    const drawn: { at: number; preset: QualityPreset }[] = [];
     let commit = false;
     feed.connect({
       frameTime(ms, source, now) {
@@ -940,7 +941,7 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
         switches.push({ at: now, from, to });
         commit = true;
       },
-      interval: (ms, now, refreshMs) => policy.interval(ms, now, refreshMs),
+      interval: (ms, now, refreshMs, dueMs) => policy.interval(ms, now, refreshMs, dueMs),
       get asksRefresh() {
         return policy.asksRefresh;
       },
@@ -971,6 +972,7 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
     for (let at = 0, refresh = 0; at < seconds * 1000; at += 1000 / (typeof hz === 'number' ? hz : hz(at)), refresh++) {
       if (busy > at || (done[done.length - depth] ?? 0) > at || (throttled(at) && refresh % 2 === 1)) continue;
       if (commit) {
+        clock.measure();
         feed.restart();
         policy.commit();
         commit = false;
@@ -983,15 +985,16 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
         continue;
       }
       if (clock.tick(now) === SKIP) continue;
-      feed.frame(now, clock.heldMs);
+      feed.frame(now, clock.heldMs, clock.dueMs);
       const frame = done.length;
       busy = at + page(at, frame);
       done.push(Math.max(busy, done.at(-1) ?? 0) + gpu(at, policy.preset, frame));
       const ms = timer(at, policy.preset);
       if (policy.preset === start) timerAlone(ms, now);
       queries.onSample!(ms);
+      drawn.push({ at, preset: policy.preset });
     }
-    return { switches, probes, phases, lates, alone, frames: done.length, policy };
+    return { switches, probes, phases, lates, alone, frames: done.length, drawn, policy };
   }
 
   it('keeps a device whose timer reads over budget while every frame is in time (an Apple M4)', () => {
@@ -1199,6 +1202,69 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
           expect(switches[1]!.at - switches[0]!.at, label).toBeLessThan(6000);
           expect(policy.status(), label).toMatchObject({ preset: 'medium', steppedUp: true, steppedDown: true });
         }
+      }
+    });
+
+    it('goes back within seconds where High lands just past the slot, a few frames a second late', () => {
+      for (const hz of [60, 120]) {
+        for (const high of [17, 17.2, 17.4, 17.6]) {
+          for (const seed of [1, 2, 3]) {
+            const label = `${high} ms at ${hz} Hz, seed ${seed}`;
+            const noise = spread(1, 1.05, seed);
+            const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 9.4 : high);
+            const { switches, policy } = ride({ hz, seconds: 120, timer: ms, gpu: (at, preset) => ms(at, preset) * noise() });
+            expect(switches.map((s) => s.to), label).toEqual(['high', 'medium']);
+            // The warm-up and some seconds.
+            expect(switches[1]!.at - switches[0]!.at, label).toBeLessThan(12_000);
+            expect(policy.steppedDown, label).toBe(true);
+          }
+        }
+      }
+      // One every other second takes longer; and on High from an earlier visit's record it is the same.
+      const near = (_: number, preset: QualityPreset) => (preset === 'medium' ? 9.4 : 16.8);
+      expect(ride({ hz: 60, seconds: 60, timer: near, gpu: near }).switches.map((s) => s.to)).toEqual(['high', 'medium']);
+      expect(ride({ hz: 60, seconds: 60, start: 'high', timer: near, gpu: near }).switches.map((s) => s.to)).toEqual(['medium']);
+    });
+
+    it('stays on High through a stray late frame, a second of shaders compiling, and a throttle', () => {
+      const reads = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8.5 : 19.5);
+      const gpu = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8 : 14);
+      // Three a minute, for half an hour.
+      const random = chance(3);
+      expect(ride({ hz: 60, seconds: 1800, timer: reads, gpu, page: () => (random() < 1 / 1200 ? 30 : 2) }).switches.map((s) => s.to)).toEqual(['high']);
+      expect(ride({ hz: 60, seconds: 60, timer: reads, gpu, page: (at) => (at > 30_000 && at < 31_000 ? 30 : 2) }).switches.map((s) => s.to)).toEqual(['high']);
+      expect(ride({ hz: 60, seconds: 60, timer: reads, gpu, throttled: (at) => at > 30_000 }).switches.map((s) => s.to)).toEqual(['high']);
+      expect(ride({ hz: (at) => (at < 30_000 ? 60 : 50), seconds: 60, timer: reads, gpu }).switches.map((s) => s.to)).toEqual(['high']);
+    });
+
+    it.each([48, 50, 57, 59.94, 60, 61, 62, 62.5, 63, 72, 75, 80, 90, 100, 120, 124, 125, 144, 165, 185, 240])('never takes a display’s uneven drawing at %d Hz for High’s late frames', (hz) => {
+      for (const measured of [true, false]) {
+        const { switches } = ride({ hz, start: 'high', seconds: 120, timer: () => 14, measured });
+        expect(switches, `measured ${measured}`).toEqual([]);
+      }
+    });
+
+    it('goes back where High breaks the even pictures that Medium holds, at 75 and 144 Hz', () => {
+      for (const [hz, high] of [[75, 14.5], [75, 15.4], [144, 14.5], [144, 15.4]] as const) {
+        const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8 : high);
+        const { switches, drawn } = ride({ hz, seconds: 60, timer: ms, gpu: ms });
+        const label = `${high} ms at ${hz} Hz`;
+        expect(switches.map((s) => s.to), label).toEqual(['high', 'medium']);
+        expect(switches[1]!.at - switches[0]!.at, label).toBeLessThan(6000);
+        // Even again: every picture for one refresh at 75 Hz, for two at 144.
+        const after = drawn.filter(({ at }) => at > switches[1]!.at + 1000);
+        const gaps = after.slice(1).map(({ at }, i) => at - after[i]!.at);
+        expect(Math.max(...gaps) - Math.min(...gaps), label).toBeLessThan(0.01);
+      }
+      // Where it keeps them it stays: 100 Hz holds a picture for 20 ms.
+      const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8 : 15.4);
+      for (const hz of [90, 100, 120, 165]) expect(ride({ hz, seconds: 60, timer: ms, gpu: ms }).switches.map((s) => s.to), `${hz} Hz`).toEqual(['high']);
+    });
+
+    it('never goes up where one of Medium’s frames in 60 or more comes late', () => {
+      for (const every of [15, 20, 22, 25, 30, 60]) {
+        const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8 : 14);
+        expect(ride({ hz: 60, seconds: 120, timer: ms, gpu: ms, page: (_, frame) => (frame % every === 0 ? 30 : 3) }).switches, `one in ${every}`).toEqual([]);
       }
     });
 

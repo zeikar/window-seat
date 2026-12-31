@@ -341,6 +341,14 @@ export const AUTO_QUALITY_LATE_FULL_SHARE = 0.125;
  * forgotten in time, and frames late for more than a fifth of the ride are not.
  */
 export const AUTO_QUALITY_LATE_RELIEF = 0.25;
+/**
+ * Where auto went up, it holds to High's own gate, 60 fps with no late frame (#326): 17 ms frames are late twice a
+ * second and never leave 5% of the slots empty. On these presets, and where the clock knows how long a picture is due to be
+ * shown for (render/frameClock.ts, pictureMs; at 75 Hz it is held for 13.3 ms), a part with one late frame counts in full.
+ * So one late in every two seconds or so brings auto back, and a stray one now and then does not. The same count, from
+ * half of AUTO_QUALITY_LATE_PARTS on, keeps auto from going up from a preset whose own frames come late.
+ */
+export const AUTO_QUALITY_STRICT: readonly string[] = ['high', 'ultra'];
 /** The most slots one frame counts for there, so a stall leaves one empty, however long. */
 export const AUTO_QUALITY_LATE_CLIP_SLOTS = 2;
 /**
