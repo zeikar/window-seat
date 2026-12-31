@@ -449,11 +449,11 @@ describe('the evening’s low mist (#303)', () => {
     RIDGE_LAYERS.forEach(({ depth }, i) => expect(tops[i]! / depth).toBeLessThanOrEqual(LAND_MIST.ridge.rise));
   });
 
-  it('is there in the golden hour alone while it is clear, and only far off', () => {
-    for (const hour of [SUMMER_DAY, DUSK, NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
+  it('is there in the golden hour and by night alone while it is clear, and only far off', () => {
+    for (const hour of [SUMMER_DAY, DUSK]) expect(createLook(hour).uniforms.uMist.value.x).toBe(0);
     // The rainy hours have the shreds of a shower in its place (rainAir.ts, #304).
     for (const hour of [RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBeGreaterThan(0.3);
-    expect(createLook(GOLDEN_HOUR).uniforms.uMist.value.x).toBeGreaterThan(0.3);
+    for (const hour of [GOLDEN_HOUR, NIGHT]) expect(createLook(hour).uniforms.uMist.value.x).toBeGreaterThan(0.3);
     // It begins past the verge and the first rows, and so thinly that no front shows: under a tenth of it 100 m off.
     const [from, to] = LAND_MIST.fieldFromM;
     expect(from - LAND_MIST.waverM).toBeGreaterThan(30);

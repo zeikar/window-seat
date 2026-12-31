@@ -18,7 +18,7 @@ import {
   REFLECTION_TARGET_HEIGHT,
   REFLECTION_TARGET_WIDTH,
 } from '../config';
-import { CARRIAGE, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
+import { CARRIAGE, GLASS_REFLECTION_LAMPLIT, GLASS_REFLECTION_LAMPLIT_SHINES, GLASS_REFLECTION_SHINING, GLASS_REFLECTION_MAX_OPACITY, GLASS_REFLECTION_NIGHT_OPACITY, GLASS_TINT_OPACITY } from '../palette';
 import { tunnelDarkness, tunnelHidesView } from '../world/tunnel';
 import { WINDOW, type Carriage } from './Carriage';
 import type { CabinLight } from './light/cabin';
@@ -106,6 +106,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uReflection;
 uniform float uOpacity;
+uniform float uShines;
 uniform vec4 uWindow;
 uniform float uDirect;
 uniform vec4 uTint;
@@ -114,7 +115,9 @@ varying vec2 vUv;
 void main() {
   // The glass's UVs are its rig-local x and y: map the window onto the image.
   vec2 st = (vUv - uWindow.xy) * uWindow.zw;
+  // Of a car lit by its lamps alone only what shines in it stands on the view: the walls would lie over it as boxes.
   vec3 ghost = texture2D(uReflection, st).rgb;
+  ghost *= mix(1.0, smoothstep(${GLASS_REFLECTION_LAMPLIT_SHINES.map((x) => x.toFixed(2)).join(', ')}, dot(ghost, vec3(0.2126, 0.7152, 0.0722))), uShines); // palette-guard: not a colour
   // Straight to the canvas: a root is within a step of sRGB at this opacity, and the glass's own
   // tint comes with it, so that the whole view is covered once.
   gl_FragColor = uDirect > 0.0 ? vec4(sqrt(ghost) * uOpacity + uTint.rgb * uTint.a, uTint.a) : vec4(ghost * uOpacity, 0.0);
@@ -189,6 +192,7 @@ export class GlassReflection implements DrawnOnce {
       uniforms: {
         uReflection: { value: this.target?.texture ?? null },
         uOpacity: { value: 0 },
+        uShines: { value: 0 },
         uDirect: { value: 0 },
         uTint: { value: new Vector4(...new Color(CARRIAGE.glass).convertLinearToSRGB().toArray(), GLASS_TINT_OPACITY) },
         uWindow: {
@@ -236,13 +240,16 @@ export class GlassReflection implements DrawnOnce {
   /**
    * Follow the darkness outside (0 daylight … 1 inside a tunnel): set the opacity, show the
    * mesh only while it is above 0, and only then render the interior again: for `live`, or for an hour
-   * the baked image is not of.
+   * the baked image is not of. `lamplit` is how far the car is lit by its lamps alone.
    * Allocates nothing.
    */
-  update(darkness: number, hour = 0): void {
+  update(darkness: number, hour = 0, lamplit = 0): void {
     const from = (this.material.uniforms.uDirect as { value: number }).value * REFLECTION_DIRECT_FROM;
     const night = Math.max(hour * hour - from * from, 0) / (1 - from * from);
-    const opacity = this.target ? Math.max(reflectionOpacity(darkness), night * GLASS_REFLECTION_NIGHT_OPACITY) : 0;
+    // Against a tunnel's black wall all of the car is mirrored, over an open view by night only what shines in it.
+    const inside = Math.min(2 * darkness, 1);
+    const opacity = this.target ? Math.max(reflectionOpacity(darkness), night * GLASS_REFLECTION_NIGHT_OPACITY * (1 - lamplit * (1 - (inside * GLASS_REFLECTION_LAMPLIT + (1 - inside) * GLASS_REFLECTION_SHINING)))) : 0;
+    (this.material.uniforms.uShines as { value: number }).value = lamplit * (1 - inside);
     (this.material.uniforms.uOpacity as { value: number }).value = opacity;
     this.mesh.visible = opacity > 0;
     this.glass.visible = !(opacity > 0 && from > 0);
@@ -341,7 +348,7 @@ export class TunnelView {
     this.darkness = tunnelDarkness(this.seed, distance);
     this.cabin?.update(1 - this.darkness);
     // By night it is dark behind the glass wherever the train is.
-    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0);
+    this.reflection.update(this.darkness, this.look?.palette.glassDark ?? 0, this.look?.palette.cabinNight ?? 0);
     this.hidden = tunnelHidesView(this.seed, distance);
     for (let i = 0; i < this.hide.length; i++) (this.hide[i] as Object3D).visible = !this.hidden;
   }

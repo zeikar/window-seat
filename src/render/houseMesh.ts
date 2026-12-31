@@ -23,7 +23,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
-import { EARLY, lampU } from './surface';
+import { EARLY, lampOnAt, lampU } from './surface';
 import { YARD_SHAPES } from './yardThings';
 
 /*
@@ -137,11 +137,25 @@ export function frontMoment(look: House['look']): number | null {
   return first.length > 0 ? Math.min(...first) : null;
 }
 
+/** A window that lights up, as the train sees it: its middle (z = −lateral), its half width along the line and half height (m), and the `lampsOn` it comes on at. */
+export interface LitWindow {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly w: number;
+  readonly h: number;
+  readonly on: number;
+}
+/** How far a window has to be turned to the line for its light to be seen in the water before it. */
+const LIT_FACING = 0.4;
+
 /** Writes houses into a fixed-size geometry, dropping whole faces past its room. */
 export class HouseWriter {
   vertices = 0;
   /** Triangles written per part (HOUSE_PARTS). */
   readonly triangles = [0, 0, 0, 0];
+  /** Told of every window that lights up and looks out at the line (render/waterLamps.ts); a house written for that is nothing but those. */
+  lit: ((window: LitWindow) => void) | null = null;
   private readonly parts: readonly Uint16Array[];
   // The house being written.
   private x = 0;
@@ -346,6 +360,7 @@ export class HouseWriter {
 
   /** An upright box of one colour, its front a cell of the atlas if given; without its underside unless `under`. */
   box(part: Part, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, paint: HousePaint, under = false): void {
+    if (this.lit) return;
     const b: Body = { x0, x1, z0, z1 };
     for (const side of SIDES) {
       const half = sideLength(b, side) / 2;
@@ -357,6 +372,7 @@ export class HouseWriter {
 
   /** A thin bar from `a` to `b`: its top and its two sides. */
   bar(part: Part, a: P3, b: P3, thick: number, paint: HousePaint): void {
+    if (this.lit) return;
     const h = thick / 2;
     // Across it on the ground; an upright one is squared to the house.
     const run = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -382,11 +398,20 @@ export class HouseWriter {
     }
     const half = size[0] / 2;
     const top = y + size[1];
+    if (this.lit && lamp !== null && PANES.has(cell)) {
+      const [nx, , nz] = SIDE_NORMALS[side]!;
+      const facing = -(this.swap ? nz : nx) * this.mirror * this.sin + (this.swap ? nx : nz) * this.cos;
+      const [cx, cy, cz] = onSide(b, side, a, y + size[1] / 2, out);
+      const hx = ((this.swap ? cz : cx) + this.ox) * this.mirror * this.scale;
+      const hz = ((this.swap ? cx : cz) + this.oz) * this.scale;
+      if (facing > LIT_FACING) this.lit({ x: this.x + hx * this.cos + hz * this.sin, y: cy * this.scale, z: this.z - hx * this.sin + hz * this.cos, w: half * this.scale * facing, h: (size[1] / 2) * this.scale, on: lampOnAt(u0)! });
+    }
     this.face(part, [onSide(b, side, a - half, y, out), onSide(b, side, a + half, y, out), onSide(b, side, a + half, top, out), onSide(b, side, a - half, top, out)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], SIDE_NORMALS[side]!);
   }
 
   /** Part of a side in a wall finish, from `y0` to `y1` of the storey that starts at `base`, `tall` high. */
   wall(part: Part, b: Body, side: Side, finish: WallFinish, y0: number, y1: number, base: number, tall: number, out = 0, a0 = -sideLength(b, side) / 2, a1 = sideLength(b, side) / 2): void {
+    if (this.lit) return;
     const { v0, v1 } = houseBand(WALL_BANDS[finish]);
     const v = (y: number): number => v0 + (v1 - v0) * Math.min(Math.max((y - base) / tall, 0), 1);
     // Each storey its own stretch of the band, so no patch or crack stands over itself.
@@ -397,6 +422,7 @@ export class HouseWriter {
 
   /** The four walls of one storey, their foot clad apart (`foot`) up to `FOOT_M`, over a concrete footing where they meet the ground. */
   storey(b: Body, y0: number, y1: number, finish: WallFinish, foot: WallFinish | null = null, footTop = FOOT_M): void {
+    if (this.lit) return;
     const tall = Math.max(y1 - y0, WALL_STOREY_M);
     // The band's foot is grimed as a wall is by the ground: an upper floor starts over it.
     const over = y0 > 0 ? 0.35 * tall : 0;
@@ -417,6 +443,7 @@ export class HouseWriter {
    * `eaves` m in from the edge.
    */
   slope(points: readonly P3[], finish: RoofFinish, out: P3, eaves: number, bare = false): void {
+    if (this.lit) return;
     const [o, q] = points as [P3, P3];
     const run = Math.hypot(q[0] - o[0], q[2] - o[2]);
     const ex = (q[0] - o[0]) / run;
@@ -450,6 +477,7 @@ export class HouseWriter {
 
   /** The cap along a ridge or a hip from `a` to `b`: its two sides and, on a level one, its ends. */
   cap(a: P3, b: P3, width: number, height: number, paint: HousePaint): void {
+    if (this.lit) return;
     const run = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
     const sx = (-(b[2] - a[2]) / run) * (width / 2);
     const sz = ((b[0] - a[0]) / run) * (width / 2);

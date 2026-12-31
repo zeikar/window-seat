@@ -1724,22 +1724,22 @@ export const FISHING_LIGHTS = { cellM: 90, share: 0.2, lateralM: [1500, 3400], h
 /**
  * The fireworks of a summer night (world/fireworks.ts, render/fireworks.ts): one in `share` of the line's `cellM` cells has a
  * show, over the sea or out behind a village, this far out (m). A volley goes up every `beatS`; in every round of `round` volleys the
- * `quick` ones before the last two, which are a pause, are small and quick. A shell takes `riseS` to its height. It is seen as the stars come out (`stars`), and
+ * `quick` ones before the last two, which are a pause, are small and quick. They open over the hills and under the car's straps (#305), as small and fine as so far off they are. A shell takes `riseS` to its height. It is seen as the stars come out (`stars`), and
  * heard at `hear` of full scale from `nearM` away, and from no farther along the line than `heardM`. `most` stars, glows and paths are drawn at once.
  */
 export const FIREWORKS = {
   cellM: 7000,
   share: 0.5,
   lateralM: { sea: [1300, 1700], village: [1500, 2000] },
-  heightM: [230, 340],
-  radiusM: [75, 125],
-  low: { heightM: [120, 190], radiusM: [32, 50] },
+  heightM: [185, 262],
+  radiusM: [48, 76],
+  low: { heightM: [125, 170], radiusM: [22, 34] },
   beatS: 2.6,
   round: 24,
   quick: 5,
   riseS: 2.1,
   stars: [0.35, 0.8],
-  halfWidthM: 3.3,
+  halfWidthM: 2.2,
   strength: 4.2,
   most: 560,
   hear: 0.16,
