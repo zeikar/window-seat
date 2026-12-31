@@ -278,6 +278,7 @@ const sound = new SoundSetting({
 });
 sound.paused = engine.paused || frozen !== null;
 const world = createWorld(engine.scene, look, textures, seed, { poleDensity: motion.nearDensity });
+world.nearestFirst(initialPreset === 'low');
 world.birds.still = world.fireworks.calm = world.seaLight.still = world.postShade.calm = motion.reduced;
 // In tunnels the glass reflects the interior as the view darkens, and the bands beyond the wall
 // and the sky are not drawn while the wall fills the window. `?reflection=` (e2e and dev builds)
@@ -393,6 +394,7 @@ const applyPreset = (preset: QualityPreset): void => {
   rain.setQuality(preset);
   posters.setQuality(preset);
   carriage.nearestFirst(preset === 'low');
+  world.nearestFirst(preset === 'low');
   engine.setQuality(preset);
   skyLight.setQuality(preset);
   glassReflection.compile();

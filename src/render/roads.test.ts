@@ -279,7 +279,7 @@ describe('lanes, farm tracks and ditches', () => {
     expect(LANDUSE_TRACK_TOP_M).toBeGreaterThan(CROSSING_ROAD_LIFT_M);
   });
 
-  it('draws them in the middle slot’s own ground mesh, after the paddies’ levees, its strips and the grassy banks, in its one material: the levees before the water they hide (#327)', () => {
+  it('draws them in the middle slot’s own ground mesh, after its strips, the paddies’ levees and the grassy banks, in its one material', () => {
     const look = createLook(GOLDEN_HOUR);
     const kit = createChunkKit(look, getBakedTextures());
     const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
@@ -289,14 +289,13 @@ describe('lanes, farm tracks and ditches', () => {
     const g = slot.ground.geometry;
     const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank').length;
     const quads = landQuads(chunk);
-    // The paddies' levees before the strips, and the banks between those and the land use (render/parcels.ts, render/banks.ts).
+    // The paddies' levees and the banks, between the strips and the land use (render/parcels.ts, render/banks.ts).
     const counter = { count: 0, quad: () => counter.count++ };
     for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
     expect(counter.count).toBeGreaterThan(0);
-    const leveesFirst = counter.count;
     for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'bank') writeBank(counter as unknown as GroundWriter, s, chunk.length);
-    const raised = counter.count;
-    expect(g.drawRange.count / 6).toBe(strips + raised + quads.length);
+    const levees = counter.count;
+    expect(g.drawRange.count / 6).toBe(strips + levees + quads.length);
     expect(slot.ground.material).toBe(kit.groundMaterial);
     // The same quads, after the strips.
     const arrays: GroundArrays = {
@@ -308,13 +307,60 @@ describe('lanes, farm tracks and ditches', () => {
       kind: g.getAttribute('aKind').array as Float32Array,
       shade: g.getAttribute('aShade').array as Float32Array,
     };
-    expect(quadsOf(arrays, strips + raised, strips + raised + quads.length)).toEqual(quads);
-    for (const q of quadsOf(arrays, leveesFirst, leveesFirst + strips)) expect(q.normal).toEqual([0, 1, 0]);
-    for (let v = 0; v < 4 * leveesFirst; v++) expect(arrays.kind[v]).toBe(GROUND_KIND.levee);
+    expect(quadsOf(arrays, strips + levees, strips + levees + quads.length)).toEqual(quads);
+    for (const q of quadsOf(arrays, 0, strips)) expect(q.normal).toEqual([0, 1, 0]);
     // Rebuilt for another chunk, in place.
     const before = g.getAttribute('position').array;
     slot.build(generateChunk(7, 40));
     expect(g.getAttribute('position').array).toBe(before);
+    slot.dispose();
+    kit.dispose();
+  });
+
+  it('comes after the paddies’ levees, and these on Low before the strips whose water they hide, by the index alone (#327)', () => {
+    const kit = createChunkKit(createLook(GOLDEN_HOUR), getBakedTextures());
+    const slot = new MiddleSlot(kit, GROUND_COVER_DRAW);
+    const { geometry } = slot.ground;
+    const position = geometry.getAttribute('position').array;
+    const drawn = (): number[] => {
+      const index = geometry.index!;
+      const quads: number[] = [];
+      for (let i = 0; i < geometry.drawRange.count; i += 6) {
+        const v = index.getX(i);
+        expect(Array.from({ length: 6 }, (_, k) => index.getX(i + k))).toEqual([v, v + 1, v + 2, v, v + 2, v + 3]);
+        quads.push(v / 4);
+      }
+      return quads;
+    };
+    const order = (chunk: ReturnType<typeof generateChunk>, low: boolean): void => {
+      const quads = drawn();
+      const counter = { count: 0, quad: () => counter.count++ };
+      for (const s of chunk.middle.groundStrips) if (GROUND_COVER_DRAW[s.cover] === 'paddy') writeLevees(counter as unknown as GroundWriter, s, chunk.length);
+      const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank').length;
+      expect(counter.count).toBeGreaterThan(0);
+      // The levees lie after the strips in the vertices, whatever the order.
+      const inOrder = quads.map((_, i) => i);
+      const levees = inOrder.slice(strips, strips + counter.count);
+      const kind = geometry.getAttribute('aKind').array;
+      for (const q of levees) expect(kind[q * 4]).toBe(GROUND_KIND.levee);
+      expect(quads).toEqual(low ? [...levees, ...inOrder.slice(0, strips), ...inOrder.slice(strips + levees.length)] : inOrder);
+    };
+    const [a, b] = [generateChunk(7, 2), generateChunk(7, 5)];
+    slot.build(a);
+    order(a, false);
+    slot.nearestFirst(true);
+    order(a, true);
+    const written = position.slice();
+    slot.build(b);
+    order(b, true);
+    slot.build(a);
+    order(a, true);
+    slot.nearestFirst(false);
+    order(a, false);
+    slot.build(b);
+    order(b, false);
+    slot.build(a);
+    expect(position).toEqual(written);
     slot.dispose();
     kit.dispose();
   });
