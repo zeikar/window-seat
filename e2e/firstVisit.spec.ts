@@ -73,6 +73,34 @@ test.describe('on a phone', () => {
     expect(problems).toEqual([]);
   });
 
+  test('a press on the words over the sound button turns the sound on, as the button does', async ({ page }) => {
+    // At the first picture, on the page itself: the words stay for some seconds alone, and a slow machine takes longer to answer.
+    await page.addInitScript(() => {
+      const watch = new MutationObserver(() => {
+        if (!document.querySelector('#first[data-passed]')) return;
+        watch.disconnect();
+        const { x, y, width, height } = document.querySelector('#sound-note')!.getBoundingClientRect();
+        const at = () => document.elementFromPoint(x + width / 2, y + height / 2) as HTMLElement;
+        const under = at();
+        const before = localStorage.getItem('window-seat.sound');
+        under.click();
+        Object.assign(window, { __pressed: { id: under.id, height, before, then: at().id } });
+      });
+      watch.observe(document, { attributes: true, subtree: true });
+    });
+    // What it sounds like is another test's (e2e/controls.spec.ts).
+    await page.route(/RideSound/, () => {});
+    await page.goto(FROZEN);
+    await pictured(page);
+    // They have done their part: a second press, while they fade, is not theirs and doesn't turn it off again.
+    const pressed = await page.evaluate(() => (window as unknown as { __pressed: { then: string } }).__pressed);
+    expect(pressed).toMatchObject({ id: 'sound-note', height: 44, before: null });
+    expect(pressed.then).not.toBe('sound-note');
+    await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('window-seat.sound'))).toBe('on');
+    await expect(page.locator('#sound-note')).toBeHidden();
+  });
+
   test('the settings menu fits small screens and scrolls to both ends', async ({ page }) => {
     await page.goto(FROZEN);
     await pictured(page);
@@ -80,13 +108,16 @@ test.describe('on a phone', () => {
     const button = page.locator('#settings-button');
     await button.evaluate((el) => (el as HTMLElement).click());
     const menu = page.locator('#settings-menu');
-    // The menu's last sections, the weather's, the sound's and the link's, end it.
+    // The link and the picture end it.
     const last = menu.locator('> :last-child');
     await expect(last.locator('#settings-share')).toHaveCount(1);
-    for (const [width, height] of [[375, 553], [667, 331], [640, 360], [320, 480], [280, 653], [240, 400]] as const) {
+    for (const [width, height] of [[1280, 720], [360, 740], [740, 360], [375, 553], [667, 331], [640, 360], [320, 480], [280, 653], [240, 400]] as const) {
       await page.setViewportSize({ width, height });
       const size = `${width}×${height}`;
       const box = (await menu.boundingBox())!;
+      // Whole where there is room, or it would look whole while most of it lay below its edge (#335).
+      const beyond = await menu.evaluate((el) => el.scrollHeight - el.clientHeight);
+      if (width * height >= 360 * 740) expect(beyond, `the whole menu at ${size}`).toBeLessThanOrEqual(0);
       expect(box.y, size).toBeGreaterThanOrEqual(8);
       expect(box.x, size).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, size).toBeLessThan((await button.boundingBox())!.y);
@@ -101,10 +132,16 @@ test.describe('on a phone', () => {
       }
       expect(end, size).toBeLessThanOrEqual(width);
       await menu.evaluate((el) => el.scrollTo(0, 0));
-      await expect(page.locator('#settings-quality-heading'), `the menu's start at ${size}`).toBeInViewport({ ratio: 1 });
+      // As it opens: the hour and the weather, and the edge says so where there is more.
+      await expect(page.locator('#settings-time-heading'), `the menu's start at ${size}`).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('#settings-time-night'), `the hours at ${size}`).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('#settings-weather-rain'), `the weather at ${size}`).toBeInViewport({ ratio: 1 });
+      const marked = (edge: string) => expect(page.locator('.ws-menu'), `its edges at ${size}`).toHaveAttribute('data-more', edge);
+      if (beyond > 0) await marked('below');
+      else await expect(page.locator('.ws-menu'), `its edges at ${size}`).not.toHaveAttribute('data-more');
       await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));
       await expect(last, `the menu's end at ${size}`).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('#settings-weather-rain'), `the weather at ${size}`).toBeInViewport({ ratio: 1 });
+      if (beyond > 0) await marked('above');
     }
   });
 });

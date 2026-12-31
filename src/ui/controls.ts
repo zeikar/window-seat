@@ -1,5 +1,5 @@
 import { VOLUMES, type Volume } from '../audio/SoundSetting';
-import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_FIRST_SHOWING_MS, UI_HIDE_DELAY_MS } from '../config';
+import { SPEED_MAX, SPEED_MIN, SPEED_STEP, UI_FIRST_SHOWING_MS, UI_HIDE_DELAY_MS, UI_SAID_MS } from '../config';
 import type { Saved } from '../picture';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
@@ -8,7 +8,7 @@ import { WEATHER_CHOICES, type WeatherChoice } from '../sim/Weather';
 
 // The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Sound, Settings and
 // Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, W, F). Settings opens a menu above
-// the bar, in sections (Quality, Time of day, Weather, Sound). The controls and the cursor
+// the bar, in sections (Time of day, Weather, Sound, Quality). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open; the first showing lasts UI_FIRST_SHOWING_MS from the first picture. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -334,15 +334,18 @@ const SOUND_NAMES: Readonly<Record<SoundChoice, string>> = { off: 'Off', quiet: 
 
 /**
  * Where focus moves among a menu's `count` items from item `index` (-1 for none) on a key:
- * Down / Up to the next / previous (wrapping), Home / End to the first / last. Null for any
- * other key.
+ * Down and Right / Up and Left to the next / previous (wrapping), Home / End to the first / last. Null for
+ * any other key. Down does not skip to the row below: a screen reader's user steps by it, and would never hear of the
+ * options beside.
  */
 export function menuFocusTarget(key: string, index: number, count: number): number | null {
   if (count <= 0) return null;
   switch (key) {
     case 'ArrowDown':
+    case 'ArrowRight':
       return index < 0 ? 0 : (index + 1) % count;
     case 'ArrowUp':
+    case 'ArrowLeft':
       return index < 0 ? count - 1 : (index - 1 + count) % count;
     case 'Home':
       return 0;
@@ -354,8 +357,8 @@ export function menuFocusTarget(key: string, index: number, count: number): numb
 }
 
 /**
- * One section of the settings menu: a heading over a list of radio options, one of them the
- * current.
+ * One section of the settings menu: a heading over radio options in rows, or the menu would be too
+ * tall for many a screen, one of them the current.
  */
 export interface SettingsSection<T extends string = string> {
   /** Unique within the menu; ids are derived from it. */
@@ -368,8 +371,8 @@ export interface SettingsSection<T extends string = string> {
   text(option: T): string;
   /** Choose an option. */
   select(option: T): void;
-  /** The options lie side by side in one row, for a menu that is tall enough already. */
-  readonly row?: boolean;
+  /** How many options lie side by side; a small screen may have fewer. */
+  readonly across: 3 | 4;
 }
 
 /** The settings menu's quality section, over a quality control. */
@@ -381,6 +384,7 @@ export function qualitySection(quality: QualityControl): SettingsSection<Quality
     current: () => quality.choice,
     text: (option) => qualityOptionText(option, quality.choice, quality.preset),
     select: (option) => quality.set(option),
+    across: 3,
   };
 }
 
@@ -393,10 +397,11 @@ export function timeSection(time: TimeControl): SettingsSection<TimeChoice> {
     current: () => time.choice,
     text: (option) => TIME_NAMES[option],
     select: (option) => time.set(option),
+    across: 3,
   };
 }
 
-/** The settings menu's weather section, over a weather control: one row, as the volume's. */
+/** The settings menu's weather section, over a weather control. */
 export function weatherSection(weather: WeatherControl): SettingsSection<WeatherChoice> {
   return {
     id: 'weather',
@@ -405,11 +410,11 @@ export function weatherSection(weather: WeatherControl): SettingsSection<Weather
     current: () => weather.choice,
     text: (option) => WEATHER_NAMES[option],
     select: (option) => weather.set(option),
-    row: true,
+    across: 3,
   };
 }
 
-/** The settings menu's sound section, over a sound control: off, or on and how loud. One row, as the menu is tall already. */
+/** The settings menu's sound section, over a sound control: off, or on and how loud. */
 export function soundSection(sound: SoundControl): SettingsSection<SoundChoice> {
   return {
     id: 'sound',
@@ -422,7 +427,7 @@ export function soundSection(sound: SoundControl): SettingsSection<SoundChoice> 
       if (sound.on !== (option !== 'off')) sound.toggle();
       else if (sound.on) sound.revive();
     },
-    row: true,
+    across: 4,
   };
 }
 
@@ -569,15 +574,13 @@ html.${IDLE_CLASS} #credit {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
+  display: flex;
   box-sizing: border-box;
-  min-width: 184px;
+  width: 276px;
   max-width: calc(100vw - 32px);
   /* From the bar to a little under the top of what is seen: on a phone 100vh reaches under the browser's own bars. */
   max-height: calc(100vh - 96px);
   max-height: calc(100dvh - 80px - max(16px, env(safe-area-inset-bottom)) - env(safe-area-inset-top));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
   border: 1px solid var(--ws-ui-edge);
   border-radius: 16px;
   background: var(--ws-ui-menu-surface);
@@ -587,13 +590,58 @@ html.${IDLE_CLASS} #credit {
 .ws-menu[hidden] {
   display: none;
 }
-.ws-menu-section + .ws-menu-section {
+/* What scrolls in it, where it is too tall. Phones and macOS show no scrollbar: an edge with more beyond it fades, under
+   a small arrow, and what the arrow keys come to stops short of it. */
+.ws-menu-list {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px;
+  border-radius: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 32px 0;
+}
+.ws-menu[data-more="below"] .ws-menu-list {
+  mask-image: linear-gradient(to top, transparent 8px, currentColor 40px);
+}
+.ws-menu[data-more="above"] .ws-menu-list {
+  mask-image: linear-gradient(to bottom, transparent 8px, currentColor 40px);
+}
+.ws-menu[data-more="both"] .ws-menu-list {
+  mask-image: linear-gradient(to bottom, transparent 8px, currentColor 40px, currentColor calc(100% - 40px), transparent calc(100% - 8px));
+}
+.ws-menu::before, .ws-menu::after {
+  content: none;
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  pointer-events: none;
+}
+.ws-menu::before {
+  top: 9px;
+  transform: translateX(-50%) rotate(-135deg);
+}
+.ws-menu::after {
+  bottom: 9px;
+  transform: translateX(-50%) rotate(45deg);
+}
+.ws-menu[data-more="above"]::before, .ws-menu[data-more="both"]::before,
+.ws-menu[data-more="below"]::after, .ws-menu[data-more="both"]::after {
+  content: "";
+}
+.ws-menu-section + .ws-menu-section, .ws-menu-half + .ws-menu-half, .ws-menu-half + .ws-menu-section {
   margin-top: 6px;
   padding-top: 6px;
   border-top: 1px solid var(--ws-ui-edge);
 }
 .ws-menu-heading {
-  padding: 6px 10px 4px;
+  padding: 5px 10px 4px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -601,12 +649,22 @@ html.${IDLE_CLASS} #credit {
   opacity: 0.7;
 }
 .ws-menu-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+/* Four are too many for even columns: each as wide as its word. */
+.ws-menu-row[data-across="4"] {
+  grid-template-columns: repeat(4, auto);
 }
 .ws-menu-row .ws-menu-item {
-  flex: 1;
   gap: 6px;
-  padding: 0 8px;
+  padding: 0 4px 0 10px;
+}
+/* The one with a word after its name, "Auto (Medium)", breaks before it and moves nothing beside it. */
+#settings-quality-auto {
+  padding-right: 0;
+  line-height: 16px;
+  white-space: normal;
 }
 .ws-menu-item {
   appearance: none;
@@ -645,8 +703,11 @@ html.${IDLE_CLASS} #credit {
   border-radius: 50%;
   opacity: 0.6;
 }
+/* Filled by its edge, as forced colours paint over a background. */
 .ws-menu-item[aria-checked="true"]::before {
-  background: currentColor;
+  width: 0;
+  height: 0;
+  border-width: 5.5px;
   opacity: 1;
 }
 /* What does something, and is no choice, has no mark. */
@@ -690,6 +751,8 @@ html.${IDLE_CLASS} #credit {
   left: 50%;
   bottom: calc(100% + 8px);
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
   box-sizing: border-box;
   min-height: 32px;
   margin: 0;
@@ -705,10 +768,7 @@ html.${IDLE_CLASS} #credit {
   white-space: nowrap;
   transition: opacity 300ms ease, visibility 0s linear 0s;
 }
-span.ws-note {
-  pointer-events: none;
-}
-button.ws-note {
+.ws-spot .ws-note {
   cursor: pointer;
 }
 button.ws-note:focus-visible {
@@ -718,7 +778,22 @@ button.ws-note:focus-visible {
 .ws-note[data-gone] {
   opacity: 0;
   visibility: hidden;
+  /* A second press on its way out is not for the view, nor for the sound. */
+  pointer-events: none;
   transition: opacity 300ms ease, visibility 0s linear 300ms;
+}
+/* What T, W or Q has just chosen: where the menu would say it, over a word about the sound that is there. */
+#setting-said {
+  left: auto;
+  right: 0;
+  transform: none;
+  pointer-events: none;
+}
+#setting-said:not([data-gone]) {
+  transition: none;
+}
+#setting-said[data-over] {
+  bottom: calc(100% + 48px);
 }
 .ws-visually-hidden {
   position: absolute;
@@ -747,8 +822,31 @@ button.ws-note:focus-visible {
     width: 44px;
     height: 42px;
   }
-  .ws-menu-item, button.ws-note {
+  .ws-menu-item, .ws-spot .ws-note {
     min-height: 44px;
+  }
+  #setting-said[data-over] {
+    bottom: calc(100% + 60px);
+  }
+}
+/* A phone held sideways, a page at twice its size: the menu lies in two halves, or most of it would be out of sight. */
+@media (max-height: 559px) and (min-width: 600px) {
+  .ws-menu {
+    width: 548px;
+  }
+  .ws-menu-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+  }
+  .ws-menu-list > .ws-menu-section {
+    grid-column: 1 / -1;
+  }
+  .ws-menu-half + .ws-menu-half {
+    margin: 0 0 0 6px;
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px solid var(--ws-ui-edge);
   }
 }
 /* Small phones: the whole bar still fits. */
@@ -789,8 +887,8 @@ button.ws-note:focus-visible {
     line-height: 13px;
     letter-spacing: 0;
   }
-  .ws-menu-row {
-    flex-wrap: wrap;
+  .ws-menu-row, .ws-menu-row[data-across="4"] {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 @media (max-width: 279px) {
@@ -918,14 +1016,16 @@ export function installControls(options: ControlsOptions): Controls {
   /** The sound was turned on once more after it could not be fetched. */
   let pressedAgain = false;
   const sections: SettingsSection[] = [];
-  if (quality) sections.push(qualitySection(quality) as SettingsSection);
+  // What a rider comes for first: the hour and the weather. The quality, which Auto sees to, last.
   if (time) sections.push(timeSection(time) as SettingsSection);
   if (weather) sections.push(weatherSection(weather) as SettingsSection);
   if (sound) sections.push(soundSection(sound) as SettingsSection);
+  if (quality) sections.push(qualitySection(quality) as SettingsSection);
   const soundButton = button(doc, 'ws-button', 'sound-button');
   setLabel(soundButton, 'Sound', 'M');
   // Above it, a word that there is sound, for a rider who has never chosen, while the controls show for the
-  // first time; and the way to a sound that can't be fetched any more. Its status says it to screen readers.
+  // first time, which a press turns on as the button does; and the way to a sound that can't be fetched any more.
+  // To screen readers the first would be the button said twice, and the status says the second.
   const soundSpot = doc.createElement('div');
   soundSpot.className = 'ws-spot';
   soundSpot.hidden = sound === null;
@@ -945,13 +1045,23 @@ export function installControls(options: ControlsOptions): Controls {
   settingsButton.setAttribute('aria-expanded', 'false');
   settingsButton.setAttribute('aria-controls', 'settings-menu');
 
-  // The menu: one group of radio items per section, built once; render() marks the current.
+  // The menu: one group of radio items per section, built once; render() marks the current. Its frame stands while it scrolls.
+  const frame = doc.createElement('div');
+  frame.className = 'ws-menu';
+  frame.hidden = true;
   const menu = doc.createElement('div');
   menu.id = 'settings-menu';
-  menu.className = 'ws-menu';
+  menu.className = 'ws-menu-list';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Settings');
-  menu.hidden = true;
+  frame.append(menu);
+  // What the ride looks like, and the rest: one under the other, or on a low screen side by side.
+  const halves = [0, 1].map(() => {
+    const half = doc.createElement('div');
+    half.className = 'ws-menu-half';
+    half.setAttribute('role', 'none');
+    return half;
+  });
   const items: { section: SettingsSection; option: string; el: HTMLButtonElement }[] = [];
   for (const section of sections) {
     const group = doc.createElement('div');
@@ -962,12 +1072,11 @@ export function installControls(options: ControlsOptions): Controls {
     heading.id = `settings-${section.id}-heading`;
     heading.textContent = section.heading;
     group.setAttribute('aria-labelledby', heading.id);
-    group.append(heading);
-    const list = section.row ? doc.createElement('div') : group;
-    if (list !== group) {
-      list.className = 'ws-menu-row';
-      group.append(list);
-    }
+    const list = doc.createElement('div');
+    list.className = 'ws-menu-row';
+    list.dataset.across = String(section.across);
+    list.setAttribute('role', 'none');
+    group.append(heading, list);
     for (const option of section.options) {
       const el = doc.createElement('button');
       el.type = 'button';
@@ -978,8 +1087,9 @@ export function installControls(options: ControlsOptions): Controls {
       items.push({ section, option, el });
       list.append(el);
     }
-    menu.append(group);
+    halves[section.id === 'time' || section.id === 'weather' ? 0 : 1]?.append(group);
   }
+  menu.append(...halves.filter((half) => half.childElementCount > 0));
 
   // Below them, the way to this very view, and a picture of it: acts, not choices.
   const shareItem = button(doc, 'ws-menu-item', 'settings-share');
@@ -1002,16 +1112,22 @@ export function installControls(options: ControlsOptions): Controls {
     menu.append(group);
   }
 
-  // M, Q, T and W change a setting without the menu: say so to screen readers.
+  // M, Q, T and W change a setting without the menu: say so to screen readers, and what Q, T or W has chosen to the eye,
+  // which may see no other sign of it: by day, T to Day changes nothing.
   const status = doc.createElement('span');
   status.className = 'ws-visually-hidden';
   status.id = 'settings-status';
   status.setAttribute('aria-live', 'polite');
+  const said = doc.createElement('span');
+  said.className = 'ws-note';
+  said.id = 'setting-said';
+  said.setAttribute('aria-hidden', 'true');
+  said.dataset.gone = '';
 
   const fullscreenButton = button(doc, 'ws-button', 'fullscreen-button');
   fullscreenButton.hidden = fullscreen === null;
 
-  bar.append(pauseButton, speed, soundSpot, settingsButton, fullscreenButton, menu, status);
+  bar.append(pauseButton, speed, soundSpot, settingsButton, fullscreenButton, said, frame, status);
   // The hidden bar is out of reach of assistive technology too. This stands in for it there, and leads into it:
   // it has no size to be tapped by chance, and Tab, which shows the bar itself, passes it by.
   const showButton = button(doc, 'ws-visually-hidden', 'show-controls');
@@ -1094,23 +1210,47 @@ export function installControls(options: ControlsOptions): Controls {
   });
 
   const menuItems = [...items.map((item) => item.el), ...acts];
+  /** Mark which of the menu's edges has more beyond it. */
+  const markMore = (): void => {
+    if (!menuOpen) return;
+    const above = menu.scrollTop > 1;
+    const below = menu.scrollHeight - menu.clientHeight - menu.scrollTop > 1;
+    if (above || below) frame.dataset.more = above && below ? 'both' : above ? 'above' : 'below';
+    else delete frame.dataset.more;
+  };
+  let saidTimer = 0;
+  const sayNothing = (): void => {
+    said.dataset.gone = '';
+  };
+  /** Say a setting just chosen by its key; the open menu shows it itself. */
+  const say = (words: string): void => {
+    status.textContent = words;
+    if (menuOpen) return;
+    said.textContent = words;
+    delete said.dataset.gone;
+    said.toggleAttribute('data-over', !reloadNote.hidden || !(firstNote.hidden || 'gone' in firstNote.dataset));
+    win.clearTimeout(saidTimer);
+    saidTimer = win.setTimeout(sayNothing, UI_SAID_MS);
+  };
   /** A picture is on its way to the rider. */
   let saving = false;
   const openSettings = (): void => {
     menuOpen = true;
-    menu.hidden = false;
+    frame.hidden = false;
     shareItem.textContent = SHARE_TEXT.idle;
     saveItem.textContent = saving ? SAVE_TEXT.busy : SAVE_TEXT.idle;
     endFirstShowing();
+    sayNothing();
     settingsButton.setAttribute('aria-expanded', 'true');
     render();
     const checked = menuItems.find((el) => el.getAttribute('aria-checked') === 'true') ?? menuItems[0];
     checked?.focus();
+    markMore();
   };
   const closeSettings = (returnFocus: boolean): void => {
     if (!menuOpen) return;
     menuOpen = false;
-    menu.hidden = true;
+    frame.hidden = true;
     settingsButton.setAttribute('aria-expanded', 'false');
     if (returnFocus) settingsButton.focus();
     if (idle.visible) idle.activity();
@@ -1131,7 +1271,8 @@ export function installControls(options: ControlsOptions): Controls {
       return true;
     }
     const index = menuItems.indexOf(doc.activeElement as HTMLButtonElement);
-    const target = menuFocusTarget(event.key, index, menuItems.length);
+    // With Alt or Cmd, Left is the browser's own way back a page.
+    const target = event.ctrlKey || event.metaKey || event.altKey ? null : menuFocusTarget(event.key, index, menuItems.length);
     if (target !== null) {
       event.preventDefault();
       menuItems[target]?.focus();
@@ -1176,19 +1317,19 @@ export function installControls(options: ControlsOptions): Controls {
       if (!quality) return;
       quality.cycle();
       render();
-      status.textContent = qualityStatus(quality.choice, quality.preset);
+      say(qualityStatus(quality.choice, quality.preset));
     },
     cycleTime() {
       if (!time) return;
       time.cycle();
       render();
-      status.textContent = timeStatus(time.choice);
+      say(timeStatus(time.choice));
     },
     cycleWeather() {
       if (!weather) return;
       weather.cycle();
       render();
-      status.textContent = weatherStatus(weather.choice);
+      say(weatherStatus(weather.choice));
     },
     toggleSound() {
       if (!sound) return;
@@ -1208,12 +1349,14 @@ export function installControls(options: ControlsOptions): Controls {
     },
     dispose() {
       idle.dispose();
+      win.clearTimeout(saidTimer);
       win.removeEventListener('keydown', onKeyDown);
       win.removeEventListener('keyup', onKeyUp);
       win.removeEventListener('pointermove', onActivity);
       win.removeEventListener('pointerdown', onPointerDown);
       win.removeEventListener('pointerup', onPointerUp);
       win.removeEventListener('click', onClick, true);
+      win.removeEventListener('resize', markMore);
       doc.removeEventListener('fullscreenchange', render);
       credit?.removeEventListener('focusout', onFocusOut);
       creditLink?.removeEventListener('pointerenter', onPointerEnter);
@@ -1235,7 +1378,7 @@ export function installControls(options: ControlsOptions): Controls {
     idle.activity();
     // A press outside the menu (and its button, which toggles it) closes it.
     const target = event.target as Node | null;
-    if (menuOpen && !(target && (menu.contains(target) || settingsButton.contains(target)))) closeSettings(false);
+    if (menuOpen && !(target && (frame.contains(target) || settingsButton.contains(target)))) closeSettings(false);
   };
 
   // The click that ends that touch lands on whatever has come up under the finger. One made by a key or by
@@ -1247,10 +1390,10 @@ export function installControls(options: ControlsOptions): Controls {
     event.preventDefault();
   };
 
-  // The rider's first gesture brings back a sound left on last time; one on the sound's own button is
-  // that button's, which would otherwise turn it off again at once.
+  // The rider's first gesture brings back a sound left on last time; one on the sound's own button, or the words
+  // over it, is theirs, which would otherwise turn it off again at once.
   const onPointerUp = (event: PointerEvent): void => {
-    if (!soundButton.contains(event.target as Node | null)) sound?.wake();
+    if (!soundSpot.contains(event.target as Node | null)) sound?.wake();
   };
 
   // Touch has no hover, so only a mouse or pen resting on the bar holds it.
@@ -1302,6 +1445,7 @@ export function installControls(options: ControlsOptions): Controls {
   pauseButton.addEventListener('click', () => controls.togglePause());
   fullscreenButton.addEventListener('click', () => controls.toggleFullscreen());
   soundButton.addEventListener('click', () => controls.toggleSound());
+  firstNote.addEventListener('click', () => controls.toggleSound());
   settingsButton.addEventListener('click', () => controls.toggleSettings());
   reloadNote.addEventListener('click', () => win.location.reload());
   showButton.addEventListener('click', () => {
@@ -1313,9 +1457,10 @@ export function installControls(options: ControlsOptions): Controls {
   // A press on the menu's heading or padding keeps focus where it is (on an option), instead of
   // dropping it to the page. Cancelling mousedown is what stops the focus change: a cancelled
   // pointerdown does not in Chrome, and touch fires mousedown too.
-  menu.addEventListener('mousedown', (event) => {
+  frame.addEventListener('mousedown', (event) => {
     if (!(event.target instanceof Element && event.target.closest('.ws-menu-item'))) event.preventDefault();
   });
+  menu.addEventListener('scroll', markMore, { passive: true });
   for (const { section, option, el } of items) {
     el.addEventListener('click', () => {
       section.select(option);
@@ -1348,6 +1493,7 @@ export function installControls(options: ControlsOptions): Controls {
   win.addEventListener('pointerdown', onPointerDown, { passive: true });
   win.addEventListener('pointerup', onPointerUp, { passive: true });
   win.addEventListener('click', onClick, true);
+  win.addEventListener('resize', markMore);
   bar.addEventListener('pointerenter', onPointerEnter);
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
