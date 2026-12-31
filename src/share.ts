@@ -1,7 +1,9 @@
+import { QUALITY_PARAM, QUALITY_STORAGE_KEY } from './config';
+import type { QualityStorage } from './render/quality';
 import type { TimeChoice } from './render/timeOfDay';
-import { TIME_PARAM } from './render/timeOfDay';
-import { WEATHER_PARAM } from './render/weatherSetting';
-import { SEED_PARAM } from './seed';
+import { TIME_PARAM, TIME_STORAGE_KEY } from './render/timeOfDay';
+import { WEATHER_PARAM, WEATHER_STORAGE_KEY } from './render/weatherSetting';
+import { SEED_PARAM, type SeedHistory, type SeedLocation } from './seed';
 import type { WeatherChoice } from './sim/Weather';
 
 /*
@@ -64,4 +66,33 @@ export async function copyLink(link: string, page: Pick<Window, 'navigator' | 'h
     page.history.replaceState(page.history.state, '', link);
     return false;
   }
+}
+
+/** What the address may name of a setting, by the key the rider's own choice is kept under. */
+const NAMED_IN_ADDRESS: Readonly<Record<string, readonly string[]>> = {
+  [TIME_STORAGE_KEY]: [TIME_PARAM, HOUR_PARAM],
+  [WEATHER_STORAGE_KEY]: [WEATHER_PARAM],
+  [QUALITY_STORAGE_KEY]: [QUALITY_PARAM],
+};
+
+/**
+ * The storage the settings keep the rider's choices in, on a page that may have been opened from a link. What the address
+ * names wins at every load, so a choice kept takes that setting out of it, or a reload would bring the link's back. The
+ * seed, the place and the settings not touched stay.
+ */
+export function choiceStorage(storage: QualityStorage | null, page: { readonly location: SeedLocation; readonly history: SeedHistory }): QualityStorage | null {
+  if (!storage) return null;
+  return {
+    getItem: (key) => storage.getItem(key),
+    removeItem: (key) => storage.removeItem(key),
+    setItem(key, value) {
+      // First, as it may throw: a choice that can't be kept leaves the link's.
+      storage.setItem(key, value);
+      const url = new URL(page.location.href);
+      const named = NAMED_IN_ADDRESS[key]?.filter((param) => url.searchParams.has(param)) ?? [];
+      if (named.length === 0) return;
+      for (const param of named) url.searchParams.delete(param);
+      page.history.replaceState(page.history.state, '', url);
+    },
+  };
 }

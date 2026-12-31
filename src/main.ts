@@ -47,7 +47,7 @@ import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
 import { freezeDistance, referenceView, resolveSeed } from './seed';
 import { pictureName, savePicture } from './picture';
-import { copyLink, hourParam, placeParam, shareLink } from './share';
+import { choiceStorage, copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
 import { WeatherClock, type WeatherChoice } from './sim/Weather';
@@ -77,7 +77,8 @@ const frozen = testable ? freezeDistance(window.location.search) : null;
 // The time of day (#138): `?time=auto|day|golden|dusk|night`, else the rider's stored choice, else `auto`, the passing
 // day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
-const storage = pageStorage(window);
+// A choice made on a page opened from a link stands from then on, also through a reload.
+const storage = choiceStorage(pageStorage(window), window);
 const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Skies>> = {
   day: { clear: SUMMER_DAY, rainy: RAINY_DAY },
   golden: { clear: ACTIVE_PALETTE, rainy: RAINY_GOLDEN },

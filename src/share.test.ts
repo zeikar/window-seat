@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DAY_STATIONS } from './config';
-import { resolveTime } from './render/timeOfDay';
-import { resolveWeather } from './render/weatherSetting';
+import { DAY_STATIONS, QUALITY_AUTO_STORAGE_KEY, QUALITY_STORAGE_KEY } from './config';
+import { readStoredTime, resolveTime, TimeOfDay } from './render/timeOfDay';
+import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { resolveSeed } from './seed';
-import { copyLink, hourParam, placeParam, shareLink, type SharedView } from './share';
+import { choiceStorage, copyLink, hourParam, placeParam, shareLink, type SharedView } from './share';
 import { nextStop, openingStation, stopAt } from './world/line';
 
 const PAGE = 'https://example.org/window-seat/?seed=9&quality=high&utm_source=x#top';
@@ -55,5 +55,53 @@ describe('a link to a place (#255)', () => {
     const shut = page(() => Promise.reject(new Error('refused')));
     expect(await copyLink('https://example.org/?at=1', shut)).toBe(false);
     expect(shut.history.replaceState).toHaveBeenCalledWith(1, '', 'https://example.org/?at=1');
+  });
+});
+
+describe('a choice made on a page opened from a link (#335)', () => {
+  /** A page at `href`, and a storage that holds `kept`. */
+  const opened = (href: string, kept: Record<string, string> = {}) => {
+    const location = { href };
+    const replaceState = vi.fn((_state: unknown, _unused: string, url?: string | URL | null) => void (location.href = String(url)));
+    const stored = new Map(Object.entries(kept));
+    const storage = choiceStorage(
+      { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => void stored.set(key, value), removeItem: (key) => void stored.delete(key) },
+      { location, history: { state: 1, replaceState } },
+    )!;
+    return { location, replaceState, storage, search: () => search(location.href) };
+  };
+  const LINK = 'https://example.org/window-seat/?seed=7&at=5230&time=auto&hour=dusk&weather=clear&quality=high#top';
+
+  it('holds through a reload, where the link’s own won; the seed, the place and what was not touched stay the link’s', () => {
+    const page = opened(LINK, { 'window-seat.weather': 'rain' });
+    const time = new TimeOfDay({ choice: resolveTime(page.search(), readStoredTime(page.storage)), storage: page.storage, apply: () => {} });
+    time.set('night');
+    expect(page.replaceState).toHaveBeenLastCalledWith(1, '', expect.anything());
+    expect(page.location.href).toBe('https://example.org/window-seat/?seed=7&at=5230&weather=clear&quality=high#top');
+    expect(resolveTime(page.search(), readStoredTime(page.storage))).toBe('night');
+    // The weather that was not touched is still the link's, over the one kept.
+    expect(resolveWeather(page.search(), readStoredWeather(page.storage))).toBe('clear');
+    const weather = new WeatherSetting({ choice: 'clear', storage: page.storage, apply: () => {} });
+    // Chosen again, the same is a choice too.
+    weather.set('clear');
+    page.storage.setItem(QUALITY_STORAGE_KEY, 'low');
+    expect(page.search()).toBe('?seed=7&at=5230');
+    // Nothing left to take out: the browser counts these.
+    time.set('day');
+    expect(page.replaceState).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves the address alone until then, for what is no choice, and for one that can’t be kept', () => {
+    const page = opened(LINK);
+    page.storage.setItem(QUALITY_AUTO_STORAGE_KEY, '{}');
+    page.storage.removeItem(QUALITY_AUTO_STORAGE_KEY);
+    expect(page.replaceState).not.toHaveBeenCalled();
+    const full = choiceStorage(
+      { getItem: () => null, setItem: () => { throw new Error('full'); }, removeItem: () => {} },
+      { location: page.location, history: { state: null, replaceState: page.replaceState } },
+    );
+    new TimeOfDay({ choice: 'auto', storage: full, apply: () => {} }).set('night');
+    expect(page.location.href).toBe(LINK);
+    expect(choiceStorage(null, { location: page.location, history: { state: null, replaceState: page.replaceState } })).toBeNull();
   });
 });
