@@ -79,7 +79,7 @@ test('?quality=auto settles on Low within 10 s under SwiftShader, and the menu f
   // The choice stays auto (a URL choice is not stored), and a step decided on frame intervals
   // holds for this visit only: nothing is kept for the next one.
   expect(
-    await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto')]),
+    await page.evaluate(() => [localStorage.getItem('window-seat.quality'), localStorage.getItem('window-seat.quality.auto.2')]),
   ).toEqual([null, null]);
   expect(errors).toEqual([]);
 });

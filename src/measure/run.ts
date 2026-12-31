@@ -8,7 +8,7 @@ import type { World } from '../render/World';
 import { REFERENCE_VIEWS, type ReferenceView, type ReferenceViewName } from '../referenceViews';
 import { MeasurePanel } from './panel';
 import { aboutTime, measurePlan, planSteps, remainingMs, RIDE_FROM_M, type MeasurePlan, type PassName, type PassPreset, type Step } from './plan';
-import { formatReport, PASS_LABELS, PRESET_LABELS, type AutoResult, type MeasureReport } from './report';
+import { formatReport, PASS_LABELS, PRESET_LABELS, type AutoReading, type AutoResult, type MeasureReport } from './report';
 import { FrameTimer, pairedCosts, sampleFrames, summarize, summarizeCosts, summarizePace, type FrameSource } from './sampling';
 
 // `?measure` (#123): the page times every preset at the reference views, High's and Ultra's passes and a short
@@ -305,31 +305,34 @@ class Run {
     this.setPreset(AUTO_PRESET);
     this.goTo({ freeze: RIDE_FROM_M });
     const start = now();
-    const moves: { to: QualityPreset; atS: number }[] = [];
+    const moves: { to: QualityPreset; atS: number; read: AutoReading }[] = [];
     const quality = new Quality({
       choice: 'auto',
       storage: null,
       apply: (to) => {
+        // Before the switch, while auto still holds what it decided on.
+        moves.push({ to, atS: (now() - start) / 1000, read: quality.auto });
         this.target.setPreset(to);
-        moves.push({ to, atS: (now() - start) / 1000 });
       },
       measure: (sink) => engine.measureFrames(sink),
     });
     engine.resume();
+    let last: AutoReading;
     try {
       for (let end = ms; now() - start < end; ) {
         await this.wait(RIDE_POLL_MS);
         const lastMove = moves.at(-1);
         // After a switch, long enough to see it switch back.
         if (lastMove) end = Math.max(end, lastMove.atS * 1000 + afterMs);
-        // Neither over budget nor with room for the next preset: it has nothing left to decide.
+        // Neither overloaded nor with room for the next preset: it has nothing left to decide.
         else if (now() - start >= settleMs && quality.auto.phase === 'measuring') break;
       }
+      last = quality.auto;
     } finally {
       engine.measureFrames(null);
       engine.pause();
     }
-    return { from: AUTO_PRESET, to: quality.preset, moves, seconds: (now() - start) / 1000 };
+    return { from: AUTO_PRESET, to: quality.preset, moves, last, seconds: (now() - start) / 1000 };
   }
 
   /** Let the ride run for `ms`, or until the tab is hidden. */

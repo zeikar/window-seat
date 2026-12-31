@@ -318,6 +318,16 @@ export class Quality implements FrameTimeSink {
     (this.options.schedule ?? defaultSchedule)(this.applyAuto);
   }
 
+  /** The interval between drawn frames beside their GPU time (FrameTimeSink). Allocates nothing. */
+  interval(ms: number, now: number, refreshMs: number): void {
+    if (this.current === 'auto') this.policy.interval(ms, now, refreshMs);
+  }
+
+  /** Whether auto needs the display's refresh to judge by, on GPU time (FrameTimeSink). */
+  get asksRefresh(): boolean {
+    return this.current === 'auto' && this.policy.asksRefresh;
+  }
+
   /** The loop restarted (FrameTimeSink): auto warms up again. */
   restart(): void {
     if (this.policy.pending === null) this.policy.restart();
