@@ -386,12 +386,14 @@ void main() {
   // the darkest, bark against the dark of the next.
   if (vKey.w < WALL_FOOT) t.rgb /= max(t.a, 0.05);
   float a = t.a * (1.0 + 0.25 * lod);
-  // A mound on a slope is round below, not level, and ends leaf by leaf; its shade goes round with it.
+  // A mound on a slope is round below, not level, and ends leaf by leaf, the dark between them first; its shade goes round with it,
+  // darkest where they end: at dusk it would stand off the dark ground otherwise.
   float up = vHeight.x;
   if (vHeight.z > 0.0) {
     float u = 2.0 * (vUv.x - vWithin.x) / (vWithin.z - vWithin.x) - 1.0;
     up -= vHeight.z * u * u;
-    if (up < 0.45 - 0.7 * t.b) a = 0.0;
+    if (up < 0.75 - 1.5 * t.b) a = 0.0;
+    up -= 0.25;
   }
   float coverage = clamp((a - 0.45) / max(fwidth(a), 1e-3) + 0.5, 0.0, 1.0);
   #ifdef TREE_MSAA
