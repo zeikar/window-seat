@@ -1,6 +1,7 @@
 import { WOOD_CARDS } from '../../config';
 import type { Random } from '../../sim/random';
 import type { WoodCard } from '../../world/forests';
+import { palm } from './palmPicture';
 import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
 /*
@@ -27,6 +28,7 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   willow: { up: [0, 0.62, 1], half: [0.93, 0.97, 0.28] },
   bough: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
   boughShade: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
+  palm: { up: [0, 0.62, 1], half: [0.46, 1, 0.67] },
 };
 
 /** Bark's long fibres along an upright trunk: darker and lighter runs, by how the light takes them. */
@@ -462,5 +464,5 @@ function boughLeaves(variant: number, shade: boolean, rng: Random): TreePlan {
 
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
   stand, boles: (rng, v) => boles(v, rng), cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => rosette(v, rng), willow,
-  bough: (rng, v) => boughLeaves(v, false, rng), boughShade: (rng, v) => boughLeaves(v, true, rng),
+  bough: (rng, v) => boughLeaves(v, false, rng), boughShade: (rng, v) => boughLeaves(v, true, rng), palm: (rng, v) => palm(v, rng),
 };

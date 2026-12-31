@@ -18,6 +18,7 @@ import { createRidgeMaterial } from '../worldMaterials';
 import { HEADLAND_SLACK_M, RidgeCrowns } from './ridgeCrowns';
 import { cardGrid, createTreeCardMaterials, LONE_KIND, LONE_SHADOW, pickTree, putCard, setTreeCardQuality, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
+import { PALM_LOOKS } from './palmPicture';
 import { Wind } from './wind';
 import { ATLAS_LEVELS, layOut } from './treePictures';
 
@@ -151,6 +152,29 @@ describe('the painted trees (#136)', () => {
     expect(LONE_SHADOW.foot * LONE_SHADOW.least).toBeLessThan(0.05);
     expect(LONE_SHADOW.crown).toBeGreaterThan(LONE_SHADOW.foot);
     expect(LONE_SHADOW.toUp).toBeLessThan(0.62);
+  });
+
+  it('stand a palm in some stations’ yards, no two in a row alike (#331)', () => {
+    const looks: string[] = [];
+    for (let seed = 1; seed <= 30; seed++) {
+      let after = -1;
+      for (let i = 0; i < 6; i++) {
+        const f = nextStop(seed, after);
+        after = f.stop;
+        const chunk = generateChunk(seed, Math.floor(f.stop / CHUNK_LENGTH));
+        for (const t of chunk.middle.stationTrees.filter((q) => q.card === 'palm')) {
+          const { leaves, stem, mirrored } = pickTree(t, seed, chunk.start, pictures, newPick());
+          // Whole on one card, in the draw the trees round it share; its crown clear of a passenger's head.
+          expect(stem).toBe(-1);
+          expect(t.height).toBeGreaterThan(4.5);
+          expect((2.12 * t.crown) / t.height).toBeCloseTo(pictures[leaves]!.aspect);
+          looks.push(`${pictures[leaves]!.variant} ${mirrored} ${t.height.toFixed(1)}`);
+        }
+      }
+    }
+    expect(looks.length).toBeGreaterThan(10);
+    expect(new Set(looks.map((l) => l.split(' ')[0])).size).toBe(PALM_LOOKS);
+    expect(new Set(looks).size).toBeGreaterThan(looks.length * 0.75);
   });
 
   it('have the shade at a young culm’s foot the lower the lower it is, so that its head stands in the light (#297)', () => {

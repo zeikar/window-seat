@@ -90,6 +90,7 @@ import {
   VENDING_OFFSET_M,
   VENDING_WIDTH_M,
   WAGON,
+  WOOD_CARDS,
 } from '../config';
 import { hash01 } from '../sim/random';
 import { forecourt } from './forecourt';
@@ -160,7 +161,6 @@ export const STATION_PROP_KINDS = [
   'bike-shed',
   'post-box',
   'car',
-  'palm',
   'tree',
   'boughs',
   'pots',
@@ -280,7 +280,6 @@ export const MAX_STATION_PROPS: Readonly<Record<StationPropKind, number>> = {
   'bike-shed': 1,
   'post-box': 1,
   car: 1,
-  palm: 1,
   tree: 1,
   boughs: 1,
   pots: 1,
@@ -680,7 +679,8 @@ function pushForecourt(site: Site): void {
   const { innerM, outerM } = FORECOURT;
   if (ownsPoint(site, middle)) out.push({ ...base, kind: 'yard', x0: ground.x0 - start, x1: ground.x1 - start, lateral0: innerM, lateral1: outerM, bottom: 0, top: 0.03 });
   for (const { kind, x, lateral, length, depth, height, roll, car } of things) {
-    if (!ownsPoint(site, x - start)) continue;
+    // A palm is a tree among the others (stationTrees).
+    if (kind === 'palm' || !ownsPoint(site, x - start)) continue;
     const box = { ...base, x0: x - start - length / 2, x1: x - start + length / 2, lateral0: lateral, lateral1: lateral + depth, bottom: 0, top: height };
     if (kind === 'car') out.push({ ...box, kind, car: car!, heading: roll * 8 - Math.floor(roll * 8) < 0.5 ? 1 : -1 });
     else out.push({ ...box, kind });
@@ -734,7 +734,7 @@ function pushKnoll({ f, length, out, base, look, seed, knoll }: Site): void {
   out.push({ ...base, kind: 'knoll', knoll, x0: f.stopX + a, x1: f.stopX + b, lateral0: knoll.lateral0, lateral1: knoll.lateral1, bottom: 0, top: KNOLL.topM + 1 + KNOLL_GATE.highM });
 }
 
-/** The trees behind the stations among `features`, and the clumps of a great tree's leaves, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
+/** The trees behind the stations among `features`, the palms of their yards, and the clumps of a great tree's leaves, for the chunk that starts at `start` and is `length` long: each in the one its trunk is in. */
 export function stationTrees(seed: number, features: readonly ChunkFeature[], start: number, length: number): Tree[] {
   const out: Tree[] = [];
   for (const f of features) {
@@ -742,7 +742,12 @@ export function stationTrees(seed: number, features: readonly ChunkFeature[], st
     const look = stationLook(seed, f.segment);
     const great = greatTreeOf(seed, f.segment, look);
     const knoll = stationKnoll(seed, f.segment, start + f.stopX, look);
-    for (const t of forecourt(seed, f.segment, start + f.stopX, look, knoll).trees) {
+    const behind = forecourt(seed, f.segment, start + f.stopX, look, knoll);
+    for (const { kind, x, lateral, depth, height } of behind.things) {
+      if (kind !== 'palm' || !ownsPoint({ length }, x - start)) continue;
+      out.push({ kind: 'broadleaf', card: 'palm', x: x - start, lateral: lateral + depth / 2, height, crown: (height * WOOD_CARDS.palm.wide) / 2.12, rotation: 0 });
+    }
+    for (const t of behind.trees) {
       // Behind a great tree the sky is left open, and on a rise only its own bushes stand.
       if (knoll && onKnoll(knoll, t.x - start - f.stopX, t.crown)) continue;
       if (great && Math.abs(t.x - start - f.stopX - great.x) < CLEAR_OF_GREAT_M) continue;

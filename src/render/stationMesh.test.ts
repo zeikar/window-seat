@@ -16,15 +16,15 @@ import { loopIntrusion } from '../world/loop';
 import { generateChunk, type ChunkDescription } from '../world/generate';
 import { nextStop, type StationFeature } from '../world/line';
 import { stationLook } from '../world/stationLooks';
-import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp } from '../world/stations';
+import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp, type StationProp } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
 import { GLORIES } from './fronts/glory';
 import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
 import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
-import { FRAMES } from './stationMakes';
+import { FRAMES, wagonBody, wagonFittings } from './stationMakes';
 import { HOUSE_LAMPS } from './houseMesh';
 import { LAND } from './surface';
-import { MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
+import { litCell, MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
 
 // The station's one mesh: every quad faces where its normal says, stays with its props and out of
 // the gauge, lies in its atlas cell, and runs on across chunk edges with no gap and no end face.
@@ -245,6 +245,58 @@ describe('the station mesh', () => {
       expect(seen.get(`${roof} true 1`)!).toBeGreaterThan(seen.get(`${roof} false 1`)!);
     }
     expect(HUT.topM).toBeGreaterThan(HUT.eavesM);
+  });
+
+  it('draws an old wagon whose paint flakes off its boards and never over a window, with nothing of its doorway through the roof (#331)', () => {
+    const found = built.flat().flatMap(({ chunk }) => chunk.near.stations).find((p) => p.kind === 'wagon')!;
+    const quadsFrom = (from: number): Quad[] =>
+      Array.from({ length: writer.count - from }, (_, q): Quad => {
+        const at = (a: Float32Array, i: number, n: number): number[] => [...a.subarray(((from + q) * 4 + i) * n, ((from + q) * 4 + i) * n + n)];
+        return { corners: [0, 1, 2, 3].map((i) => at(writer.position, i, 3) as [number, number, number]), normal: at(writer.normal, 0, 3) as [number, number, number], uv: [0, 1, 2, 3].map((i) => at(writer.uv, i, 2) as [number, number]) };
+      });
+    const ys = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => c[1])), Math.max(...q.corners.map((c) => c[1]))];
+    const glass = litCell(swatchCell('glass'), 'room', 0.14);
+    const flaked = [swatchCell('undercoat'), swatchCell('rust')];
+    for (const side of [1, -1] as const) {
+      for (let segment = 0; segment < 40; segment++) {
+        const p = { ...found, segment, style: { ...found.style, side, age: 2 as const } } as StationProp;
+        writer.count = 0;
+        wagonBody(writer, p);
+        const body = quadsFrom(0);
+        const from = writer.count;
+        wagonFittings(writer, p);
+        const fittings = quadsFrom(from);
+        // How high the roof is over a place across it.
+        const roof = body.filter((q) => q.normal[1] > 0.5 && xs(q)[0] <= p.x0 + 1e-3 && xs(q)[1] >= p.x1 - 1e-3 && ys(q)[1] > p.top - 0.31);
+        const over = (l: number): number => {
+          for (const q of roof) {
+            const [a, b] = [q.corners[0]!, q.corners[2]!];
+            const t = (-l - a[2]) / (b[2] - a[2]);
+            if (t >= 0 && t <= 1) return a[1] + (b[1] - a[1]) * t;
+          }
+          return Infinity;
+        };
+        expect(roof.length).toBeGreaterThan(3);
+        for (const q of fittings) for (const [, y, z] of q.corners) if (-z > p.lateral0 + 0.01) expect(y, `${side} ${segment}: a wall through the roof`).toBeLessThan(over(-z));
+        const panes = fittings.filter((q) => inCell(q, glass));
+        const frames = fittings.filter((q) => inCell(q, paintCell('railing')));
+        expect(panes.length).toBeGreaterThan(1);
+        const round = panes.map((g) => {
+          const frame = frames.find((q) => xs(q)[0] < xs(g)[0] - 0.03 && xs(q)[1] > xs(g)[1] + 0.03 && ys(q)[0] < ys(g)[0] - 0.03 && ys(q)[1] > ys(g)[1] + 0.03);
+          expect(frame, `${side} ${segment}: a pane with no frame`).toBeDefined();
+          expect(laterals(frame!)[0]).toBeGreaterThan(laterals(g)[0]);
+          return frame!;
+        });
+        const flakes = fittings.filter((q) => flaked.some((c) => inCell(q, c)) && ys(q)[0] > p.bottom + 0.55 && ys(q)[1] < p.top - 0.35);
+        expect(flakes.length).toBeGreaterThan(6);
+        for (const q of flakes) for (const f of round) {
+          expect(xs(q)[1] <= xs(f)[0] || xs(q)[0] >= xs(f)[1] || ys(q)[1] <= ys(f)[0] || ys(q)[0] >= ys(f)[1], `${side} ${segment}: a flake on a window`).toBe(true);
+        }
+        // Nor in the plane of the pale band, which it would tear.
+        const band = fittings.filter((q) => inCell(q, swatchCell('plaster')));
+        for (const q of flakes) for (const b of band) expect(Math.abs(laterals(q)[0] - laterals(b)[0])).toBeGreaterThan(0.003);
+      }
+    }
   });
 
   it('meets the next chunk at a cut: slabs end on the edge at a joint, long pieces run past it, and neither has an end face', () => {
