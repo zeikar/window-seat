@@ -18,7 +18,7 @@ const REPORT: MeasureReport = {
   resized: false,
   hidden: 0,
   failed: null,
-  auto: { from: 'medium', to: 'high', moves: [{ to: 'high', atS: 12.2 }], seconds: 18.3 },
+  auto: { from: 'medium', to: 'high', moves: [{ to: 'high', atS: 12.2, read: { source: 'gpu', measured: 5.432, budget: 10, late: 0 } }], last: { source: 'gpu', measured: 14.5, budget: 10, late: 0.01 }, seconds: 18.3 },
   views: [
     { preset: 'high', view: 'paddies', time: time(6.123, 7.456), wall: time(7.5, 8.25) },
     { preset: 'high', view: 'station', time: time(7, 9.9, 148), wall: time(8.1, 11) },
@@ -50,11 +50,31 @@ describe('formatReport', () => {
       '- Run: 2026-12-23 10:20 UTC, 141 s',
       '- Tab hidden: never',
       '- Auto picks: High (as on a first visit, it started at Medium and went to High after 12 s; watched for 18 s)',
+      "  - Went to High on: GPU timer p90 5.43 ms, under 60% of High's limit of 10 ms; at least 0.0% of the display's slots without a frame (late: over 5%)",
+      "  - Last read on High: GPU timer p90 14.50 ms, limit 10.00 ms; at least 1.0% of the display's slots without a frame (late: over 5%)",
       "- High's budget of 10 ms: within it at every view (worst p90 9.90 ms at most, station)",
     ]) {
       expect(head.split('\n')).toContain(line);
     }
     expect(head).not.toMatch(/\*\*/);
+  });
+
+  it('says what auto read at each move, on the timer or on frame intervals', () => {
+    const lines = (auto: NonNullable<MeasureReport['auto']>) =>
+      formatReport({ ...REPORT, auto })
+        .split('\n')
+        .filter((line) => line.startsWith('  - '));
+    const last = { source: 'gpu', measured: 0, budget: Number.POSITIVE_INFINITY, late: Number.NaN } as const;
+    expect(
+      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'gpu', measured: 21.3, budget: 10, late: 0.172 } }], last: { ...last, measured: 6.5 }, seconds: 9 }),
+    ).toEqual([
+      "  - Went to Low on: GPU timer p90 21.30 ms, limit 10.00 ms; at least 17.2% of the display's slots without a frame (late: over 5%)",
+      '  - Last read on Low: GPU timer p90 6.50 ms, no limit; how late the frames came is unknown',
+    ]);
+    // On intervals the average is the lateness; and nothing was read after the move.
+    expect(
+      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'raf', measured: 33.3, budget: 20.83, late: Number.NaN } }], last, seconds: 5 }),
+    ).toEqual(['  - Went to Low on: frames 33.30 ms apart on average, limit 20.83 ms']);
   });
 
   it('is Markdown: every table has a blank line before it and as many cells in every row', () => {
