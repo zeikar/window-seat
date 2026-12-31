@@ -164,15 +164,38 @@ export const SHADOW_FRAGMENT_GLSL = /* glsl */ `
     #endif
     return mix(shadow, 1.0, fade);
   }
-  // What sunShadow last had of it before the clouds' share.
+  // What sunShadow last had of it: the cast shadow's share, and the clouds'.
   float sunCast = 1.0;
+  float sunCloud = 1.0;
   float sunShadow() {
     sunCast = castShadow();
-    return sunCast * cloudLight(vCloudAt);
+    sunCloud = cloudLight(vCloudAt);
+    return sunCast * sunCloud;
   }
+  #ifdef SHADOW_CLEAN_EDGE
+    uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];
+    // How much of the sun a cast shadow takes here, after sunShadow: of what the clouds leave of it, and nothing in the shadow of what
+    // is so thin that the light is there again \`aside\` (m, level and square to the sun) to both sides.
+    float sunTaken(vec3 aside) {
+      if (sunCast >= 1.0) return 0.0;
+      vec4 off = vec4(0.0);
+      float lit;
+      #if NUM_DIR_LIGHT_SHADOWS > 1
+        if (vSunViewDepth > uSunCascadeSplit) {
+          off.xy = (directionalShadowMatrix[1] * vec4(aside, 0.0)).xy;
+          lit = min(sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1] - off), sunShadowTap(directionalShadowMap[1], directionalLightShadows[1], vSunShadowCoord[1] + off));
+        } else
+      #endif
+      {
+        off.xy = (directionalShadowMatrix[0] * vec4(aside, 0.0)).xy;
+        lit = min(sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0] - off), sunShadowTap(directionalShadowMap[0], directionalLightShadows[0], vSunShadowCoord[0] + off));
+      }
+      return sunCloud * (1.0 - max(sunCast, lit));
+    }
+  #endif
 #else
   float sunShadow() { return 1.0; }
-  const float sunCast = 1.0;
+  float sunTaken(vec3 aside) { return 0.0; }
 #endif
 `;
 
