@@ -5,8 +5,10 @@ import {
   AUTO_QUALITY_LATE_CLIP_SLOTS,
   AUTO_QUALITY_LATE_EVEN,
   AUTO_QUALITY_LATE_FRAME,
+  AUTO_QUALITY_LATE_FULL_SHARE,
   AUTO_QUALITY_LATE_PARTS,
   AUTO_QUALITY_LATE_PART_SHARE,
+  AUTO_QUALITY_LATE_RELIEF,
   AUTO_QUALITY_LATE_SHARE,
   AUTO_QUALITY_MIN_SAMPLES,
   AUTO_QUALITY_OVERLOAD_MS,
@@ -37,7 +39,7 @@ import type { QualityPreset } from './quality';
 //   Each source is measured its own way, so a change of source starts the window afresh:
 //   - GPU: the p90 of the window against the preset's budget (AUTO_QUALITY_GPU_BUDGET_MS), and,
 //     as some timers over-read, a step down needs the frames to come late too (#317;
-//     AutoQualityPolicy's lateness): the feed hands their intervals along (interval()).
+//     AutoQualityPolicy's steadilyLate and strain): the feed hands their intervals along (interval()).
 //   - Intervals: the rate achieved, i.e. the window's mean interval (each clipped at a few
 //     slots, over its last AUTO_QUALITY_RAF_WINDOW_MS) against the slot the display allows,
 //     max(1000 / FPS_CAP, its refresh period, the refreshes a picture is held for), times
@@ -51,8 +53,9 @@ import type { QualityPreset } from './quality';
 // - The first AUTO_QUALITY_WARMUP_MS after load, a switch or a restart of the loop are
 //   ignored, while shaders compile.
 // - Step down when the measure stays over budget for AUTO_QUALITY_OVERLOAD_MS; on GPU samples,
-//   once the frames of that time were late as well. Over budget with every frame in time, auto
-//   stays; late within it (the CPU's doing), too.
+//   once the frames of that time were late as well, or, over budget for longer, once late stretches
+//   come to as much. Over budget with every frame in time, auto stays; late within it (the CPU's
+//   doing), too.
 // - Step up at most once, after AUTO_QUALITY_STABLE_MS under AUTO_QUALITY_HEADROOM of the next
 //   preset's budget, and only on GPU samples (the cap hides any headroom from the intervals).
 //   Never after a step down, so it never oscillates, and never to the ceiling (the preset
@@ -89,6 +92,10 @@ export interface AutoQualityTuning {
   readonly lateParts: number;
   /** ...more than this. */
   readonly latePartShare: number;
+  /** Past that time, late parts are counted: each with more than `lateShare` by its share of this, one at most... */
+  readonly lateFullShare: number;
+  /** ...and each in time takes this off. The count steps down at `lateParts`. */
+  readonly lateRelief: number;
   /** The most slots one frame counts for there. */
   readonly lateClipSlots: number;
   /** Where frames are due every slot: the fewest slots after the last that is late. */
@@ -122,6 +129,8 @@ export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
   lateShare: AUTO_QUALITY_LATE_SHARE,
   lateParts: AUTO_QUALITY_LATE_PARTS,
   latePartShare: AUTO_QUALITY_LATE_PART_SHARE,
+  lateFullShare: AUTO_QUALITY_LATE_FULL_SHARE,
+  lateRelief: AUTO_QUALITY_LATE_RELIEF,
   lateClipSlots: AUTO_QUALITY_LATE_CLIP_SLOTS,
   lateFrame: AUTO_QUALITY_LATE_FRAME,
   lateEven: AUTO_QUALITY_LATE_EVEN,
@@ -152,7 +161,7 @@ export interface AutoQualityStatus {
   readonly budget: number;
   /**
    * On GPU time, how late the frames come: the share of the display's slots without one over the
-   * last AUTO_QUALITY_OVERLOAD_MS, or in a part of it where they came in time. NaN when unknown, or on intervals.
+   * last AUTO_QUALITY_OVERLOAD_MS. NaN when unknown, or on intervals.
    */
   readonly late: number;
   /** The display's refresh period (ms) the last interval came with; NaN when unknown. */
@@ -319,8 +328,19 @@ export class AutoQualityPolicy {
   private warmupFrom = Number.NaN;
   /** Since when the measure has been over budget (NaN: it is not). */
   private overSince = Number.NaN;
-  /** When the frames were last in time though the GPU's measure was over budget (NaN: not since it is). */
-  private inTimeAt = Number.NaN;
+  /** The GPU's measure has been over budget with frames not steadily late: the strain decides from then on. */
+  private settled = false;
+  /** The late parts counted while the GPU's measure was over budget, less the relief of those in time (AUTO_QUALITY_LATE_FULL_SHARE). */
+  private strain = 0;
+  /** The part being counted: its time (ms), its frames, the slots its late ones left empty and its time in slots. */
+  private partMs = 0;
+  private partFrames = 0;
+  private partMissed = 0;
+  private partSlots = 0;
+  /** The last known refresh period (ms) the parts were judged by; NaN before one. */
+  private strainRefresh = Number.NaN;
+  /** Whether each part {@link lateness} last read was late. */
+  private steadilyLate = false;
   /** Since when the measure has had the headroom to step up (NaN: it has not). */
   private stableSince = Number.NaN;
   private down = false;
@@ -398,6 +418,7 @@ export class AutoQualityPolicy {
     this.pace[this.paceIndex] = ms;
     this.paceIndex = (this.paceIndex + 1) % this.pace.length;
     if (this.paceCount < this.pace.length) this.paceCount++;
+    this.addStrain(ms, refreshMs);
   }
 
   /**
@@ -439,7 +460,7 @@ export class AutoQualityPolicy {
       this.stableSince = Number.NaN;
       if (Number.isNaN(this.overSince)) {
         this.overSince = now;
-        this.inTimeAt = Number.NaN;
+        this.settled = false;
       }
       if (now - this.overSince < this.tuning.overloadMs) {
         this.state = 'overloaded';
@@ -449,15 +470,16 @@ export class AutoQualityPolicy {
         // The timer may over-read: only frames that come late too tell of an overload. Unknown,
         // it waits, as intervals do (the feed probes the display meanwhile).
         const late = this.lateness();
-        if (late <= this.tuning.lateShare) {
-          this.inTimeAt = now;
-          this.state = 'measuring';
+        if (Number.isNaN(late)) {
+          this.state = 'overloaded';
           return null;
         }
-        // A timer over its budget for a whole ride leaves the frames alone to decide: seen in
-        // time, they must be late for as long again, or enough stray ones would meet some day.
-        if (Number.isNaN(late) || now - this.inTimeAt < this.tuning.overloadMs) {
-          this.state = 'overloaded';
+        // Late right through since the timer read over budget: it steps down now. A timer over it
+        // for a whole ride leaves the frames alone to decide, and enough stray ones would meet some
+        // day: once not steadily late, only the strain tells.
+        if (!this.steadilyLate || late <= this.tuning.lateShare) this.settled = true;
+        if (this.settled && this.strain < this.tuning.lateParts) {
+          this.state = this.strain > 0 ? 'overloaded' : 'measuring';
           return null;
         }
       }
@@ -546,6 +568,9 @@ export class AutoQualityPolicy {
     this.count = 0;
     this.paceIndex = 0;
     this.paceCount = 0;
+    this.settled = false;
+    this.clearStrain();
+    this.strainRefresh = Number.NaN;
     this.overSince = Number.NaN;
     this.stableSince = Number.NaN;
     this.lastMeasured = 0;
@@ -554,19 +579,16 @@ export class AutoQualityPolicy {
 
   /**
    * How late the frames came on GPU samples: the share of the slots the display allows that went
-   * by without one over the last `overloadMs`; but in a part of it (one of `lateParts`) that has
-   * no more than `latePartShare`, that part's, as they are not steadily late. NaN with too few
+   * by without one over the last `overloadMs`; and whether they came steadily late, in each part
+   * of it (one of `lateParts`) more than `latePartShare` ({@link steadilyLate}). NaN with too few
    * frames for that, or the refresh unknown (but for frames so slow that they are late on any
-   * display). Counted in empty slots, not in long intervals: the cap's grid draws unevenly where
-   * the refresh is shorter and does not divide its slot, and leaves none empty.
+   * display).
    */
   private lateness(): number {
     const { tuning, pace } = this;
     const refreshMs = this.lastRefresh;
-    const slot = this.slot(refreshMs);
-    const even = !(refreshMs < tuning.lateEven * tuning.capSlotMs);
     const partMs = tuning.overloadMs / tuning.lateParts;
-    let inTime = Number.POSITIVE_INFINITY;
+    this.steadilyLate = true;
     let allFrames = 0;
     let allEmpty = 0;
     let shortest = Number.POSITIVE_INFINITY;
@@ -575,25 +597,78 @@ export class AutoQualityPolicy {
     for (let part = 0; part < tuning.lateParts; part++) {
       let spanMs = 0;
       let frames = 0;
-      let empty = 0;
+      let missed = 0;
+      let slots = 0;
       while (spanMs < partMs) {
         // A full ring that spans less holds frames quicker than the slot.
-        if (n === this.paceCount) return n === pace.length ? 0 : Number.NaN;
+        if (n === this.paceCount) {
+          this.steadilyLate = false;
+          return n === pace.length ? 0 : Number.NaN;
+        }
         n++;
         const v = at(pace, (this.paceIndex - n + pace.length) % pace.length);
         spanMs += v;
         frames++;
         if (v < shortest) shortest = v;
-        const slots = v / slot;
-        if (!even || slots >= tuning.lateFrame) empty += (slots < tuning.lateClipSlots ? slots : tuning.lateClipSlots) - 1;
+        missed += this.missed(v, refreshMs);
+        slots += this.slots(v, refreshMs);
       }
-      const share = empty / (frames + empty);
-      if (share <= tuning.latePartShare && share < inTime) inTime = share;
+      const empty = Math.min(missed, slots - frames);
+      if (empty / (frames + empty) <= tuning.latePartShare) this.steadilyLate = false;
       allFrames += frames;
       allEmpty += empty;
     }
     if (Number.isNaN(refreshMs) && shortest < tuning.crawlMs) return Number.NaN;
-    return inTime < Number.POSITIVE_INFINITY ? inTime : allEmpty / (allFrames + allEmpty);
+    return allEmpty / (allFrames + allEmpty);
+  }
+
+  /** An interval (ms) in the slots the display allows, a stall clipped. */
+  private slots(ms: number, refreshMs: number): number {
+    const slots = ms / this.slot(refreshMs);
+    return slots < this.tuning.lateClipSlots ? slots : this.tuning.lateClipSlots;
+  }
+
+  /**
+   * The slots an interval (ms) leaves without a frame. Over some frames no more are empty than the
+   * slots their time holds beyond them: the cap's grid draws unevenly where the refresh is shorter
+   * and does not divide its slot (at 63 Hz it skips one now and then), and leaves none empty.
+   */
+  private missed(ms: number, refreshMs: number): number {
+    const slots = this.slots(ms, refreshMs);
+    return refreshMs < this.tuning.lateEven * this.tuning.capSlotMs || slots >= this.tuning.lateFrame ? slots - 1 : 0;
+  }
+
+  /** One interval into the part being counted, and a part that is full into the strain. Allocates nothing. */
+  private addStrain(ms: number, refreshMs: number): void {
+    const { tuning } = this;
+    if (Number.isNaN(refreshMs)) {
+      // Unknown: only a frame late on any display counts.
+      if (ms < tuning.crawlMs) return;
+    } else {
+      // A slower display than the one the parts were held to, or a throttle: they said nothing.
+      if (refreshMs > tuning.lateFrame * this.strainRefresh) this.clearStrain();
+      this.strainRefresh = refreshMs;
+    }
+    this.partMs += ms;
+    this.partFrames++;
+    this.partMissed += this.missed(ms, refreshMs);
+    this.partSlots += this.slots(ms, refreshMs);
+    if (this.partMs < tuning.overloadMs / tuning.lateParts) return;
+    const empty = Math.min(this.partMissed, this.partSlots - this.partFrames);
+    const share = empty / (this.partFrames + empty);
+    if (share <= tuning.lateShare) this.strain = Math.max(0, this.strain - tuning.lateRelief);
+    // (Late within budget is the CPU's doing.)
+    else if (!Number.isNaN(this.overSince)) this.strain += share < tuning.lateFullShare ? share / tuning.lateFullShare : 1;
+    this.clearPart();
+  }
+
+  private clearStrain(): void {
+    this.strain = 0;
+    this.clearPart();
+  }
+
+  private clearPart(): void {
+    this.partMs = this.partFrames = this.partMissed = this.partSlots = 0;
   }
 
   /** The window's measure: the p90 GPU time, or the mean of the latest intervals with each clipped. */

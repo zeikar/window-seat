@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTO_QUALITY_GPU_BUDGET_MS,
   AUTO_QUALITY_HEADROOM,
+  AUTO_QUALITY_LATE_FULL_SHARE,
   AUTO_QUALITY_LATE_PART_SHARE,
   AUTO_QUALITY_LATE_PARTS,
+  AUTO_QUALITY_LATE_RELIEF,
   AUTO_QUALITY_LATE_SHARE,
   AUTO_QUALITY_OVERLOAD_MS,
   AUTO_QUALITY_RAF_SLOW,
@@ -102,6 +104,8 @@ describe('the auto-quality policy', () => {
     expect([AUTO_QUALITY_RAF_SLOW, AUTO_QUALITY_THROTTLE_MS]).toEqual([1.25, 25]);
     // With them: more than one in twenty of the display's slots without a frame, throughout 2 s.
     expect([AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_LATE_PART_SHARE, AUTO_QUALITY_LATE_PARTS]).toEqual([0.05, 0.03, 4]);
+    // Or as much in all, in stretches: a half second counts in full from one in eight, and one in time takes a quarter off.
+    expect([AUTO_QUALITY_LATE_FULL_SHARE, AUTO_QUALITY_LATE_RELIEF]).toEqual([0.125, 0.25]);
     expect(AUTO_QUALITY_WINDOW).toBe(120);
     expect([AUTO_QUALITY_WARMUP_MS, AUTO_QUALITY_OVERLOAD_MS, AUTO_QUALITY_STABLE_MS]).toEqual([2000, 2000, 10_000]);
     expect(AUTO_QUALITY_HEADROOM).toBe(0.6);
@@ -987,7 +991,7 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
     }
   });
 
-  it.each([50, 60, 72, 75, 85, 90, 100, 110, 120, 144, 155, 165, 240])('takes no frame at %i Hz for late, held for whole refreshes or on the cap’s uneven grid', (hz) => {
+  it.each([50, 60, 61, 63, 64, 66, 72, 75, 85, 90, 100, 110, 120, 144, 155, 165, 240])('takes no frame at %i Hz for late, held for whole refreshes or on the cap’s uneven grid', (hz) => {
     for (const measured of [true, false]) {
       const { switches, probes, lates } = ride({ hz, start: 'ultra', seconds: 40, timer: () => 20, measured });
       // A display slower than the cap is asked once whether it is one.
@@ -996,9 +1000,25 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
     }
   });
 
-  it('takes no display that slows down midway for late: 60 Hz to 48 or 50, 120 to 60', () => {
-    for (const [from, to] of [[60, 48], [60, 50], [120, 60]] as const) {
-      expect(ride({ hz: (at) => (at < 10_000 ? from : to), seconds: 40, timer: () => 14 }).switches, `${from} to ${to} Hz`).toEqual([]);
+  it('takes no display that slows down midway for late, as when the window is dragged to another', () => {
+    for (const [from, to] of [
+      [60, 50], [60, 48], [60, 45], [60, 40], [75, 50], [90, 60], [90, 50],
+      [120, 60], [120, 55], [120, 50], [120, 48], [120, 40], [120, 30], [144, 50], [144, 48],
+    ] as const) {
+      const { switches, probes } = ride({ hz: (at) => (at < 10_000 ? from : to), seconds: 40, timer: () => 14 });
+      expect(switches, `${from} to ${to} Hz`).toEqual([]);
+      // Asked once, or seldom where it could be a throttle.
+      expect(probes.length, `${from} to ${to} Hz`).toBeLessThanOrEqual(to > 40 ? 1 : 3);
+    }
+  });
+
+  it('takes an even cadence of late frames for no slower display: a probe finds the refresh they miss', () => {
+    for (const [hz, ms] of [[120, 24], [144, 20], [144, 27], [90, 32], [60, 32]] as const) {
+      // One frame in flight, each held for as many refreshes: nothing shows the display from 10 s on.
+      const { switches, probes } = ride({ hz, depth: 1, timer: (at) => (at < 10_000 ? 14 : ms), gpu: (at, preset) => (at < 10_000 || preset === 'low' ? 5 : ms) });
+      expect(switches.map((s) => s.to), `${ms} ms at ${hz} Hz`).toEqual(['low']);
+      expect(switches[0]!.at, `${ms} ms at ${hz} Hz`).toBeLessThan(13_000);
+      expect(probes.length, `${ms} ms at ${hz} Hz`).toBe(1);
     }
   });
 
@@ -1029,6 +1049,48 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
       // Just past the slot a late frame or two may be wanting for some frames yet.
       expect(switches[0]!.at - alone, `${ms} ms`).toBeLessThanOrEqual(ms < 20 ? 300 : 0);
     }
+  });
+
+  it('steps down soon after an overload where the timer read over budget all along with the frames in time', () => {
+    for (const before of [12, 14]) {
+      for (const ms of [18, 20, 25, 34, 60]) {
+        const load = (light: number) => (at: number, preset: QualityPreset) => (preset === 'low' ? 5 : at < 10_000 ? light : ms);
+        const { switches } = ride({ hz: 60, timer: load(before), gpu: load(before) });
+        expect(switches.map((s) => s.to), `${before} to ${ms} ms`).toEqual(['low']);
+        expect(switches[0]!.at, `${before} to ${ms} ms`).toBeGreaterThan(11_500);
+        // Just past the slot it takes up to twice as long: strays could look like that by chance.
+        expect(switches[0]!.at, `${before} to ${ms} ms`).toBeLessThan(ms === 18 ? 14_500 : 13_000);
+      }
+    }
+  });
+
+  it('steps down where a real overload comes and goes with the scenery', () => {
+    for (const hz of [60, 120]) {
+      for (const [heavy, light, heavyS, lightS] of [
+        [34, 8, 1, 1], [60, 8, 1, 1], [20, 8, 1, 1], [34, 14, 2, 1], [60, 8, 2, 2], [60, 8, 3, 1], [25, 14, 3, 3], [25, 8, 5, 5],
+      ] as const) {
+        const cycle = heavyS + lightS;
+        for (let phase = 0; phase < cycle; phase += cycle / 8) {
+          const load = (at: number, preset: QualityPreset) => (preset === 'low' ? 5 : (at / 1000 + phase) % cycle < heavyS ? heavy : light);
+          const label = `${heavyS} s of ${heavy} ms, ${lightS} s of ${light} ms at ${hz} Hz, from ${phase} s`;
+          const { switches } = ride({ hz, timer: load, gpu: load });
+          expect(switches.map((s) => s.to), label).toEqual(['low']);
+          // Within ten seconds, about its second heavy stretch where the calm is short.
+          expect(switches[0]!.at, label).toBeLessThan(AUTO_QUALITY_WARMUP_MS + 10_000);
+        }
+      }
+    }
+    // And one that swells and ebbs.
+    const swell = (at: number, preset: QualityPreset) => (preset === 'low' ? 5 : 20 + 10 * Math.sin((at / 4000) * 2 * Math.PI));
+    const { switches } = ride({ hz: 60, timer: swell, gpu: swell });
+    expect(switches.map((s) => s.to)).toEqual(['low']);
+    expect(switches[0]!.at).toBeLessThan(8000);
+  });
+
+  it('counts no late stretch of the CPU’s, within the timer’s budget, towards one over it', () => {
+    const { switches, policy } = ride({ hz: 60, timer: (at) => (at < 10_000 ? 7 : 14), page: (at) => (at < 9500 ? 30 : 2) });
+    expect(switches).toEqual([]);
+    expect(policy.phase).toBe('measuring');
   });
 
   it('goes by the mean rate’s blind side: 18 ms frames leave 7% of the slots empty, 20 ms ones 17%', () => {

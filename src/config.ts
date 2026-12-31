@@ -328,12 +328,27 @@ export const AUTO_QUALITY_LATE_SHARE = 0.05;
  */
 export const AUTO_QUALITY_LATE_PARTS = 4;
 export const AUTO_QUALITY_LATE_PART_SHARE = 0.03;
+/**
+ * That judges an overload as it comes. Where the timer reads over its budget all along, though the
+ * frames were in time, or where the load comes and goes with the scenery, no one stretch tells: auto
+ * counts late parts instead, and steps down once they come to AUTO_QUALITY_OVERLOAD_MS in all. A part
+ * with more than AUTO_QUALITY_LATE_SHARE empty counts by it, in full from this share on (20 ms frames
+ * leave 17%), so an overload far past the slot takes that time and one just past it (18 ms, 7%) up to twice
+ * it, as frames late here and there could look like that by chance.
+ */
+export const AUTO_QUALITY_LATE_FULL_SHARE = 0.125;
+/**
+ * What a part in time takes off that count, of one in full. So a second of shaders compiling is
+ * forgotten in time, and frames late for more than a fifth of the ride are not.
+ */
+export const AUTO_QUALITY_LATE_RELIEF = 0.25;
 /** The most slots one frame counts for there, so a stall leaves one empty, however long. */
 export const AUTO_QUALITY_LATE_CLIP_SLOTS = 2;
 /**
  * Where every frame is due one slot after the last (a refresh of about the cap's slot or longer),
  * a frame under this many slots is on time: the refresh estimate errs low, and a 60 Hz panel may
- * save power at 48. The next refresh a frame can miss to is 1.33 slots away or more.
+ * save power at 48. The next refresh a frame can miss to is 1.33 slots away or more. By the same
+ * measure a refresh this many times longer than the estimate is another display's (gpuTimer.ts).
  */
 export const AUTO_QUALITY_LATE_FRAME = 1.3;
 /** A refresh period from this share of the cap's slot on is "about" it: 60 Hz with its jitter, and not 75. */

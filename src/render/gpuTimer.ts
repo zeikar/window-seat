@@ -1,6 +1,7 @@
 import {
   AUTO_QUALITY_CRAWL_MS,
   AUTO_QUALITY_LATE_EVEN,
+  AUTO_QUALITY_LATE_FRAME,
   AUTO_QUALITY_PROBE_INTERVAL_MS,
   AUTO_QUALITY_PROBE_MAX_INTERVAL_MS,
   AUTO_QUALITY_REFRESH_STALE_MS,
@@ -288,7 +289,9 @@ const SLOW_REFRESH_MS = 1000 / FPS_CAP / AUTO_QUALITY_LATE_EVEN;
  * With GPU time it hands the same intervals along by the side (FrameTimeSink.interval), as the
  * timer may over-read, and probes only while the sink asks for the refresh. It then probes a
  * refresh slower than the fps cap once as well: at an even 20 to 25 ms a late frame shows none of
- * the faster display it is late on.
+ * the faster display it is late on. And there the refresh shows only while it is about the lowest
+ * estimate: a ride goes on over a window dragged to a slower display, whose frames in time would
+ * all be late by the faster. The probe's gap then starts a new estimate.
  *
  * Bound once; {@link tick}, {@link probe} and {@link frame} allocate nothing.
  */
@@ -390,6 +393,11 @@ export class FrameTimeFeed {
       this.probeAt = Number.NaN;
       this.probed = gap < this.crawlMs ? gap : Number.POSITIVE_INFINITY;
       this.throttled = gap >= this.throttleMs && gap < this.crawlMs;
+      if (this.source === 'gpu' && gap < this.throttleMs && gap > AUTO_QUALITY_LATE_FRAME * this.lowest) {
+        // A slower display than the estimate's.
+        this.refresh.reset();
+        this.lowest = gap;
+      }
       // A throttle's cadence: probe it less and less often.
       if (this.throttled) this.probeWait = Math.min(this.probeWait * 2, this.probeMaxIntervalMs);
       this.nextProbe = now + this.probeWait;
@@ -398,7 +406,7 @@ export class FrameTimeFeed {
       this.quiet = 4;
     }
     if (this.quiet > 0) this.quiet--;
-    else if (smallest < this.throttleMs) this.shownAt = now;
+    else if (smallest < this.shownUnder) this.shownAt = now;
     const hidden = !(now - this.shownAt <= this.staleMs);
     if (hidden !== this.hidden) {
       this.hidden = hidden;
@@ -484,6 +492,12 @@ export class FrameTimeFeed {
   restart(): void {
     this.newRun();
     this.sink?.restart();
+  }
+
+  /** The value (ms) a callback must stay under to show the display's refresh. */
+  private get shownUnder(): number {
+    if (this.source !== 'gpu') return this.throttleMs;
+    return Math.min(this.throttleMs, this.throttled ? this.probed / AUTO_QUALITY_LATE_FRAME : this.lowest * AUTO_QUALITY_LATE_FRAME);
   }
 
   private newRun(): void {
