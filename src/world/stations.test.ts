@@ -80,7 +80,7 @@ function stations(seed: number, count: number): StationFeature[] {
 const across = (f: StationFeature): number => (f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0);
 
 /** What stands on the forecourt behind a station, and its ground. */
-const YARD: readonly StationPropKind[] = ['yard', 'bike-shed', 'post-box', 'car', 'palm'];
+const YARD: readonly StationPropKind[] = ['yard', 'bike-shed', 'post-box', 'car'];
 /** A great tree (greatTree.test.ts has what is its own): its bed is past the platform's back, on the ground, and its boughs reach over both. */
 const GREAT: readonly StationPropKind[] = ['tree', 'boughs'];
 /** The rise behind one (knoll.test.ts), from a little past the platform's back to the lane. */

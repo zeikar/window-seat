@@ -64,6 +64,68 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
   expect(errors).toEqual([]);
 });
 
+test('no refresh of a 120 Hz display shows an empty canvas after a new size or another preset (#334)', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    let [at, seen] = [1000, 0];
+    window.requestAnimationFrame = (callback) =>
+      request((now) => {
+        if (now !== seen) at += 1000 / 120;
+        seen = now;
+        callback(at);
+        // Drawn by the next refresh: none is put off for the GPU (src/debug.ts, paceByTheGpu).
+        const gl = document.querySelector<HTMLCanvasElement>('#app canvas')?.getContext('webgl2');
+        gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      });
+  });
+  await page.goto('./?seed=7&quality=low');
+  await postersPrinted(page);
+  // After the loop's own callback of each refresh: whether a frame was drawn since the canvas was last sized, which empties it.
+  // (Read back, a canvas with nothing new on it since it was last shown may come out blank, whatever is on the screen.)
+  await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#app canvas')!;
+    const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')!;
+    let emptiedAt = -1;
+    Object.defineProperty(canvas, 'width', {
+      get: () => width.get!.call(canvas) as number,
+      set: (value: number) => {
+        width.set!.call(canvas, value);
+        emptiedAt = window.__windowSeat!.frames;
+        log.emptied++;
+      },
+    });
+    const log = { doing: '', refreshes: 0, emptied: 0, empty: [] as string[] };
+    Object.assign(window, { __log: log });
+    const look = (): void => {
+      requestAnimationFrame(look);
+      log.refreshes++;
+      if (window.__windowSeat!.frames === emptiedAt) log.empty.push(log.doing);
+    };
+    requestAnimationFrame(look);
+  });
+  // Some refreshes apart, odd and even in turn, so that some changes meet a refresh that is drawn, and some one that is not.
+  const change = (doing: string, refreshes: number) =>
+    page.evaluate(
+      async ([what, count]) => {
+        (window as unknown as { __log: { doing: string } }).__log.doing = what;
+        document.querySelector<HTMLElement>(`#settings-quality-${what}`)?.click();
+        for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+      },
+      [doing, refreshes] as const,
+    );
+  for (let i = 0; i < 12; i++) {
+    await page.setViewportSize({ width: 324 + 4 * i, height: 180 });
+    await change(`${324 + 4 * i} wide`, 3 + (i % 2));
+  }
+  for (const [i, preset] of ['medium', 'low', 'medium', 'low'].entries()) await change(preset, 5 + (i % 2));
+  const log = await page.evaluate(() => (window as unknown as { __log: { refreshes: number; emptied: number; empty: string[] } }).__log);
+  expect(log.refreshes).toBeGreaterThan(40);
+  expect(log.emptied).toBeGreaterThanOrEqual(12 + 4);
+  expect(log.empty).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('the ride moves on by even steps on a 144 Hz display, and on a 100 Hz one after a hide (#276)', async ({ page }) => {
   const errors = collectErrors(page);
   // The browser's callbacks come as they do, but are told the times of such a display's refreshes, from the page's start on.

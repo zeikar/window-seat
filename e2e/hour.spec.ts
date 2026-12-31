@@ -92,3 +92,71 @@ for (const quality of QUALITIES) {
     await stopLoop(page);
   });
 }
+
+test('?quality=medium: heard out of sight, the ride through a passing hour and into the rain draws nothing, and is seen again as it is then (#334)', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.addInitScript(() => {
+    let visibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => visibility });
+    const count = { draws: 0 };
+    Object.assign(window, {
+      __count: count,
+      __show: (state: DocumentVisibilityState) => {
+        visibility = state;
+        document.dispatchEvent(new Event('visibilitychange'));
+      },
+    });
+    // Of any kind and into any target: the picture, the captured sky, its table, the glass's image, a tree's.
+    const gl = WebGL2RenderingContext.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+    for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
+      const draw = gl[name]!;
+      gl[name] = function (...args) {
+        count.draws++;
+        return draw.apply(this, args);
+      };
+    }
+  });
+  // Three minutes before the rain, two before the day turns, and a tunnel on the way, whose dark the glass's image would be drawn for.
+  await page.goto('./?seed=100&at=3500&quality=medium&time=auto&weather=auto');
+  await postersPrinted(page);
+  await page.keyboard.press('m');
+  const look = () =>
+    page.evaluate(() => {
+      const h = window.__windowSeat!;
+      return { frames: h.frames, distance: h.distance, share: h.day.share, overcast: h.weather.overcast, draws: (window as unknown as { __count: { draws: number } }).__count.draws };
+    });
+  const hide = await page.evaluate(() => {
+    const grid = window.__windowSeat!.sampleGrid(16, 9);
+    (window as unknown as { __show(state: string): void }).__show('hidden');
+    return grid;
+  });
+  const from = await look();
+  // Most of the way at once; then the sound takes it on.
+  const there = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    while (!(h.weather.overcast > 0.3) && h.distance < 7000) h.simulate(5, 0.1, false);
+    return h.distance;
+  });
+  await expect.poll(async () => (await look()).distance, RENDER_WAIT).toBeGreaterThan(there + 10);
+  const { frames, draws, share, overcast } = await look();
+  expect({ frames, draws }).toEqual({ frames: from.frames, draws: from.draws });
+  expect([from.share, from.overcast]).toEqual([0, 0]);
+  expect(Math.min(share, overcast)).toBeGreaterThan(0.05);
+  const back = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    const { frames } = h;
+    (window as unknown as { __show(state: string): void }).__show('visible');
+    const drawn = h.frames - frames;
+    const { busy } = h.hour;
+    const first = h.sampleGrid(16, 9);
+    // The train as good as stands while whatever were still on its way came into force.
+    for (let i = 0; i < 10; i++) h.simulate(1e-6, 1e-6);
+    return { drawn, busy, first, then: h.sampleGrid(16, 9) };
+  });
+  expect([back.drawn, back.busy]).toEqual([1, false]);
+  // In broad blocks: a pixel here and there of the paddies' water is another at every step, however small.
+  expect(apart(back.first, back.then)).toBeLessThan(1);
+  expect(apart(back.first, hide)).toBeGreaterThan(50);
+  expect(problems).toEqual([]);
+  await stopLoop(page);
+});

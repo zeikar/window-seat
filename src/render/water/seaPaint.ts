@@ -8,6 +8,7 @@ import { CAMERA_ACROSS_AISLE, SEA_GLITTER, SEA_STROKES } from '../../config';
 // water as the train runs by. Where a screen has too few pixels for them they pale into their mean, and never crawl.
 // Each comes, runs a little way in to the shore and goes, in its own time, another in its place.
 
+// Five places: enough for a length or a share, not for one part in thousands. What comes round every wrapM is divided by it there (#334).
 const f = (x: number): string => x.toFixed(5);
 const { nearM, wrapM, layers, lifeS, light: strokeLight, dark: strokeDark } = SEA_STROKES;
 const { aside, wide, denser, cell, near, lifeS: sparkS, level, shade, under } = SEA_GLITTER;
@@ -32,7 +33,7 @@ vec4 seaCell(vec2 p, float at, float perDoubling, float aspect) {
   float count = max(floor(${f(wrapM)} / (aspect * high) + 0.5), 1.0);
   // It is drawn at its row's own distance by half: lying flat it would slant off to the sides as the land does, and wholly upright it would stand like a sign.
   float x = uSeaAt - p.x * mix(1.0, (out_ + ${f(CAMERA_ACROSS_AISLE)}) / (p.y + ${f(CAMERA_ACROSS_AISLE)}), ${f(SEA_STROKES.upright)});
-  float u = x * count * ${f(1 / wrapM)} + 0.37 * row;
+  float u = x * count / ${f(wrapM)} + 0.37 * row;
   float cell = floor(u);
   return vec4((u - cell - 0.5) * aspect, at - row - 0.5, mod(cell, count), row);
 }

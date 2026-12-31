@@ -60,8 +60,6 @@ import {
   houseFittings,
   houseFrame,
   houseWalls,
-  palm,
-  palmFronds,
   parkedCar,
   plainBench,
   plainDeck,
@@ -721,7 +719,6 @@ const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, 
   'bike-shed': bikeShed,
   'post-box': postBox,
   car: (w, p) => p.kind === 'car' && parkedCar(w, p),
-  palm,
   // The lamps are under its boughs, and it is behind them: they light it a little, and no more.
   tree: (w, p) => outOfLamps(w, 'beside', () => greatTrunk(w, p)),
   boughs: (w, p) => outOfLamps(w, 'beyond', () => greatBoughs(w, p)),
@@ -737,7 +734,6 @@ const CASTING: typeof OUTLINED = {
   block: blockWalls,
   cat,
   'bike-shed': bicycles,
-  palm: palmFronds,
   tree: greatTreeBed,
   knoll: (w, p) => {
     outOfLamps(w, 'land', () => knollGround(w, p));

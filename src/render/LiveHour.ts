@@ -1,7 +1,7 @@
 import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP, WEATHER_STEP } from '../config';
 import type { Atmosphere } from './atmosphere/luts';
 import type { Engine } from './Engine';
-import { changesLight, clearOf, createHour, createSkies, mixHoursInto, mixSkiesInto, type Hour, type HourBuffer, type SkiesBuffer } from './hours';
+import { changesLight, clearOf, createHour, createSkies, mixHoursInto, mixSkiesInto, rainyOf, type Hour, type HourBuffer, type SkiesBuffer } from './hours';
 import type { SkyLight } from './light/ibl';
 import { applyPalette, type Look } from './toon';
 import type { GlassReflection } from './tunnelGlass';
@@ -11,7 +11,7 @@ export interface HourParts {
   readonly look: Look;
   readonly atmosphere: Pick<Atmosphere, 'setPalette' | 'setSun'>;
   readonly skyLight: Pick<SkyLight, 'busy' | 'finish' | 'dear' | 'following' | 'renew'>;
-  readonly engine: Pick<Engine, 'setHour' | 'startGrade' | 'gradeBusy' | 'renewGrade' | 'looping' | 'redraw'>;
+  readonly engine: Pick<Engine, 'setHour' | 'startGrade' | 'gradeBusy' | 'renewGrade' | 'looping' | 'hidden' | 'redraw'>;
   readonly reflection: Pick<GlassReflection, 'renew'>;
 }
 
@@ -41,6 +41,9 @@ export interface HourParts {
  * (hours.ts, Skies), and the picture is as far between them as {@link overcast} says. So hour and
  * weather each go their own way, and either may move while the other does. It moves in steps as the
  * day does, and once it comes to rest the picture is exactly that sky's.
+ *
+ * Out of sight, where the ride goes on to be heard (#207), hour and weather are only told of, and nothing is put in force
+ * or drawn (#334): a {@link settle} when the page is seen again does the whole of it once.
  */
 export class LiveHour {
   private readonly parts: HourParts;
@@ -72,6 +75,8 @@ export class LiveHour {
   private glassShare = Number.NaN;
   private glassCover: number;
   private renewing = false;
+  /** The day has passed on out of sight. */
+  private behind = false;
   private count = 0;
 
   /** `hour` and `overcast` are what the look was made at: by itself, its palette is the same under any sky. */
@@ -86,7 +91,7 @@ export class LiveHour {
 
   /** Whether an hour is still waiting, or something of the one in force still to be renewed. */
   get busy(): boolean {
-    return this.asked || this.renewing || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover;
+    return this.asked || this.renewing || this.behind || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover;
   }
 
   /** How many hours have been put in force since the start. */
@@ -94,9 +99,22 @@ export class LiveHour {
     return this.count;
   }
 
+  /** How far the stars are out at the hour there now, seen or not: for what is heard by them. */
+  get starsNow(): number {
+    if (this.asked) return this.starsOf(this.wanted);
+    if (!this.passing) return this.starsOf(this.skies);
+    const from = this.starsOf(this.from);
+    return from + (this.starsOf(this.to) - from) * this.share;
+  }
+
+  private starsOf(hour: Hour): number {
+    const { stars } = clearOf(hour);
+    return stars + (rainyOf(hour).stars - stars) * this.cover;
+  }
+
   /**
    * Put an hour in force. It is copied, so the caller may write over it. While the loop runs it starts
-   * at the next frame that can take it up; a stopped one (paused, hidden) gets the whole of it now and
+   * at the next frame that can take it up; a stopped one (paused) gets the whole of it now and
    * is drawn again. Allocates nothing.
    */
   put(hour: Hour): void {
@@ -143,6 +161,11 @@ export class LiveHour {
   /** The frame's part of a change: call once a frame, before the sky's light and the carriage follow. Allocates nothing. */
   update(): void {
     const { engine, skyLight } = this.parts;
+    if (engine.hidden) {
+      this.behind ||= this.passing;
+      this.coverBefore = this.cover;
+      return;
+    }
     if (this.asked) {
       if (!this.renewing && !skyLight.busy) this.begin();
     } else if (this.passing || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover) this.step();
@@ -152,16 +175,20 @@ export class LiveHour {
     if (!engine.gradeBusy && !skyLight.busy) this.end();
   }
 
-  /** The whole of a change under way or asked for, now, drawn again where the loop is stopped. Never from the frame callback. */
+  /** The whole of a change under way or asked for, now, drawn again where the loop is stopped; out of sight, nothing yet. Never from the frame callback. */
   settle(): void {
-    if (!this.busy) return;
     const { engine, skyLight } = this.parts;
+    if (!this.busy || engine.hidden) return;
     for (;;) {
       while (engine.gradeBusy) engine.renewGrade();
       skyLight.finish();
       if (this.renewing) this.end();
       if (this.asked) this.begin();
-      else if (this.busy) this.enforce(this.skies);
+      else if (this.behind) {
+        // As the next frame would, however far the day has come; at an hour of its own it is there already.
+        this.behind = false;
+        if (this.passing) this.step();
+      } else if (this.busy) this.enforce(this.skies);
       else break;
     }
     engine.redraw();

@@ -1,4 +1,4 @@
-import { FORECOURT, TREE_SHAPES } from '../config';
+import { FORECOURT, TREE_SHAPES, WOOD_CARDS } from '../config';
 import { hash01 } from '../sim/random';
 import type { Tree } from './forests';
 import { landUseIn } from './landuse';
@@ -103,13 +103,14 @@ function furnish(ground: { readonly x0: number; readonly x1: number }, side: 1 |
     const car = kind === 'car' ? vehicleLook(own) : null;
     const size = car ? vehicleSize(car) : null;
     const { shed, postBox, palm, carM } = FORECOURT;
+    const [low, high] = WOOD_CARDS.palm.heightM;
     const [length, depth, height, lateral] = size
       ? [size.length, size.width, size.height, carM]
       : kind === 'bike-shed'
         ? [shed.length, shed.depth, shed.height, shed.frontM]
         : kind === 'post-box'
           ? [postBox.length, postBox.depth, postBox.height, postBox.frontM]
-          : [palm.length, palm.depth, palm.height, palm.frontM];
+          : [palm.length, palm.depth, low + (high - low) * own, palm.frontM];
     if (used + length + GAP_M / 2 > ground.x1 - ground.x0) continue;
     const from = used + length / 2;
     out.push({ kind, x: side > 0 ? ground.x0 + from : ground.x1 - from, lateral, length, depth, height, roll: own, car });
