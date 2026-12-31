@@ -51,7 +51,7 @@ const picture = async (page: Page) => ({ ...(await bytes(page)), grid: await gri
 type Picture = Awaited<ReturnType<typeof picture>>;
 function expectSame(now: Picture, loaded: Picture, quality: string): void {
   // From Medium up a pixel here and there rounds the other way each time the captured sky is made again, of the
-  // very same hour too: a block of 39 pixels, one of them a level off, is 0.03 apart.
+  // very same hour too: a block is 25 pixels, and one of them a level off puts it 0.04 apart. Two in a block may be, three not.
   expect(apart(now.grid, loaded.grid)).toBeLessThan(0.1);
   if (quality === 'low') expect(now.digest).toBe(loaded.digest);
   expect(now.memory).toEqual(loaded.memory);

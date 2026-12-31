@@ -239,8 +239,9 @@ test('a commuter-car interior frames a big window onto the moving view', async (
     const q = before[i]!;
     for (let c = 0; c < 3; c++) expect(Math.abs(p[c]! - q[c]!), `interior at ${still[i]}: ${q} → ${p}`).toBeLessThanOrEqual(3);
   });
+  // Shares of the height, as pixels of a view 720 high, whatever this one's size.
   const moved = (Math.max(...horizons) - Math.min(...horizons)) * 720;
-  expect(moved, `horizon range ${moved} px`).toBeGreaterThanOrEqual(1);
+  expect(moved, `horizon range ${moved} px at 720p`).toBeGreaterThanOrEqual(1);
 
   const screenshot = await page.screenshot({ path: testInfo.outputPath('carriage.png') });
   await testInfo.attach('carriage', { body: screenshot, contentType: 'image/png' });

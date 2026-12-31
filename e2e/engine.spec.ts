@@ -30,9 +30,9 @@ test('resizing keeps the canvas on the viewport and the camera aspect at width /
   const canvas = page.locator('#app canvas');
   await expect(canvas).toBeVisible();
 
-  // Wider and lower, narrow and high, and larger than it began.
+  // Wider and lower than it began, narrow and high, and larger both ways.
   for (const size of [
-    { width: 450, height: 250 },
+    { width: 450, height: 150 },
     { width: 240, height: 410 },
     { width: 683, height: 384 },
   ]) {
