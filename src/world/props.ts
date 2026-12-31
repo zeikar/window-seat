@@ -83,7 +83,7 @@ export function plotContent(seed: number, p: LandParcel, plot: VergePlot): { pro
     const height = VERGE_TREE.minHeight + r(SALT_TREE) * (VERGE_TREE.maxHeight - VERGE_TREE.minHeight);
     const crown = Math.min(height * TREE_SHAPES.broadleaf.crown, (p.x1 - p.x0) / 2);
     const lateral = near === by ? p.lateral0 + VERGE_INSET_M + crown : p.lateral1 - VERGE_INSET_M - crown;
-    trees.push({ kind: 'broadleaf', x: (p.x0 + p.x1) / 2, lateral, height, crown, rotation: r(SALT_TREE + 1) * Math.PI * 2 });
+    trees.push({ kind: 'broadleaf', lone: true, x: (p.x0 + p.x1) / 2, lateral, height, crown, rotation: r(SALT_TREE + 1) * Math.PI * 2 });
   };
   if (r(SALT_USE) < VERGE_SHED_SHARE) {
     put('shed', VERGE_SHED_END_M);

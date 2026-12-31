@@ -370,6 +370,15 @@ void main() {
     color = waterShade(slope, ray, body, uPaddyFinish, uPaddyMirror, ditch ? 0.0 : sunLit);
     // A ditch's lies in its channel's shade: the sky it mirrors dimmer than a paddy's.
     if (ditch) color *= 0.7;
+    // A low sun's long shadows go on across the water, which mirrors on in them: less deep than on the land either side, and no more
+    // than there where a cloud has the sun already. A sunlit cloud mirrored in them goes over to the shade's cool, where it would be a dull
+    // khaki, while the sky's blue only darkens. A thin pole's is left out: on the grass it is lost among the blades, on a mirror a row of dashes.
+    else if (uEdgeLight > 0.0) {
+      vec3 cool = uShadowTint / max(uSunColor, vec3(1e-3)); // palette-guard: not a colour
+      cool /= max(cool.r, max(cool.g, cool.b));
+      cool = mix(vec3(dot(cool, vec3(0.2126, 0.7152, 0.0722))), cool, smoothstep(0.3, 0.6, color.r / (color.r + color.b + 1e-3))); // palette-guard: not a colour
+      color *= mix(vec3(1.0), cool, uEdgeLight * ${EDGE_LIGHT.waterShade.toFixed(2)} * sunTaken(${EDGE_LIGHT.waterThinM.toFixed(2)} * normalize(vec3(-uSunDir.z, 0.0, uSunDir.x))));
+    }
     if (uRain > 0.0) color *= 1.0 + WET_RING * rainRings(linePlace(vWorld));
   }
   if (vKind < 0.5) {

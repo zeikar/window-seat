@@ -1,4 +1,4 @@
-import { ShaderMaterial, Texture, type Vector4 } from 'three';
+import { DataArrayTexture, ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
@@ -16,8 +16,9 @@ import { PRESETS } from '../quality';
 import { createLook } from '../surface';
 import { createRidgeMaterial } from '../worldMaterials';
 import { HEADLAND_SLACK_M, RidgeCrowns } from './ridgeCrowns';
-import { cardGrid, pickTree, putCard, setTreeCardQuality, type TreePick, treePictures } from './treeCards';
+import { cardGrid, createTreeCardMaterials, LONE_KIND, LONE_SHADOW, pickTree, putCard, setTreeCardQuality, type TreePick, treePictures } from './treeCards';
 import { TreePainter } from './treePainter';
+import { Wind } from './wind';
 import { ATLAS_LEVELS, layOut } from './treePictures';
 
 const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false });
@@ -123,6 +124,33 @@ describe('the painted trees (#136)', () => {
     expect(out[1]).toBeCloseTo(11, 0);
     // The leaves before the wood.
     expect(out[2]).toBeGreaterThan(out[18]!);
+  });
+
+  it('cast a lone tree’s shadow as wide as its crown and from its foot at a low sun, and as painted at any other hour (#313)', () => {
+    const lone = SAMPLE.flatMap((chunk) => treesOf(chunk).filter((t) => t.lone));
+    expect(lone.length).toBeGreaterThan(20);
+    const kindOf = (tree: Tree): number => {
+      const out = new Float32Array(16);
+      const pick = pickTree(tree, 7, 400, pictures, newPick());
+      putCard(tree, pick, pictures[pick.leaves]!, atlas, 0, 0, out, 0);
+      return out[7]!;
+    };
+    for (const tree of lone) expect(tree.kind).toBe('broadleaf');
+    // Told apart from the woods' trees, and in a broadleaf's greens (under 0.5: VERTEX, k).
+    expect(kindOf(lone[0]!)).toBe(LONE_KIND);
+    expect(kindOf({ ...lone[0]!, lone: undefined })).toBe(0);
+    expect(LONE_KIND).toBeLessThan(0.5);
+
+    const look = createLook(GOLDEN_HOUR);
+    const { depth } = createTreeCardMaterials(look, { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 });
+    // Its strength and the sun are the hour's own.
+    expect(depth.uniforms.uEdgeLight).toBe(look.uniforms.uEdgeLight);
+    expect(depth.uniforms.uSunDir).toBe(look.uniforms.uSunDir);
+    expect(depth.vertexShader).toContain('if (uEdgeLight > 0.0 && b.w > 0.125 && b.w < 0.375)');
+    // No wider at the foot than a trunk's own shade, and joined to the crown under its middle.
+    expect(LONE_SHADOW.foot * LONE_SHADOW.least).toBeLessThan(0.05);
+    expect(LONE_SHADOW.crown).toBeGreaterThan(LONE_SHADOW.foot);
+    expect(LONE_SHADOW.toUp).toBeLessThan(0.62);
   });
 
   it('have the shade at a young culm’s foot the lower the lower it is, so that its head stands in the light (#297)', () => {

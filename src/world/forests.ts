@@ -108,6 +108,8 @@ export interface Tree {
   pine?: number;
   /** Which way along the line it leans (default: by its place's hash). */
   lean?: 1 | -1;
+  /** A field's tree by itself (world/props.ts): at a low sun its shadow lies whole over the open land. */
+  lone?: true;
   /** Nothing of it is seen but the shadow it casts. */
   shadowOnly?: true;
   /** Its place in the order they are left out in, 0 to 1, where many stand close: a preset draws those below its share (config.ts, `trees`). */
