@@ -184,8 +184,8 @@ const engine = new Engine({
     glassReflection.setDirect(path === 'direct');
   },
   // The surfaces' textures, in view or not, and their baked maps, baked when a preset first draws
-  // them: uploaded as it compiles.
-  uploads: () => surfaceTextures(look),
+  // them: uploaded as it compiles. And the ramp, which on Low only the hills over the tunnels read.
+  uploads: () => [look.ramp, ...surfaceTextures(look)],
   toneMapping: (testable ? toneMappingParam(window.location.search) : null) ?? undefined,
   // Ambient occlusion on Medium and up (#57), in the palette's tint; `?ao=0` (e2e and dev
   // builds) turns it off, to compare and measure.
