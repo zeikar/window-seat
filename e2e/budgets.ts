@@ -173,7 +173,8 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * targets: none on Low (no shadows, no post), and on the HDR presets one per pass of PLAN §6's
  * table, GTAO counted as its two (#57, the AO and its denoise), bloom as its levels and the
  * shafts as their two (#58, the mask and the blur): the HDR target, the shadow map per cascade,
- * GTAO's two, bloom's levels, the shafts' two and the planar reflection. Medium: 1 + 1 + 2 + 4
+ * GTAO's two, bloom's levels, the shafts' two and one that nothing draws into: it was kept for a
+ * planar reflection, which was decided against (#63). Medium: 1 + 1 + 2 + 4
  * + 1 (no shafts) = 9; High: 1 + 2 + 2 + 5 + 2 + 1 = 13; Ultra: 1 + 2 + 2 + 6 + 2 + 1 = 14.
  *
  * Raising a budget: a child that needs more raises its preset's entry in its own pull request,
@@ -331,7 +332,8 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * Room for draw calls (the owner's decision, after #56): from Medium up the calls' limits are no
  * longer the least that holds the frame, but 2× on Medium and 3× on High and Ultra (262 and 393 at
  * the station, which drew 162, 222 and 224 then), so that the detail children needn't give up props for
- * a few draws. They are provisional: #71 sets them from real GPUs. Low's stays, and so do the other
+ * a few draws. They stand: with them High rides at 60 fps on an Apple M4 without a late frame (#71,
+ * 2026-12-31). Low's stays, and so do the other
  * counts' limits. A change that adds draws still says how many, here and in {@link PLACE_FRAME}.
  *
  * The leaf cards (#65, Medium and up) draw a slot's trees, trunks and all, in one instanced draw
@@ -395,12 +397,11 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * 2.08× → 1.48× (37), each at its floor.
  *
  * Raises foreseen now:
- * - calls: the planar reflection (the water child) is a second scene render;
  * - textures: a new one has no room on any preset at the interior. #51's normal and ORM maps take
  *   none on Low, which draws no maps (config.ts, `normalMaps`);
  * - programs: no preset has one to spare. The sky's one table pass stays compiled, so a
  *   sun or palette change redraws without a compile;
- * - render targets: none; the planar reflection's (the water child) is already in the room.
+ * - render targets: none; the HDR presets have one to spare.
  */
 export const BUDGET_FACTORS: Readonly<
   Record<QualityPreset, Readonly<Record<'calls' | 'triangles' | 'programs' | 'textures', number>> & { readonly renderTargets: number }>

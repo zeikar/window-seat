@@ -25,8 +25,7 @@ export const CAMERA_FAR_M = 8000;
 // Render pipeline (#46; render/post/) and quality presets (#47; render/quality.ts).
 /**
  * The quality presets (PLAN §6, "Quality presets and budgets"): one entry per preset, with
- * one flag or size per feature, so each feature reads only its own entry. The values are the
- * plan's starting point; #71 measures and tunes them.
+ * one flag or size per feature, so each feature reads only its own entry.
  *
  * - `renderPath`: how frames reach the screen. `hdr` draws the scene into a linear half-float
  *   target, then one final pass to the canvas; `direct` draws straight to the canvas with its
@@ -62,8 +61,8 @@ export const CAMERA_FAR_M = 8000;
  * - `shafts`: sun shafts' resolution (fraction of the frame; 0 for off) and the taps of their
  *   radial blur (render/post/shafts.ts).
  * - `grade`: the grading LUT, vignette and chromatic aberration in the final pass.
- * - `water`: the planar reflection's resolution (fraction; 0 for the env map only) and the
- *   nearest band it reflects (`none`, or `far` and the sky, then `middle`, then `vegetation`).
+ * - `water`: sizes meant for a planar reflection, which was decided against (#63, PLAN §6). Nothing
+ *   draws by them: no preset renders the scene a second time for its water.
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
  *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
