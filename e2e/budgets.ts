@@ -332,8 +332,8 @@ export type RenderMeasure = Readonly<Record<keyof RenderBudget, number>>;
  * Room for draw calls (the owner's decision, after #56): from Medium up the calls' limits are no
  * longer the least that holds the frame, but 2× on Medium and 3× on High and Ultra (262 and 393 at
  * the station, which drew 162, 222 and 224 then), so that the detail children needn't give up props for
- * a few draws. They stand: with them High rides at 60 fps on an Apple M4 without a late frame (#71,
- * 2026-12-31). Low's stays, and so do the other
+ * a few draws. They stand: with the draws High makes today, far under its limit, it rides at 60 fps on an Apple
+ * M4 without a late frame (#71, 2026-12-31). Low's stays, and so do the other
  * counts' limits. A change that adds draws still says how many, here and in {@link PLACE_FRAME}.
  *
  * The leaf cards (#65, Medium and up) draw a slot's trees, trunks and all, in one instanced draw
