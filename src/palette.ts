@@ -2407,7 +2407,8 @@ export const SNOW_BY_NIGHT = 0xfcd8b8;
 /** Winter (#368, #369): white land and blue shade, warm lamps at night. The land under its snow is earth, straw and dark evergreens. */
 const WINTER: SeasonColours = {
   ground: { gardenSoil: 0x5e4c40, floor: [0x6a6a5c, 0x8a7c68] },
-  leaves: [0xbcb4b8, 0xc4bcc0, 0xb8a488, 0xffffff, 0x3a5a50],
+  // Twigs in three greys; dead silver grass; and what stays dark.
+  leaves: [0xa498a6, 0xac9c9e, 0x988ea4, 0xb89a68, 0x3a5a50],
   hours: {
     day: {
       clear: {
@@ -2417,6 +2418,7 @@ const WINTER: SeasonColours = {
         ambient: 0x1e2026,
         bounce: 0x4c5668,
         woodLight: [0xa8b4bc, 0x4c5660],
+        treeBark: [0x4c444c, 0x94827c],
         mountain: 0x7ca6de,
         mountainSunward: 0x7ca6de,
         mountainLit: 0xffffff,

@@ -2362,6 +2362,8 @@ export const LEAF_LIGHT = {
   soft: 0.044,
   open: { from: -0.35, whole: 1.5, edge: 1.2 },
   deep: 0.86,
+  /** Under snow (#369) the crown is closed: there is this much left of the pattern and its shade. */
+  snowed: 0.3,
   /** It is as deep by any hour's sun whose clouds cast shadows at least this deep (Palette.cloudShadow). */
   wholeAt: 0.7,
   fill: 0.78,
@@ -2567,7 +2569,7 @@ export const TUNNEL_HILL_SINK_M = 1;
  * The woods on a tunnel's hill (world/hillWoods.ts): its cells' size (m) and the shares of them with
  * a tree where the wood is full, near the line and farther up; the hill's height above the field at
  * which the wood begins and is full (`edgeM`); how high the treetops laid over the ground between
- * are (`topsM`) and how much light they have (`shade`); how near the portal face's edge a crown may
+ * are (`topsM`), how much light they have (`shade`) and how much of them shows over the snow where the wood is bare (`bare`); how near the portal face's edge a crown may
  * come (`clearM`); how much of the stands are sugi, and how long a stand is (m); the share of the
  * cells without a tree that hold a mound of undergrowth (`scrub`); the hill's height along which the
  * band of scrub at its foot runs (`footM`); the bushes over the wing wall beside a portal's
@@ -2578,7 +2580,7 @@ export const TUNNEL_HILL_SINK_M = 1;
  * and how far to the side the train can see (a tangent, to a 21:9 window's edge).
  */
 export const HILL_WOODS = {
-  pitchM: 4.4, share: [0.95, 0.55], edgeM: [0.2, 2.2], topsM: 7.5, shade: 0.6, clearM: 0.6, cedar: 0.6, standM: 26,
+  pitchM: 4.4, share: [0.95, 0.55], edgeM: [0.2, 2.2], topsM: 7.5, shade: 0.6, bare: 0.3, clearM: 0.6, cedar: 0.6, standM: 26,
   scrub: 0.5, footM: 0.35, bank: 14, bankFootM: 1, seat: 0.2, clearOfSlope: 1.8, steepest: 0.4, round: 0.32, viewTan: 1.15,
 } as const;
 /**
@@ -3656,13 +3658,13 @@ export const PERSIMMONS = { share: 0.4, toM: 7 } as const;
 /**
  * How many of the stands have which leaves, by season: the share of the first paint, the second and the third (palette.ts, SeasonColours.leaves),
  * the rest evergreens. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
- * `take`: how far those three take their paint, all of it if nothing is said; the rest of a green is the hour's own, bluer in the shade and yellower in the sun.
+ * `take`: how far those three take their paint, all of it if nothing is said; the rest of a green is the hour's own, bluer in the shade and yellower in the sun; over 1, all of it, and their shade is lifted by what is over towards their light, as bare twigs have it.
  */
 export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'spring', { readonly hills: readonly [number, number, number, number]; readonly woods: readonly [number, number, number]; readonly take?: number }>> = {
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   autumn: { hills: [0.13, 0.36, 0.3, 0], woods: [0.36, 0.3, 0.28] },
-  // Until its broadleaves stand bare (#369) the white of them is in their paint.
-  winter: { hills: [0.2, 0.2, 0.1, 0.1], woods: [0.3, 0.4, 0.3] },
+  // Every broadleaf is bare, in one of three greys; what of the hills is none is cedars.
+  winter: { hills: [0.3, 0.26, 0.2, 0], woods: [0.36, 0.34, 0.3], take: 1.6 },
   spring: { hills: [0.5, 0.24, 0, 0.15], woods: [0.55, 0.33, 0], take: 0.72 },
 };
 /**
@@ -4001,6 +4003,8 @@ export const GLASS_RAIN = {
   jolt: { faster: 0.7, dip: 0.6 },
   /** With less motion (`prefers-reduced-motion`): the share of runners that start, and of their speed. */
   calm: { runners: 0.3, speed: 0.4 },
+  /** In snow (#369) a few flakes that stick, in a second of the heaviest: their radius; over how long one melts to a drop of so much of it (s); and that dries so many times as fast. None runs. */
+  flakes: { perS: 1.8, radius: [0.01, 0.019], meltS: 7, drop: 0.5, dry: 12 },
 } as const;
 
 /**

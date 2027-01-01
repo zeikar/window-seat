@@ -1154,7 +1154,7 @@ describe('the shader, pinned to its CPU mirror', () => {
       'if(vUv.y<-63.0){',
       'float sheet=-floor(vUv.y)-64.0;',
       'vUv.y=fract(vUv.y);',
-      'vec2 taken=clamp((vec2(uWet,uLampsOn)-mix(from,last,mod(sheet,32.0)/32.0))/0.02,0.0,1.0);',
+      'vec2 taken=clamp((vec2(uTakenIn,uLampsOn)-mix(from,last,mod(sheet,32.0)/32.0))/0.02,0.0,1.0);',
       'world.y+=up*floor(sheet/32.0)*0.02;',
       'if(up>=1.0)world.xyz=vec3(0.0);',
     ]) expect(vertex, step).toContain(step);

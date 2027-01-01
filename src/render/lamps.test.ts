@@ -1,6 +1,7 @@
 import { Color, type InstancedMesh, Raycaster, Vector3, type ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, HUT, LOOP_TRACK_SPACING_M } from '../config';
+import { SNOW_LIES } from '../materials';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { REFERENCE_VIEWS } from '../referenceViews';
 import type { Season } from '../sim/season';
@@ -71,6 +72,26 @@ describe('the lamps’ light (#139)', () => {
       for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
       world.dispose();
     }
+  });
+
+  it('leaves the light of a house’s window and of a vending machine plainer and wider on snow, and a street lamp’s where it was (#369)', () => {
+    // On the ground: a platform is swept.
+    const pools = (season: 'summer' | 'winter', light: string): number[][] => {
+      const { world, meshes } = lamps(NIGHT, VILLAGE_M, 7, season);
+      const out = lights(meshes('lamp-pools')).filter((l) => Math.floor(l[3]! / 16) === GLOW.pool && Object.keys(LAMP_LIGHTS)[l[3]! % 16] === light && l[13]! < 0.1);
+      world.dispose();
+      return out;
+    };
+    for (const [light, wider] of [['window', SNOW_LIES.wider], ['vending', 1]] as const) {
+      const [summer, winter] = [pools('summer', light), pools('winter', light)];
+      expect(summer.length, light).toBeGreaterThan(0);
+      expect(winter.length, light).toBe(summer.length);
+      winter.forEach((l, i) => {
+        expect(l[8]! / summer[i]![8]!, light).toBeCloseTo(SNOW_LIES.small, 4);
+        expect(l[0]! / summer[i]![0]!, light).toBeCloseTo(wider, 4);
+      });
+    }
+    expect(pools('winter', 'street')).toEqual(pools('summer', 'street'));
   });
 
   it('by night lights the hedge or the wall a lane’s lamp stands before, and nothing where there is none (#305)', () => {

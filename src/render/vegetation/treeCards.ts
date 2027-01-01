@@ -319,8 +319,8 @@ void main() {
       vWood[0] = ridgeWood(mix(uGreens[0], uGreens[1], 0.5), uRidge[0], 0.45);
       vWood[1] = ridgeWood(mix(uGreens[4], uGreens[3], clamp(up / (0.5 * b.y), 0.0, 1.0)), uRidge[0], 0.62);
     }
-    // A trunk in the wood's green shade is darker and greener than one in the open.
-    if (int(c.w) == OAK || int(c.w) == SAPLING) vWood[0] = mix(uBark[0], uGreens[0], 0.45);
+    // A trunk in the wood's green shade is darker and greener than one in the open; but not where the wood is bare.
+    if (uLeafTurn[0].w <= 1.0 && (int(c.w) == OAK || int(c.w) == SAPLING)) vWood[0] = mix(uBark[0], uGreens[0], 0.45);
     // What grows low in it goes as dark as its floor does with the hour's light: at dusk it would lie there like frost.
     if (int(c.w) == BRUSH || int(c.w) == SAPLING) tone *= mix(0.5, 1.0, min(2.2 * dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0)); // palette-guard: not a colour
     if (plant >= 0) {
@@ -471,7 +471,9 @@ void main() {
   // The mixed wood's wall holds four crowns side by side (mixedPictures.ts) and the shrubs at their feet: each turns as one, its edge going by the sprays of its leaves.
   if (vHeight.z < 0.0) {
     vec2 at = (vUv - vWithin.xy) / (vWithin.zw - vWithin.xy);
-    color = leafTurned(color, leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), round(-vHeight.z)))));
+    int leaf = leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), round(-vHeight.z))));
+    // In winter they are all bare.
+    color = leafTurned(color, uSnow > 0.0 && leaf > 3 ? 2 : leaf);
   }
   float wood = 1.0 - smoothstep(0.0, 0.05, paint - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)}));
   bool inside = vKey.w > 0.0 && vKey.w < INSIDE_FOOT;

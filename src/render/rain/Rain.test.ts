@@ -1,6 +1,7 @@
-import type { ShaderMaterial } from 'three';
+import type { ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_ACROSS_AISLE, LOOP_TRACK_SPACING_M, RAIN } from '../../config';
+import { RAIN_STREAK, SNOW_FLAKE } from '../../materials';
 import { GOLDEN_HOUR, NIGHT } from '../../palette';
 import { nextFeature, nextStop } from '../../world/line';
 import { PRESETS, QUALITY_PRESET_NAMES } from '../quality';
@@ -142,5 +143,36 @@ describe('Rain (#190)', () => {
       return r - b;
     };
     expect(warmth(createLook(NIGHT))).toBeGreaterThan(0.1);
+  });
+
+  it('falls as snow in winter, in the same two draws: slowly at a stop and driven back at speed, and takes the washing in (#369)', () => {
+    const kind = (rain: Rain): Record<string, { value: Vector3 }> => (rain.streaks.mesh.material as ShaderMaterial).uniforms as never;
+    const { rain, look } = rainAt({ rain: 1, wet: 0.7 });
+    rain.update(1 / 60, OPEN, false, SIZE);
+    const drops = instances(rain)[1];
+    expect([kind(rain).uKind!.value.toArray(), look.uniforms.uTakenIn.value]).toEqual([[RAIN_STREAK.skyward, 0, 0], 0.7]);
+    look.uniforms.uSnow.value = 1;
+    rain.update(1 / 60, { ...OPEN, speed: 0 }, false, SIZE);
+    expect(instances(rain)[1]).toBe(drops);
+    expect([look.uniforms.uWet.value, look.uniforms.uTakenIn.value]).toEqual([0, 0.7]);
+    expect(kind(rain).uKind!.value.toArray()).toEqual([SNOW_FLAKE.skyward, SNOW_FLAKE.half, SNOW_FLAKE.sway]);
+    const fall = (): { x: number; y: number } => ({ x: kind(rain).uFall!.value.x, y: -kind(rain).uFall!.value.y });
+    const still = fall();
+    expect(still.x).toBe(0);
+    expect(still.y / SNOW_FLAKE.shutter).toBeCloseTo(SNOW_FLAKE.fall, 6);
+    // So slowly that one is drawn out by less than half its own width.
+    expect(still.y).toBeLessThan(SNOW_FLAKE.half);
+    rain.update(1 / 60, OPEN, false, SIZE);
+    expect(fall().x).toBeGreaterThan(2 * fall().y);
+    expect(fall().y).toBeGreaterThan(still.y);
+    // Nothing runs down the glass.
+    expect(rain.glass.count.runners).toBe(0);
+    expect(rain.glass.count.beads).toBeLessThan(40);
+    // And the rain is the rain again, its drops its own.
+    look.uniforms.uSnow.value = 0;
+    rain.update(1 / 60, OPEN, false, SIZE);
+    expect(rain.glass.count.beads).toBeGreaterThan(40);
+    expect([...rain.glass.beads.ice].every((ice) => ice === 0)).toBe(true);
+    rain.dispose();
   });
 });

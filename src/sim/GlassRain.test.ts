@@ -121,4 +121,36 @@ describe('GlassRain (#190)', () => {
     const w = weather({ speed: 60 * KMH });
     expect(runs({ ...w, calm: true }, 30).far).toBeLessThan(0.5 * runs(w, 30).far);
   });
+
+  it('has a few flakes of snow on it, none of which runs: each melts where it stuck, to a smaller drop that dries (#369)', () => {
+    const snow = weather({ speed: 60 * KMH, snow: true });
+    const g = glass();
+    g.settle(snow);
+    const seen: number[] = [];
+    for (let i = 0; i < 60 * 60; i++) {
+      g.update(1 / 60, snow);
+      seen.push(g.count.beads);
+      expect(g.count.runners).toBe(0);
+    }
+    expect(Math.max(...seen)).toBeLessThan(40);
+    expect(Math.min(...seen)).toBeGreaterThan(3);
+    expect([...g.beads.ice].filter((ice) => ice > 0).length).toBeGreaterThan(2);
+    // One, from the moment it sticks.
+    const one = glass();
+    while (one.dry) one.update(1 / 60, snow);
+    const k = one.beads.r.findIndex((r) => r > 0);
+    const [x, y, full] = [one.beads.x[k]!, one.beads.y[k]!, one.beads.full[k]!];
+    const none = weather({ rain: 0, snow: true });
+    let [ice, melted] = [1, 0];
+    while (one.beads.r[k]! > 0) {
+      one.update(1 / 60, none);
+      expect(one.beads.ice[k]!).toBeLessThanOrEqual(ice);
+      ice = one.beads.ice[k]!;
+      if (ice === 0 && melted === 0) melted = one.beads.full[k]!;
+      if (one.beads.r[k]! > 0) expect([one.beads.x[k], one.beads.y[k]]).toEqual([x, y]);
+    }
+    expect(melted).toBeLessThan(0.7 * full);
+    expect(melted).toBeGreaterThan(0.4 * full);
+    expect(one.dry).toBe(true);
+  });
 });

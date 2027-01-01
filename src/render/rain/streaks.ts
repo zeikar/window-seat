@@ -1,5 +1,5 @@
-import { Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector4, type IUniform } from 'three';
-import { RAIN_STREAK } from '../../materials';
+import { Color, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector3, Vector4, type IUniform } from 'three';
+import { RAIN_STREAK, SNOW_FLAKE } from '../../materials';
 import { createRandom } from '../../sim/random';
 import { GLASS_BLENDING } from '../post/edges';
 import type { Look } from '../toon';
@@ -10,6 +10,9 @@ import type { Look } from '../toon';
  * window's view), so no buffer is ever written. Seen from the train a drop falls at a slant, by the train's speed against its own;
  * a streak is as long as the eye blurs it, so that one frame's meets the next. They are the colour of the low sky,
  * laid thinly on: light against anything dark, and next to nothing against the sky itself.
+ *
+ * In winter the same mesh and program draw snow (#369): each drop is a soft round flake, as large as it is near, that sways as it
+ * falls and is drawn out a little by the ride. What differs is in `uKind`, and the rain's own numbers leave its picture as it was.
  */
 
 const LAYERS = RAIN_STREAK.depths.length;
@@ -26,12 +29,17 @@ uniform vec2 uSlide[LAYERS];
 uniform vec4 uLayer[LAYERS];
 uniform vec2 uFall;
 uniform vec2 uView;
+// How plain it is against the sky; and of snow how wide (half, m) a flake is, 0 for rain, and how far it sways (m).
+uniform vec3 uKind;
 uniform vec4 uShelter;
 uniform float uShelterTop;
 varying vec2 vAt;
 flat varying float vAlpha;
+// A flake's radius and how far it is drawn out (px), or none.
+flat varying vec2 vFlake;
 
 void main() {
+  vFlake = vec2(0.0);
   int layer = int(aDrop.z);
   vec4 l = uLayer[layer];
   // Its layer, wider and higher by a streak on every side, so that none is cut off.
@@ -42,6 +50,7 @@ void main() {
   float own = fract(sin(turn * 12.9898 + aDrop.w * 78.233) * 43758.5453);
   vec2 p = (vec2(fract(aDrop.x + uSlide[layer].x + own), y - turn) - 0.5) * room + vec2(0.0, 0.02 * l.x);
   vec3 head = vec3(p, -l.x * (1.0 + 0.16 * (aDrop.w - 0.5)));
+  if (uKind.y > 0.0) p.x += uKind.z * (sin(1.9 * p.y + 40.0 * aDrop.w) + 0.5 * sin(4.3 * p.y + 71.0 * own));
   // Not under a roof.
   bool dry = head.x > uShelter.x && head.x < uShelter.y && head.z > uShelter.z && head.z < uShelter.w && head.y < uShelterTop;
   if (dry) {
@@ -58,11 +67,24 @@ void main() {
   float real = ${f(RAIN_STREAK.wide)} * projectionMatrix[1][1] * uView.y / l.x;
   float drawn = max(real, 0.45);
   vec4 clip = mix(b, a, uv.y);
+  if (uKind.y > 0.0) {
+    // A flake: round, its two ends as far out as its sides, and softer and fainter the nearer it is to the eye.
+    float look = fract(aDrop.w * 7.31 + own);
+    float half_ = uKind.y * (0.55 + 0.95 * look * look) * mix(1.5, 1.0, smoothstep(4.0, 9.0, l.x)) * projectionMatrix[1][1] * uView.y / l.x;
+    float r = max(half_, 0.8);
+    vec2 way = along / len;
+    clip.xy += (way * (uv.y * 2.0 - 1.0) + vec2(-way.y, way.x) * (uv.x * 2.0 - 1.0)) * (r + 0.5) / uView * clip.w;
+    vFlake = vec2(r, len);
+    vAt = vec2((uv.x * 2.0 - 1.0) * (r + 0.5), uv.y * (len + 2.0 * r + 1.0) - r - 0.5);
+    vAlpha = min(half_ / r, 1.0) * mix(0.72, 0.96, smoothstep(5.0, 17.0, l.x)) * mix(1.0, uKind.x, smoothstep(0.0, 0.14, head.y / l.x)) / (1.0 + 0.06 * len / r);
+    gl_Position = clip;
+    return;
+  }
   clip.xy += vec2(-along.y, along.x) / len * (uv.x * 2.0 - 1.0) * (drawn + 0.5) / uView * clip.w;
   vAt = vec2((uv.x * 2.0 - 1.0) * (drawn + 0.5), uv.y);
   vAlpha = l.y * min(real / drawn, 1.0) * (0.25 + 1.1 * pow(fract(aDrop.w * 3.17 + own), 2.0));
   // Against the sky it is all but lost.
-  vAlpha *= mix(1.0, SKYWARD, smoothstep(0.0, 0.14, head.y / l.x));
+  vAlpha *= mix(1.0, uKind.x, smoothstep(0.0, 0.14, head.y / l.x));
   gl_Position = clip;
 }
 `;
@@ -71,8 +93,16 @@ const FRAGMENT = /* glsl */ `
 uniform vec3 uStreak;
 varying vec2 vAt;
 flat varying float vAlpha;
+flat varying vec2 vFlake;
 
 void main() {
+  if (vFlake.x > 0.0) {
+    float d = length(vec2(vAt.x, vAt.y - clamp(vAt.y, 0.0, vFlake.y))) / vFlake.x;
+    gl_FragColor = vec4(uStreak, vAlpha * (1.0 - smoothstep(0.3, 1.0 + 0.5 / vFlake.x, d)));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   float half_ = max(fwidth(vAt.x), 0.5);
   float across = 1.0 - smoothstep(0.0, 1.0, abs(vAt.x) / (half_ + 0.6));
   // Plainest towards its foot, and no hard end.
@@ -100,6 +130,7 @@ export class Streaks {
     readonly uSlide: IUniform<Vector2[]>;
     readonly uFall: IUniform<Vector2>;
     readonly uView: IUniform<Vector2>;
+    readonly uKind: IUniform<Vector3>;
   };
   private readonly material: ShaderMaterial;
 
@@ -128,13 +159,14 @@ export class Streaks {
       uLayer: { value: RAIN_STREAK.depths.map((depth, i) => new Vector4(depth, RAIN_STREAK.alpha[i], 0, 0)) },
       uFall: { value: new Vector2() },
       uView: { value: new Vector2(640, 360) },
+      uKind: { value: new Vector3(RAIN_STREAK.skyward, 0, 0) },
       uStreak: { value: this.colour },
       ...shelter,
     };
     this.material = new ShaderMaterial({
       name: 'rain-streaks',
       uniforms: { ...look.uniforms, ...this.uniforms },
-      defines: { LAYERS, SKYWARD: RAIN_STREAK.skyward.toFixed(3) },
+      defines: { LAYERS },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       transparent: true,
@@ -152,22 +184,24 @@ export class Streaks {
 
   /**
    * The rain of this frame: `share` of `room` drops, falling at `fall` m/s and blown past at `speed`; `dt` seconds on. The view's
-   * size in pixels of the target. Allocates nothing.
+   * size in pixels of the target; `snow`: it falls as that. Allocates nothing.
    */
-  update(dt: number, share: number, room: number, speed: number, fall: number, width: number, height: number): void {
+  update(dt: number, share: number, room: number, speed: number, fall: number, width: number, height: number, snow = false): void {
     const on = share > 0;
     this.mesh.visible = on || !made(this.mesh);
     this.geometry.instanceCount = on ? Math.ceil(share * room) : 0;
     if (!on) return;
-    const { uSlide, uFall, uView } = this.uniforms;
-    uFall.value.set(speed * RAIN_STREAK.shutter, -fall * RAIN_STREAK.shutter);
+    const { uSlide, uFall, uView, uKind } = this.uniforms;
+    const { shutter, skyward, half, sway } = snow ? SNOW_FLAKE : RAIN_STREAK;
+    uKind.value.set(skyward, half, sway);
+    uFall.value.set(speed * shutter, -fall * shutter);
     uView.value.set(width / 2, height / 2);
     for (let i = 0; i < LAYERS; i++) {
       const depth = RAIN_STREAK.depths[i]!;
       const slide = uSlide.value[i]!;
       // The farther ones a little slower past, so that no two layers stay in step.
-      slide.x = wrap(slide.x + (speed * dt) / (depth * WIDE + speed * RAIN_STREAK.shutter));
-      slide.y = (TURNS + slide.y - (fall * dt) / (depth * HIGH + fall * RAIN_STREAK.shutter)) % TURNS;
+      slide.x = wrap(slide.x + (speed * dt) / (depth * WIDE + speed * shutter));
+      slide.y = (TURNS + slide.y - (fall * dt) / (depth * HIGH + fall * shutter)) % TURNS;
     }
   }
 

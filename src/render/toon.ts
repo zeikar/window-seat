@@ -159,6 +159,8 @@ export interface LookUniforms extends SeasonUniforms {
    */
   uWet: IUniform<number>;
   uRain: IUniform<number>;
+  /** How far what falls has people take their washing in: as wet as the rain has made it, and the snow as well, which wets nothing. */
+  uTakenIn: IUniform<number>;
   uRainTime: IUniform<number>;
   /** Where the window is along the line, within the pattern of puddles and rings (m). */
   uRainAt: IUniform<number>;
@@ -326,6 +328,7 @@ export function createLook(palette: Palette, season: Season = 'summer'): Look {
     uSunShadowFar: { value: 0 },
     uWet: { value: 0 },
     uRain: { value: 0 },
+    uTakenIn: { value: 0 },
     uRainTime: { value: 0 },
     uRainAt: { value: 0 },
     uShelter: { value: new Vector4() },

@@ -361,7 +361,7 @@ uniform vec3 uBounce;
 // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
 uniform float uGlow;
 uniform float uLampsOn;
-uniform float uWet;
+uniform float uTakenIn;
 uniform vec4 uLamps[${LAMP_KINDS}];
 uniform float uLampWash;
 uniform vec3 uPaneSky;
@@ -420,7 +420,7 @@ void main() {
       vUv.y = fract(vUv.y);
       const vec2 from = vec2(${WASHING_IN.wet[0]}, ${WASHING_IN.dark[0]});
       const vec2 last = vec2(${WASHING_IN.wet[1]}, ${WASHING_IN.dark[1]}) - ${WASHING_IN.over};
-      vec2 taken = clamp((vec2(uWet, uLampsOn) - mix(from, last, mod(sheet, ${WASHING_IN.moments}.0) / ${WASHING_IN.moments}.0)) / ${WASHING_IN.over}, 0.0, 1.0);
+      vec2 taken = clamp((vec2(uTakenIn, uLampsOn) - mix(from, last, mod(sheet, ${WASHING_IN.moments}.0) / ${WASHING_IN.moments}.0)) / ${WASHING_IN.over}, 0.0, 1.0);
       float up = max(taken.x, taken.y);
       world.y += up * floor(sheet / ${WASHING_IN.moments}.0) * ${WASHING_IN.stepM};
       if (up >= 1.0) world.xyz = vec3(0.0);

@@ -15,6 +15,7 @@ import { BLOSSOM, EVERGREEN, LEAF_SHARE, leafStand } from './leafStands';
 import { PLANTS } from './plants';
 import { nameOf, SEASON_PLANTS, type SeasonPlants, seasonTrees, type SeasonTree, type Standing, woodLeaf } from './seasonPlants';
 import { isDrawn, pickTree, type TreePick, treePictures } from './treeCards';
+import { EVERGREEN_TOPS } from './winterPictures';
 import { layOut, outlineOf, OUTLINES, SEASON_PICTURES, type TreeStyle } from './treePictures';
 
 const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false, leaf: 0, season: 'summer' });
@@ -398,6 +399,29 @@ describe('the slots from season to season (#361)', () => {
     expect(autumn[2]).toEqual(summer[2]);
   });
 
+  it('show by their leaves in winter which picture is theirs: a conifer’s where that is an evergreen’s, a bare wood’s elsewhere (#369)', () => {
+    const look = createLook(GOLDEN_HOUR);
+    setTreeQuality(look, 'low');
+    const painter = treePainter(look);
+    const crowns = ridgeCrownLayer.setup({ look, textures } as unknown as LayerContext).create();
+    painter.turn('winter', () => true);
+    const tops = painter.pictures.filter((p) => p.style === 'canopy');
+    const shown = [0, 0];
+    for (let i = 0; i < 12; i++) {
+      crowns.build(farChunk(i));
+      const { count, instanceMatrix: { array } } = crowns.object as InstancedMesh;
+      for (let k = 0; k < count; k++) {
+        const a = array.slice(16 * k, 16 * k + 16);
+        const of = tops.findIndex((p) => Math.abs(p.x / painter.size.width - a[12]!) < 1e-6 && Math.abs(p.w / painter.size.width - a[14]!) < 1e-6 && a[13]! > p.y / painter.size.height - 1e-6 && a[13]! < (p.y + p.h) / painter.size.height);
+        // A ridge's own as the shader works it out (treeCards.ts), the village's by what they hold.
+        const leaf = a[7]! >= 2 ? leafStand(a[0]!, a[1]! + 0.5 * a[5]!, -a[2]!, SEASON_LEAVES.winter.hills) : Math.round(a[11]! / LEAF_SHARE);
+        expect(of === EVERGREEN_TOPS, `${i} ${k}`).toBe(leaf === EVERGREEN);
+        shown[of === EVERGREEN_TOPS ? 1 : 0]!++;
+      }
+    }
+    expect(Math.min(...shown)).toBeGreaterThan(50);
+  });
+
   it('hold in a season what a world made in it holds', () => {
     trial();
     const [turned, made] = [createLook(GOLDEN_HOUR), createLook(GOLDEN_HOUR, 'autumn')];
@@ -425,5 +449,21 @@ describe('what the snow covers (#368)', () => {
     }
     expect(pines).toBeGreaterThan(50);
     expect([...left]).toEqual(['susuki']);
+  });
+
+  it('has no green broadleaf standing over 20 km of three lines: bare ones, and cedars where a hill’s leaves are an evergreen’s (#369)', () => {
+    let [bare, cedars] = [0, 0];
+    for (const seed of [7, 11, 2024]) for (let i = 0; i < 100; i++) {
+      const chunk = generateChunk(seed, i);
+      const was = new Set([...chunk.middle.hillTrees].filter((t) => t.kind === 'broadleaf').map((t) => `${t.x} ${t.lateral}`));
+      for (const t of all(seasonTrees(chunk, 'winter'))) {
+        if (t.kind === 'cedar' && was.has(`${t.x} ${t.lateral}`)) cedars++;
+        if ((t.kind !== 'broadleaf' && t.kind !== 'bush') || t.verge || t.crop || t.hedge || t.card === 'palm' || t.card === 'bough' || t.card === 'boughShade') continue;
+        bare++;
+        expect([1, 2, 3], nameOf(t)).toContain(t.leaf);
+      }
+    }
+    expect(bare).toBeGreaterThan(5000);
+    expect(cedars).toBeGreaterThan(20);
   });
 });

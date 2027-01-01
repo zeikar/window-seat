@@ -222,6 +222,12 @@ void main() {
   // The night's shade is poor in red, but the ground in it is not by as much: measured by that a lamp's light on it would be a red.
   shade.r = mix(shade.r, max(shade.r, 0.52 * shade.g), night);
   vLight /= mix(vec3(1.0), shade, uLampOver);
+  if (uSnow > 0.0 && (shape < 1.5 || (shape > 4.5 && shape < 5.5))) {
+    // Snow by night is blue itself, and a warm lamp on it a rose: what blue there is in such a light stays out, and it turns to gold.
+    vec3 own = uLampLights[int(mod(tag, ${TAG}.0) + 0.5)];
+    float warm = clamp(2.2 * (own.r - own.b), 0.0, 1.0) * (shape < 1.5 ? 1.0 : ${f(SNOW_LIES.train)});
+    vLight.gb *= vec2(1.0 + ${f(SNOW_LIES.gold)} * warm, 1.0 - warm);
+  }
   vShape = shape;
   vClip = instanceMatrix[1];
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
