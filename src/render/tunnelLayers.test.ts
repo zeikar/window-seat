@@ -1,6 +1,6 @@
 import { BufferGeometry, FrontSide, InstancedMesh, Material, Matrix4, Mesh, type ShaderMaterial, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, CUTTING, PORTAL_FACE_LATERAL } from '../config';
+import { CHUNK_LENGTH, CUTTING, LEAF_STANDS, PORTAL_FACE_LATERAL } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { nextFeature } from '../world/line';
@@ -174,6 +174,8 @@ describe('tunnel layers', () => {
     const { fragmentShader } = hill.material as ShaderMaterial;
     expect(fragmentShader).toContain(CREEP_GLSL);
     expect(fragmentShader).toContain('discard;');
+    // And its woods turn with the season in stands as large as its trees' on the CPU (#361; seasonPlants.ts).
+    expect(fragmentShader).toContain(`vec3(${LEAF_STANDS.near.toFixed(1)} * vOnHill.xy, 0.0)`);
     // Only a bank has ends: a hill's ground is far in from any.
     expect((hill.material as ShaderMaterial).vertexShader).toContain('vIn = 1000.0;');
     // It takes the shadows the grass before it lies in, on the presets that have them.

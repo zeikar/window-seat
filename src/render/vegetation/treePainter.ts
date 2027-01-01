@@ -3,6 +3,7 @@ import {
   LinearMipmapLinearFilter, LinearMipmapNearestFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, Scene, ShaderMaterial, SrcAlphaFactor, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { ATLAS_LEVELS, DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, onGrid, type TreePicture } from './treePictures';
+import type { Season } from '../../sim/season';
 import type { DrawnOnce } from '../drawnOnce';
 
 /*
@@ -170,9 +171,27 @@ export class TreePainter implements DrawnOnce {
   restore(): void {
     // The brush's buffers went with the old one: nothing to free.
     this.mesh.geometry = dabGeometry([]);
-    this.painted = this.pictures.map(() => false);
-    this.left = this.pictures.length;
-    this.cleared = this.stamped = false;
+    this.stamped = false;
+    this.blank();
+  }
+
+  /** The season the pictures are of. */
+  season: Season = 'summer';
+  /** Which pictures it has: the others' boxes stay clear. */
+  private drawn: (p: TreePicture) => boolean = () => true;
+
+  /** Put a season's pictures in the place of those there are: the same atlas, cleared whole by the next that is painted, so that no leaf of the old ones shines through. */
+  turn(season: Season, drawn: (p: TreePicture) => boolean): void {
+    this.season = season;
+    this.drawn = drawn;
+    this.blank();
+  }
+
+  /** All to paint again. */
+  private blank(): void {
+    this.painted = this.pictures.map((p) => !this.drawn(p));
+    this.left = this.painted.filter((done) => !done).length;
+    this.cleared = false;
   }
 
   /** Take a set of pictures: their places in a new atlas `width` texels wide, all still to paint. */
@@ -193,9 +212,7 @@ export class TreePainter implements DrawnOnce {
       this.library.setSize(w, h);
       this.stamped = false;
     }
-    this.painted = pictures.map(() => false);
-    this.left = pictures.length;
-    this.cleared = false;
+    this.blank();
   }
 
   pictures: readonly TreePicture[] = [];
@@ -220,7 +237,7 @@ export class TreePainter implements DrawnOnce {
     for (const i of which) {
       if (this.painted[i] !== false) continue;
       const p = this.pictures[i]!;
-      dabPicture(p, list);
+      dabPicture(p, list, this.season);
       while (boxes.length * DAB_FLOATS < list.length * 4) boxes.push(p.x, p.y, p.x + onGrid(p.w), p.y + onGrid(p.h));
       count++;
       this.painted[i] = true;

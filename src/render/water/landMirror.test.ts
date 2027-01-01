@@ -5,6 +5,7 @@ import { GOLDEN_HOUR } from '../../palette';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../../world/generate';
 import { getBakedTextures } from '../bake';
 import { createLook } from '../toon';
+import { STRIP_M } from '../vegetation/leafStands';
 import { createGroundMaterial } from '../worldMaterials';
 import { bearing, crownShare, eyeOverWater, HILL_BEARINGS, LAND_REACH, LandMirror, mirroredTrees, WOOD_BEARINGS, writeLandMirror } from './landMirror';
 
@@ -167,9 +168,12 @@ describe('the land in the paddies’ water', () => {
     const { uniforms } = createGroundMaterial(look, waves, grass);
     const land = new LandMirror(7);
     land.update(500, EYE);
-    writeLandMirror(uniforms, land, 500);
+    writeLandMirror(uniforms, land, 3700);
     expect((uniforms.uLandWoods!.value as { toArray(): number[] }[]).flatMap((v) => v.toArray())).toEqual([...land.woods]);
     expect((uniforms.uLandHills!.value as { toArray(): number[] }[]).flatMap((v) => v.toArray())).toEqual([...land.hills]);
     expect((uniforms.uLandTones!.value as unknown[])[4]).toBe(look.uniforms.uRidge.value[2]);
+    // And in the season's leaves, by the place in the hill's own strip (#361).
+    expect(uniforms.uLandStrip!.value).toBe(3700 - 2 * STRIP_M);
+    for (const name of ['uLeafTurn', 'uLeafStands'] as const) expect(uniforms[name]).toBe(look.uniforms[name]);
   });
 });

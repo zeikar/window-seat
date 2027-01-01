@@ -6,6 +6,8 @@ import { farVillageFrom } from '../../world/farVillages';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
 import { CardDepths } from '../depthSteps';
 import { woodedMass } from '../worldMaterials';
+import { LEAF_SHARE } from './leafStands';
+import { SEASON_PLANTS, woodLeaf } from './seasonPlants';
 import { BLOSSOM_KIND } from './treeCards';
 import type { TreePainter } from './treePainter';
 
@@ -69,9 +71,14 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     if (this.far) this.build(this.far);
   }
 
+  /** The woods of the season in force. */
+  renew(far: FarChunk): void {
+    this.build(far);
+  }
+
   build(far: FarChunk): void {
     this.far = far;
-    const { pictures, size } = this.painter;
+    const { pictures, size, season } = this.painter;
     const first = pictures.findIndex((p) => p.style === 'canopy');
     const kinds = pictures.filter((p) => p.style === 'canopy').length;
     const out = this.object.instanceMatrix.array;
@@ -102,6 +109,10 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       out[o + 15] = ((1 - low) * p.h) / size.height;
       bounds.expandByPoint(corner.set(x - height, y, z)).expandByPoint(corner.set(x + height, y + height, z));
     };
+    // The trees in the near ones' greens turn as those do, and the dark ones have the leaf the season gives its cedars: their outline is 0, for it is
+    // the quad. The ridges' own, and a village's in their greens, turn by their place, in the shader: this number is the slope's there.
+    const cedar = season === 'summer' ? 0 : (SEASON_PLANTS[season].leaves?.cedar ?? 0);
+    const leaf = (greens: number, x: number, lateral: number): number => (greens === GREENS.near ? woodLeaf(far.seed, x, lateral, season) : greens === GREENS.dark ? cedar : 0) * LEAF_SHARE;
     // A bay's headland stands before the ridges, its woods in the near trees' own greens (world/bay.ts). Low has fewer cards of them, and larger.
     const bay = bayIn(far.seed, origin, origin + far.length);
     if (bay) {
@@ -109,7 +120,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       for (const c of headlandCrowns(far.seed, headlandOf(far.seed, bay), wide)) {
         if (n >= MAX_RIDGE_CARDS) break;
         const height = c.height * taller;
-        put(c.x - origin, c.y - 0.34 * height, -c.lateral, height, c.tone, c.look, c.mirror, c.dark ? 1 : 0);
+        const greens = c.dark ? GREENS.dark : GREENS.near;
+        put(c.x - origin, c.y - 0.34 * height, -c.lateral, height, c.tone, c.look, c.mirror, greens, 0, leaf(greens, c.x, c.lateral));
       }
     }
     const headland = n;
@@ -117,9 +129,11 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     for (const t of farVillageFrom(far.seed, far.start)?.trees ?? []) {
       if (n >= MAX_RIDGE_CARDS) break;
       const blossom = t.kind === 'blossom';
+      // It is a hydrangea's picture.
+      if (blossom && SEASON_PLANTS[season].out?.has('hydrangea')) continue;
       // A bush is a crown or two sunk to their shoulders in the ground; a tree of the village has its foot behind its houses.
       const sunk = blossom ? 0 : t.kind === 'bush' ? 0.5 : 0.16;
-      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, 0, blossom ? flower : undefined);
+      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, blossom ? 0 : leaf(GREENS[t.greens], t.x, t.lateral), blossom ? flower : undefined);
       if (sunk > 0) out[(n - 1) * 16 + 1] = -FOOT_M;
     }
     // The nearest rows first: they hide the most.
