@@ -13,6 +13,7 @@ import { Print, type Face, type PrintContext } from '../print';
 import { hasPicture, isSeasonal, SHEET_NAMES, SHEETS, SUMMER, type PictureName, type SeasonalName } from '../sheets';
 import { dipped } from './dye';
 import { seasonSheets, type OtherSeason, type Version } from './table';
+import { crystal, maple } from './things';
 
 const { FIGURES } = figures;
 const SEASON_SHEETS = seasonSheets(figures);
@@ -143,6 +144,15 @@ describe('the sheets of the other seasons (#379)', () => {
       }
       expect(Object.values(SEASON_NOTICES[season]).some((each) => Object.values(SUMMER_NOTICES).includes(each as never))).toBe(false);
     });
+  });
+
+  it('show a season’s own signs in no other: a snow crystal only in winter, a red maple leaf only in autumn', () => {
+    // Its first ray is every crystal's, plain or rich.
+    for (const [sign, calls, own] of [[(p: Print) => crystal(p, 0, 1), 2, 'winter'], [(p: Print) => maple(p), 5, 'autumn']] as const) {
+      const outline = small(sign).split('\n').slice(0, calls).join('\n');
+      const shown = OTHERS.filter((season) => Object.values(SEASON_SHEETS).some((versions) => small((versions[season] as Version).draw).includes(outline)));
+      expect(shown).toEqual([own]);
+    }
   });
 
   it('import nothing of the chunk the summer’s drawings are in, which is asked for again at another address where it fails (main.ts)', () => {

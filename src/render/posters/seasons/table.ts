@@ -77,7 +77,7 @@ export function seasonSheets(summer: SummerFigures): SeasonSheets {
       spring: pictured([POSTER.manners.paper, POSTER.manners.ground, POSTER.manners.stone], figures.MANNERS_WARBLER, (p) => paint.mannersCicada(p, ['うぐいすだけで、', 'じゅうぶんです。'])),
     },
     onsenInn: {
-      autumn: pictured([POSTER.onsen.high, POSTER.onsen.low, POSTER.onsen.water], figures.BATH_MAPLES, (p) => paint.onsenInn(p, ['湯けむりの、', 'むこうも紅い。'])),
+      autumn: pictured([POSTER.onsen.high, POSTER.onsen.low, POSTER.onsen.water], figures.BATH_MAPLES, (p) => paint.onsenInn(p, ['湯けむりの', 'むこうも紅い。'])),
       winter: pictured([dyes.duskSnow[0][4], dyes.duskSnow[0][5], POSTER.onsen.water], figures.BATH_SNOW, (p) => paint.onsenInn(p, ['外は雪。', '湯は四十二度。'])),
       spring: pictured([POSTER.onsen.high, POSTER.onsen.low, POSTER.onsen.water], figures.BATH_BLOSSOM, (p) => paint.onsenInn(p, ['湯の上に、', '花がひとひら。'])),
     },
@@ -96,7 +96,7 @@ export function seasonSheets(summer: SummerFigures): SeasonSheets {
       }) },
     },
     cramSchool: {
-      autumn: { draw: (p) => paint.cramSchool(p, { month: '11月', day: '28', by: [['11', 1.05], ['月', 0.8], ['28', 1.3], ['日までに苦手をなくす！', 1]], course: '秋期講習', dates: '10月3日(土)〜毎週土日', lies: pictures.leavesOnSteps }) },
+      autumn: { draw: (p) => paint.cramSchool(p, { month: '11月', day: '28', by: [['11', 1.05], ['月', 0.8], ['28', 1.3], ['日までに苦手をなくす！', 1]], course: '秋期講習', dates: '10月3日(土)から 毎週土日', lies: pictures.leavesOnSteps }) },
       winter: { draw: (p) => paint.cramSchool(p, { month: '1月', day: '7', by: [['1', 1.05], ['月', 0.8], ['7', 1.3], ['日までに苦手をなくす！', 1]], course: '冬期講習', dates: '12月21日(月)〜29日(火)', lies: pictures.snowOnSteps }) },
       spring: { draw: (p) => paint.cramSchool(p, { month: '4月', day: '7', by: [['4', 1.05], ['月', 0.8], ['7', 1.3], ['日までに苦手をなくす！', 1]], course: '春期講習', dates: '3月22日(月)〜4月2日(金)', lies: pictures.petalsOnSteps }) },
     },
@@ -111,9 +111,9 @@ export function seasonSheets(summer: SummerFigures): SeasonSheets {
       spring: pictured([skies.springBlue[0], skies.springBlue[1], skies.springBlue[2]], figures.CIDER_CHERRY, (p) => paint.ramune(p, { name: 'さくらサイダー', lines: ['花びらは、', '入ってません。'], then: 'でも、春の味がします。', over: ['びん入り 200ml 160円', 'びんは売店へお返しください'] }, cider(skies.springBlue))),
     },
     clinic: {
-      autumn: { draw: (p) => paint.clinic(p, 'せき・秋かぜのご相談') },
-      winter: { draw: (p) => paint.clinic(p, '熱・冬かぜのご相談') },
-      spring: { draw: (p) => paint.clinic(p, '花粉症・春かぜのご相談') },
+      autumn: { draw: (p) => paint.clinic(p, 'せき・のどの痛みのご相談') },
+      winter: { draw: (p) => paint.clinic(p, '発熱・冬かぜのご相談') },
+      spring: { draw: (p) => paint.clinic(p, '花粉症・鼻づまりのご相談') },
     },
     creditBank: {
       autumn: { draw: (p) => paint.creditBank(p, { over: ['中学生までのお子さまの、はじめての口座に', '11月30日(月)まで 窓口は午後3時まで'], title: ['秋のこども口座', 'キャンペーン'], gift: [['500', 1.25], ['円から 色えんぴつ', 0.9], ['1', 1.25], ['組プレゼント！', 0.9]], lies: pictures.colourPencils }) },
@@ -136,9 +136,9 @@ export function seasonSheets(summer: SummerFigures): SeasonSheets {
       spring: pictured(under(skies.spring, POSTER.drivingSchool.grass), figures.DRIVING_SPRING, (p) => paint.drivingSchool(p, { when: '春休みに', course: '春の短期コース 受付中' })),
     },
     paperbacks: {
-      autumn: pictured([POSTER.paperbacks.high, POSTER.paperbacks.mauve, POSTER.paperbacks.low], figures.READER_MOON, (p) => paint.paperbacks(p, { lines: ['読み終えても、', 'まだ夜だった。'], count: '秋の48冊' })),
-      winter: pictured([POSTER.paperbacks.high, skies.winter[2], skies.winter[3]], figures.READER_SNOW, (p) => paint.paperbacks(p, { lines: ['雪で遅れて、', 'あと二章。'], count: '冬の48冊' }, { ...POSTER.paperbacks, type: POSTER.paperbacks.ink })),
-      spring: pictured([POSTER.paperbacks.high, thing.petal, POSTER.paperbacks.low], figures.READER_BLOSSOM, (p) => paint.paperbacks(p, { lines: ['知らない町へ、', 'いつもの一冊。'], count: '春の48冊' }, { ...POSTER.paperbacks, type: POSTER.paperbacks.ink })),
+      autumn: pictured([POSTER.paperbacks.high, POSTER.paperbacks.mauve, POSTER.paperbacks.low], figures.READER_MOON, (p) => paint.paperbacks(p, { lines: ['気づけば、', '月が出ていた。'], count: '秋の48冊' })),
+      winter: pictured([dyes.duskPale[0][4], skies.winter[2], skies.winter[3]], figures.READER_SNOW, (p) => paint.paperbacks(p, { lines: ['雪で遅れて、', 'あと二章。'], count: '冬の48冊' }, { ...POSTER.paperbacks, type: POSTER.paperbacks.ink })),
+      spring: pictured([dyes.duskSpring[0][4], dyes.duskSpring[0][5], thing.petal], figures.READER_BLOSSOM, (p) => paint.paperbacks(p, { lines: ['知らない町へ、', 'いつもの一冊。'], count: '春の48冊' }, { ...POSTER.paperbacks, type: POSTER.paperbacks.ink })),
     },
     stampRally: {
       autumn: { draw: (p) => paint.stampRally(p, { by: '秋の県めぐり実行委員会', prize: '新米30キロが当たる！', name: '秋の県めぐり スタンプラリー', until: '県内12か所 11月30日(月)まで', picture: pictures.prizeRice, signs: { 3: pictures.mapleSign, 6: pictures.chestnutSign } }) },
@@ -162,8 +162,8 @@ export function seasonSheets(summer: SummerFigures): SeasonSheets {
     },
     mosquitoCoil: {
       autumn: { draw: (p) => paint.mosquitoCoil(p, { ware: pictures.ricePot, over: ['三合炊き ふた・しゃもじつき', '火のもとにご注意ください'], says: [[['火を止めて', 0.9], ['20', 1.3], ['分', 0.9]], 'ふっくら新米！'], use: ['ごはん', '土鍋'], name: '夜長釜' }) },
-      winter: { draw: (p) => paint.mosquitoCoil(p, { ware: pictures.waterBottle, over: ['1.8リットル 手編みふう袋つき', 'やけどにご注意ください'], says: [[['お湯だけで', 0.9], ['8', 1.35], ['時間', 0.9]], '朝までぽかぽか！'], use: ['やさしい', '湯たんぽ'], name: '宵待湯' }) },
-      spring: { draw: (p) => paint.mosquitoCoil(p, { ware: pictures.foldedWool, over: ['12袋入り 取りかえどきのしるしつき', '小さなお子さまの手のとどかない所に'], says: [[['1', 1.2], ['袋で約', 0.9], ['6', 1.35], ['か月', 0.9]], '冬服、おやすみ！'], use: ['衣がえ', '防虫'], name: '花匂袋' }, { ...POSTER.mosquitoCoil, high: POSTER_SEASONS.house.woolDark }) },
+      winter: { draw: (p) => paint.mosquitoCoil(p, { ware: pictures.waterBottle, over: ['1.8リットル ニットカバーつき', '低温やけどにご注意ください'], says: [[['お湯だけで', 0.9], ['8', 1.35], ['時間', 0.9]], '朝までぽかぽか！'], use: ['やさしい', '湯たんぽ'], name: '宵待湯' }) },
+      spring: { draw: (p) => paint.mosquitoCoil(p, { ware: pictures.foldedWool, over: ['12袋入り おとりかえサインつき', '小さなお子さまの手のとどかない所に'], says: [[['1', 1.2], ['袋で約', 0.9], ['6', 1.35], ['か月', 0.9]], '冬服、おやすみ！'], use: ['衣がえ', '防虫'], name: '花匂袋' }, { ...POSTER.mosquitoCoil, high: POSTER_SEASONS.house.woolDark }) },
     },
   };
 }

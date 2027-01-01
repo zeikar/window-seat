@@ -50,14 +50,20 @@ export function newYearSoup(p: Print): void {
   steam(p, POSTER.print.box, [[-8, -14, 20, 3], [8, -14, 20, 3]], 0.9);
 }
 
-/** A rice cake in a salted cherry leaf. */
-export function leafCake(p: Print): void {
+/** A rice cake in a salted cherry leaf, `s` times as large as in the weekly: its points are moved, as the pen's own steps would show if it were scaled. */
+export function leafCake(p: Print, s = 1): void {
   const k = POSTER_SEASONS.sweets;
   const g = POSTER.wagashi;
-  drawn(p, [[-25, 8], [-20, -8], [-4, -15], [14, -11], [25, 2], [20, 15], [0, 20], [-18, 17]], k.rice, k.riceLine, 1.6, () => shape(p, [[12, -18, 1], [14, 2], [-6, 14], [-30, 14, 1], [-30, 26, 1], [30, 26, 1], [30, -18, 1]]).fill(k.riceShade, 0.7));
-  drawn(p, [[-18, 20, 1], [-13, 0], [-3, -17, 1], [12, -13], [20, 2], [13, 20, 1], [0, 23]], g.leaf, g.leafLine, 1.5, () => {
-    p.corners([[3, -20], [2, 26], [26, 26], [26, -20]]).fill(g.leafShade);
-    ink(p, g.leafPale, [[[-2, -15, 0.4], [1, 4, 1.8], [-1, 22, 0.4]], [[1, 2, 1], [10, -5, 0.3]], [[1, 8, 1], [-9, 4, 0.3]]]);
+  const dots = (...all: Dot[]): Dot[] => all.map(([x, y, corner]) => [x * s, y * s, corner ?? 0]);
+  const line = (...all: Nib[]): Nib[] => all.map(([x, y, w]) => [x * s, y * s, w * s]);
+  drawn(p, dots([-25, 8], [-20, -8], [-4, -15], [14, -11], [25, 2], [20, 15], [0, 20], [-18, 17]), k.rice, k.riceLine, 1.1 + 0.5 * s, () => {
+    shape(p, dots([12, -18, 1], [14, 2], [-6, 14], [-30, 14, 1], [-30, 26, 1], [30, 26, 1], [30, -18, 1])).fill(k.riceShade, 0.7);
+    // The grains of its rice.
+    if (s > 1) for (const [x, y] of [[-20, 2], [-17, -5], [-12, -9], [-22, 9], [-14, 3], [-16, 12], [19, -3], [21, 5], [17, 9]] as const) p.oval(x * s, y * s, 2.6, 1.7, x).fill(W, 0.4);
+  });
+  drawn(p, dots([-18, 20, 1], [-13, 0], [-3, -17, 1], [12, -13], [20, 2], [13, 20, 1], [0, 23]), g.leaf, g.leafLine, 1 + 0.5 * s, () => {
+    shape(p, dots([3, -20, 1], [2, 26, 1], [26, 26, 1], [26, -20, 1])).fill(g.leafShade);
+    ink(p, g.leafPale, [line([-2, -15, 0.4], [1, 4, 1.8], [-1, 22, 0.4]), line([1, 2, 1], [10, -5, 0.3]), line([1, 8, 1], [-9, 4, 0.3])]);
   });
 }
 
@@ -107,7 +113,7 @@ export function colourPencils(p: Print): void {
       drawn(p, [[-52, -4, 1], [52, -4, 1], [52, 4, 1], [-52, 4, 1]], tone, k.goldLine, 1.3, () => p.box(-52, 1, 104, 4, dark));
     });
   }
-  p.at(-58, -6, -0.5, 0.62, () => maple(p));
+  p.at(44, -19, -0.5, 0.56, () => maple(p));
 }
 
 /** New Year's money in its small paper bags. */
@@ -190,7 +196,7 @@ export function paperDolls(p: Print): void {
     const she = outer === k.red;
     drawn(p, [[0, -98, 1], [34, -30], [46, 0, 1], [-46, 0, 1], [-34, -30]], outer, k.ink, 2, () => {
       p.corners([[4, -110], [16, 4], [60, 4], [60, -110]]).fill(dark, 0.75);
-      for (const [dx, dy] of [[-26, -14], [-14, -40], [24, -12], [14, -44]] as const) p.at(dx, dy, 0, 0.26, () => (she ? blossom(p, k.paper, k.moon, k.moon) : crystal(p, k.gold, 5, false)));
+      for (const [dx, dy] of [[-26, -14], [-14, -40], [24, -12], [14, -44]] as const) p.at(dx, dy, 0, 0.26, () => (she ? blossom(p, k.paper, k.moon, k.moon) : p.corners([[0, -22], [13, 0], [0, 22], [-13, 0]]).fill(k.gold)));
       p.corners([[0, -96], [17, -58], [0, -18], [-17, -58]]).fill(k.paper);
       p.corners([[0, -84], [11, -57], [0, -28], [-11, -57]]).fill(inner);
       ink(p, k.ink, [[[-17, -60, 0.8], [0, -18, 1.6], [17, -60, 0.8]], [[0, -18, 1.4], [2, 0, 0.8]]]);
@@ -284,7 +290,7 @@ export function snowHares(p: Print): void {
 
 /** Two rice cakes in salted cherry leaves. */
 export function cherryCakes(p: Print): void {
-  for (const [x, y, s, turn] of [[394, 304, 1.72, 0.1], [272, 308, 2.1, -0.06]] as const) p.at(x, y, turn, s, () => leafCake(p));
+  for (const [x, y, s, turn] of [[394, 304, 1.72, 0.1], [272, 308, 2.1, -0.06]] as const) p.at(x, y, turn, 1, () => leafCake(p, s));
   strewn(p, blossom, [[330, 326, 0.4, 0.5]]);
   strewn(p, petal, [[196, 320, 1.1, 0.9], [462, 322, 2, 0.9]]);
 }
@@ -292,10 +298,14 @@ export function cherryCakes(p: Print): void {
 // ---- The newspaper's picture of the day, black on grey ----
 
 const news = POSTER.newspaper;
+/** A photograph, and nothing of it past its edge. */
+const photo = (tone: number, picture: (p: Print) => void) => (p: Print): void => {
+  p.box(-46, -84, 150, 108, tone);
+  p.inside(() => p.corners([[-46, -84], [104, -84], [104, 24], [-46, 24]]), () => picture(p));
+};
 const roofs = (p: Print, tone: number): void => p.corners([[-46, 24], [-46, 8], [-28, -4], [-8, 8], [-8, 12], [14, 12], [32, 2], [52, 12], [52, 6], [76, -6], [104, 8], [104, 24]]).fill(tone);
 
-export function newsMoon(p: Print): void {
-  p.box(-46, -84, 150, 108, news.night);
+export const newsMoon = photo(news.night, (p) => {
   p.oval(44, -40, 27).fill(news.white);
   p.oval(36, -46, 6, 4, 0.4).fill(news.grey, 0.5);
   p.oval(52, -32, 8, 5, -0.3).fill(news.grey, 0.45);
@@ -303,9 +313,8 @@ export function newsMoon(p: Print): void {
   roofs(p, news.ink);
   // Pampas grass before it.
   for (const [x, lean] of [[-34, 0.1], [-24, 0.24], [-14, 0.36]] as const) ink(p, news.pale, [[[x, 24, 1.6], [x + lean * 20, -12, 1.4], [x + lean * 60, -38, 1]], [[x + lean * 42, -24, 1], [x + lean * 74, -44, 6], [x + lean * 122, -47, 0.8]]]);
-}
-export function newsSnow(p: Print): void {
-  p.box(-46, -84, 150, 108, news.grey);
+});
+export const newsSnow = photo(news.grey, (p) => {
   p.ridge([[-46, -18], [-10, -40], [24, -28], [60, -50], [104, -26]], 24, news.pale);
   roofs(p, news.white);
   p.corners([[-46, 24], [-46, 16], [104, 16], [104, 24]]).fill(news.ink);
@@ -323,9 +332,8 @@ export function newsSnow(p: Print): void {
     p.c.arc(x, y, 1.7, 0, TAU);
   }
   p.fill(news.white);
-}
-export function newsBloom(p: Print): void {
-  p.box(-46, -84, 150, 108, news.pale);
+});
+export const newsBloom = photo(news.pale, (p) => {
   p.ridge([[-46, -6], [0, -18], [50, -8], [104, -20]], 24, news.grey);
   ink(p, news.ink, [[[22, 26, 15], [26, -6, 9], [20, -36, 6], [8, -56, 2]], [[25, -10, 7], [46, -34, 4], [62, -50, 1.4]], [[22, -24, 5], [-4, -38, 3], [-20, -42, 1]]]);
   for (const [x, y, r] of [[-20, -48, 19], [8, -62, 22], [40, -60, 21], [66, -46, 19], [-4, -36, 14], [48, -36, 15], [22, -44, 14]] as const) {
@@ -339,7 +347,7 @@ export function newsBloom(p: Print): void {
     p.c.arc(x, y, 1.5, 0, TAU);
   }
   p.fill(news.white);
-}
+});
 
 // ---- For the house, in the coil's place ----
 
@@ -350,7 +358,7 @@ function pot(p: Print): void {
   const [x, y] = [452, 306];
   p.oval(x, y + 96, 150, 16).fill(POSTER.mosquitoCoil.tray, 0.8);
   p.oval(x, y + 86, 120, 30).fill(p.round(x, y + 86, 110, [k.flame, 0, 0.8], [k.flame, 1, 0]));
-  steam(p, POSTER.mosquitoCoil.smoke, [[x - 54, y - 96, 120, 14], [x + 8, y - 132, 150, -16], [x + 66, y - 92, 110, 12]], 0.55);
+  steam(p, POSTER.mosquitoCoil.smoke, [[x - 62, y - 62, 112, 14], [x - 6, y - 70, 128, -16], [x + 52, y - 62, 104, 12]], 0.55);
   // The body, glazed above and bare below, and its two ears.
   for (const side of [-1, 1]) drawn(p, [[x + side * 122, y - 6, 1], [x + side * 150, y - 10], [x + side * 158, y + 4], [x + side * 146, y + 18], [x + side * 118, y + 22, 1]], k.clay, k.clayLine, 2.6);
   drawn(p, [[x - 132, y - 18, 1], [x - 130, y + 22], [x - 104, y + 66], [x - 58, y + 88], [x, y + 92], [x + 58, y + 88], [x + 104, y + 66], [x + 130, y + 22], [x + 132, y - 18, 1]], k.clay, k.clayLine, 3, () => {

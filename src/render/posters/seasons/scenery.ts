@@ -45,6 +45,16 @@ export const stars: Part = (k) => {
   k.dots(Array.from({ length: 60 }, () => `${n1(rnd() * 1536)},${n1(rnd() * 420)},${n1(0.8 + rnd() * 1.6)}`).join(' '), S.lanternLit + 'b0');
 };
 
+/** A full moon in its own light: its seas soft and close together, as the hare one sees in them. */
+export const moon = (x: number, y: number, r: number): Part => (k) => {
+  k.glow(x, y, r * 3.1, S.moonLight + '66');
+  k.dots(`${x},${y},${r}`, S.moon);
+  k.within(blob(x, y, r), () => {
+    for (const [dx, dy, size] of [[0.12, -0.5, 0.34], [0.42, -0.26, 0.36], [0.6, 0.12, 0.3], [0.1, -0.12, 0.3], [-0.24, 0.1, 0.42], [-0.5, 0.34, 0.36], [-0.16, 0.48, 0.34], [-0.42, -0.34, 0.24]] as const) k.glow(x + dx * r, y + dy * r, size * r, S.moonShade + 'f0');
+    k.glow(x + r * 0.62, y + r * 0.66, r * 1.1, S.moonShade + '90');
+  });
+};
+
 /** Small soft clouds in rows, as a high autumn sky has them: from (x, y), rows that draw together downwards and lean to the left. */
 export const shoals = (x: number, y: number, wide: number, rows: number, colour: number): Part => (k) => {
   const rnd = dice(Math.round(x + y));
@@ -134,13 +144,20 @@ export function bloom(k: Kit, heads: string, [shade, body, lit]: readonly [strin
   k.dots(loose.join(' '), body);
 }
 
-/** Snow lain on something: a soft cap along a line of heights "x,y ..." with its underside `deep` below. */
+/** Snow lain on something: a soft cap along a line of heights "x,y ...", thin at its ends, its edge below hanging unevenly, `deep` at the most. */
 export function cap(k: Kit, line: string, deep: number, shade: string = S.snowShade): void {
-  const top = line.trim().split(/\s+/).map((at) => at.split(',').map(Number) as [number, number]);
-  const under = [...top].reverse().map(([x, y], i) => `${x},${n1(y + deep * (i === 0 || i === top.length - 1 ? 0.5 : 0.8 + 0.4 * ((i * 7) % 3 === 0 ? 1 : 0)))}`);
-  const shape = `${line} ${under.join(' ')}`;
-  k.wash(shape, S.snow, S.snowDeep, 1.6);
-  k.within(shape, () => k.ink(top.map(([x, y]) => `${x},${n1(y + deep * 0.92)}`).join(' '), shade, deep * 0.75));
+  const at = line.trim().split(/\s+/).map((knot) => knot.split(',').map(Number) as [number, number]);
+  const top = at.flatMap(([x, y], i): [number, number][] => {
+    const next = at[i + 1];
+    return next ? [[x, y], [x + (next[0] - x) * 0.34, y + (next[1] - y) * 0.34], [x + (next[0] - x) * 0.7, y + (next[1] - y) * 0.7]] : [[x, y]];
+  });
+  const n = top.length - 1;
+  const under = top.slice(1, -1).map(([x, y], i): [number, number] => [x, y + deep * Math.min(1, Math.min(i + 1, n - i - 1) * 0.5) * [1, 0.56, 0.86, 1.16, 0.62][i % 5]!]).reverse();
+  const join = (dots: readonly (readonly [number, number])[], by = 0): string => dots.map(([x, y]) => `${n1(x)},${n1(y + by)}`).join(' ');
+  const [first, last] = [at[0]!, at.at(-1)!];
+  const shape = `${first.join(',')}! ${join(at.slice(1, -1))} ${last.join(',')}! ${join(under)}`;
+  k.wash(shape, S.snow, S.snowDeep, 1.4);
+  k.within(shape, () => k.ink(`${last.join(',')} ${join(under)} ${first.join(',')}`, shade, deep * 0.7));
 }
 
 /** A knitted band, closed outline and the line its ribs follow across. */

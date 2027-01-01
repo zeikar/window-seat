@@ -2,7 +2,7 @@ import { POSTER_FIGURES, POSTER_SEASONS } from '../../../palette';
 import type * as Summer from '../figures/figures';
 import { cssInks, type Drawing, type Kit } from '../figures/kit';
 import { dyed, type Dye } from './dye';
-import { bands, blob, bloom, blossom, cap, css, knitted, lantern, mapleLeaf, mum, petals, place, S, shoals, sky, snowfall, stars, type Part } from './scenery';
+import { bands, blob, bloom, blossom, cap, css, knitted, lantern, mapleLeaf, moon, mum, petals, place, S, shoals, sky, snowfall, stars, type Part } from './scenery';
 
 /*
  * The eight large drawings that show a summer, each in the three other seasons. Figure, phone, train and bath are the summer's own
@@ -45,29 +45,33 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
   const wearing = (clothes: Drawing, hair: Part, held: Part): Drawing =>
     instead(but(FIREWORKS, 'sky', 'fireworks', 'shore', 'water', 'halo', 'fan', 'goldfish'), { yukata: clothes, hibiscus: { flower: hair }, hand: { held, hand: FIREWORKS.hand! } });
 
+  /** Pampas grass: a stalk, and at its head a plume of long soft strands, all bowed over one way by the wind. */
   const pampas = (k: Kit, x: number, y: number, lean: number, tall: number): void => {
-    const [tx, ty] = [x + lean * tall, y - tall];
-    k.ink(`${x},${y} ${x + lean * tall * 0.3},${y - tall * 0.5} ${tx},${ty}`, S.reedStem, 6);
-    for (let i = 0; i < 9; i++) {
-      const t = 0.02 + i * 0.055;
-      const [bx, by] = [tx - lean * tall * t * 0.9, ty + tall * t];
-      const long = 54 + i * 9;
-      k.ink(`${bx},${by} ${bx + 18 + long * 0.35},${by - 12} ${bx + 30 + long * 0.7},${by + 12 + i * 3}`, i % 3 ? S.reed : S.reedShade, 9);
-      k.ink(`${bx},${by} ${bx - 6},${by - 20} ${bx + 10 + i * 2},${by - 44}`, i % 2 ? S.reed : S.reedShade, 6);
+    const on = (t: number): readonly [number, number] => [x + lean * tall * t * (0.6 + t * 0.4), y - tall * t];
+    k.ink([0, 0.35, 0.7, 0.97].map((t) => on(t).join(',')).join(' '), S.reedStem, 6);
+    const long = Math.min(70 + tall * 0.2, 180);
+    for (const [tone, width, n, off] of [[S.reedShade, 6, 17, 0], [S.reed, 4.4, 20, 0.5], [S.moon, 2, 13, 0.2]] as const) {
+      const strands: string[] = [];
+      for (let i = 0; i < n; i++) {
+        const t = (i + off) / n;
+        const [bx, by] = on(0.995 - t * Math.min(0.26, 80 / tall));
+        // The top ones stand out the furthest, those under them hang closer to the stalk.
+        const l = long * (1 - t * 0.35) * (0.74 + ((i * 5) % 7) * 0.07);
+        // No two lie quite alike.
+        const [out, up] = [0.95 - t * 0.52 + ((i * 3) % 5) * 0.03, 0.46 - t * 0.24 + ((i * 7) % 4) * 0.03];
+        strands.push([[0, 0], [l * out * 0.16, -l * up * 0.72], [l * out * 0.48, -l * up], [l * out * 0.82, -l * up * 0.56], [l * out, l * (0.02 + t * 0.2)]].map(([dx, dy]) => `${(bx + dx!).toFixed(1)},${(by + dy!).toFixed(1)}`).join(' '));
+      }
+      k.ink(strands.join(';'), tone, width);
     }
   };
+  /** A blade of its leaves, bowed to one side. */
+  const blades = (k: Kit, from: readonly (readonly [x: number, y: number, out: number, tall: number])[]): void =>
+    k.ink(from.map(([x, y, out, tall]) => `${x},${y} ${x + out * 0.2},${y - tall * 0.7} ${x + out * 0.6},${y - tall} ${x + out},${y - tall * 0.78}`).join(';'), S.reedStem, 8);
 
   const MOON_VIEWING: Drawing = {
     sky: sky(skies.moonNight, 560),
     stars,
-    moon: (k) => {
-      k.glow(430, 240, 420, S.moonLight + '66');
-      k.dots('430,240,136', S.moon);
-      k.within(blob(430, 240, 136), () => {
-        k.wash('372,170 400,150 430,162 436,190 410,206 380,200;470,214 500,204 522,226 512,262 480,258 462,238;392,270 420,262 446,284 438,320 404,322 384,300;520,290 548,284 560,312 534,330', S.moonShade);
-        k.glow(540, 340, 190, S.moonShade + 'c0');
-      });
-    },
+    moon: moon(430, 240, 136),
     clouds: bands('330,326,330 640,292,260 170,190,190 860,150,300 1010,340,260', S.cloudLit),
     shore: FIREWORKS.shore!,
     water: FIREWORKS.water!,
@@ -77,6 +81,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     },
     reeds: (k) => {
       for (const [x, lean, tall] of [[1300, -0.1, 560], [1392, 0.1, 640], [1470, 0.04, 520], [1210, -0.16, 500]] as const) pampas(k, x, 1030, lean, tall);
+      blades(k, [[1306, 1030, -120, 330], [1380, 1030, 130, 380], [1216, 1030, -90, 300]]);
     },
     halo: FIREWORKS.halo!,
     ...wearing(
@@ -89,8 +94,8 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
         mapleLeaf(k, g, 1444, 520, 2.4, 0.7);
       },
       (k) => {
-        pampas(k, 934, 960, -0.08, 340);
-        pampas(k, 938, 960, 0.14, 300);
+        pampas(k, 934, 960, -0.1, 356);
+        pampas(k, 938, 960, 0.06, 290);
       },
     ),
   };
@@ -126,7 +131,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
       }
     },
     ground: (k) => {
-      k.wash('-10,606! 200,596 420,604 700,594 1000,602 1300,592 1550,604! 1550,1030! -10,1030!', k.linear(0, 596, 0, 1024, S.snowNight, S.snowNightDeep, S.snowNightDeep), S.snowNight, 1.4);
+      k.wash('-10,606! 200,596 420,604 700,594 1000,602 1300,592 1550,604! 1550,1030! -10,1030!', k.linear(0, 596, 0, 1024, S.snowNight, S.snowNightDeep, S.snowNightDeep));
       // The way between the posts, lit by the lanterns beside it.
       k.wash('300,606! 448,606! 640,1030! 60,1030!', k.linear(0, 606, 0, 1024, S.snowShade, S.snowNight, S.snowNightDeep));
       k.glow(375, 640, 330, S.moonLight + '70', 0.35);
@@ -246,7 +251,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     train: DAY_TICKET.train!,
     field: dyed(DAY_TICKET.field!, dyes.harvest),
     dragonflies: (k, g) => {
-      for (const [x, y, turn, s] of [[690, 480, -0.5, 0.9], [1440, 500, 0.9, 0.8]] as const) place(g, x, y, turn, s, () => {
+      for (const [x, y, turn, s] of [[586, 470, -0.5, 0.95], [1380, 462, 0.9, 0.7]] as const) place(g, x, y, turn, s, () => {
         k.wash('-4,-6 -30,-20 -52,-18 -50,-8 -26,-3;4,-6 30,-20 52,-18 50,-8 26,-3;-4,2 -28,4 -44,14 -38,20 -18,12;4,2 28,4 44,14 38,20 18,12', S.feeler + 'b0', S.line + 'a0', 1.2);
         k.ink('0,-8 0,20 0,50', S.red, 9);
         k.dots('0,-10,7', S.redDark);
@@ -320,15 +325,18 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
   const phone = but(MANNERS, 'hindWing', 'body', 'shell', 'head', 'legs', 'wing', 'wingVeins');
 
   const MANNERS_CRICKET: Drawing = {
-    ...dyeing(phone, dyes.maples, 'wall', 'twigs', 'leaves', 'veins', 'nearLeaves', 'shade', 'sunlit', 'wood', 'stone'),
+    // The stone stays as it is: the dye would turn the dark at the phone's foot red.
+    ...dyeing(phone, dyes.maples, 'wall', 'twigs', 'leaves', 'veins', 'nearLeaves', 'shade', 'sunlit', 'wood'),
     fallen: (k, g) => {
       for (const [x, y, turn, s, tone] of [[1010, 972, 1.1, 1.1, 0], [820, 986, -0.7, 0.9, 1], [700, 944, 2.1, 0.7, 2], [1118, 1000, 2.6, 0.9, 1], [930, 1006, 0.3, 0.8, 2]] as const) mapleLeaf(k, g, x, y, turn, s, tone);
     },
     // A bell cricket with its wings up, singing at the glass.
-    cricket: (k, g) => place(g, 1080, 868, -0.42, 1.12, () => {
-      k.glow(-10, 74, 110, S.cricket + '60', 0.2, 0.5);
-      k.ink('18,40 54,58 74,92 92,96;4,46 20,74 14,104 26,112;-22,46 -32,76 -56,98 -52,110', S.cricket, 7);
-      k.ink('-30,34 -70,-16 -96,40 -116,84;-26,40 -52,8 -70,66 -84,104', S.cricket, 9);
+    cricket: (k, g) => place(g, 1078, 884, -0.2, 1.12, () => {
+      k.glow(-6, 70, 120, S.cricket + '70', 0.16, 0.2);
+      k.ink('30,38 54,40 72,62 92,84 104,86;10,44 30,52 30,70 42,74;-18,46 -26,58 -44,58 -56,58', S.cricket, 6);
+      // The hind legs, folded to spring.
+      k.ink('-20,40 -48,18 -84,-8;-34,36 -66,18 -100,4', S.cricket, 13);
+      k.ink('-82,-10 -94,14 -112,42 -124,44;-98,2 -112,24 -130,38 -142,40', S.cricket, 5);
       const BODY = '60,10 52,-8 30,-16 0,-14 -36,0 -62,24 -70,40 -40,48 0,50 36,44 56,30';
       k.wash(BODY, k.linear(0, -14, 0, 50, S.cricketLit, S.cricket, S.cricket), S.birdLine, 2);
       k.ink('44,-6 34,-10 22,-8;-20,14 -26,28 -22,42;-38,18 -44,30 -40,42', S.cricketLit, 3);
@@ -370,8 +378,21 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     k.wash('1000,722! 980,690 966,668! 974,664! 992,686 1018,718!', S.bark, S.barkDark, 1.6);
   };
 
+  /** What hangs over the phone in winter: one bare bough, snow along the top of it. */
+  const bareBough: Part = (k) => {
+    const wood = (line: string, wide: number): void => {
+      k.ink(line, S.barkDark, wide);
+      k.ink(line, S.bark, wide * 0.62);
+    };
+    wood('1340,42 1260,12 1180,4;1190,68 1130,64 1060,38;1090,112 1076,160 1030,206', 9);
+    wood('1560,34 1440,50 1320,42 1190,68 1090,112 990,128', 16);
+    cap(k, '1196,58 1250,40 1320,30 1440,38 1560,22', 15);
+    cap(k, '1000,122 1046,112 1090,100 1140,78 1180,62', 13);
+    cap(k, '1062,34 1096,42 1130,56 1160,58', 9);
+  };
+
   const MANNERS_SNOW: Drawing = {
-    ...dyeing(dyeing(but(phone, 'leaves', 'veins', 'sunlit', 'nearLeaves'), dyes.coldSky, 'sky'), dyes.snowWoods, 'wall', 'shade', 'wood', 'stone', 'ground', 'twigs'),
+    ...dyeing(dyeing(put(but(phone, 'leaves', 'veins', 'sunlit', 'nearLeaves'), { twigs: bareBough }), dyes.coldSky, 'sky'), dyes.snowWoods, 'wall', 'shade', 'wood', 'stone', 'ground'),
     reflected: (k) => {
       // Bare boughs and snow in the glass.
       k.within('1186,74! 1496,58! 1504,938! 1180,930!', () => {
@@ -387,8 +408,6 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
         k.glow(700, 1030, 240, S.snowShade + 'a0', 0.16);
         k.ink('900,990 1000,996 1110,970;1180,962 1290,966 1400,950', S.snowShade, 5);
       });
-      cap(k, '1162,66 1180,40 1240,30 1330,32 1420,20 1500,22 1540,32', 24);
-      cap(k, '1096,2 1150,-4 1240,-6 1330,-4', 18);
     },
     flakes: (k) => k.dots('700,90,5 820,210,7 600,260,4 900,60,4 1040,160,6 760,360,5 960,330,4 1090,400,6 860,470,7 660,500,4 500,120,5 560,420,6 1010,560,5 900,610,4 720,700,6 1100,250,4', S.snowShade),
     perch,
@@ -423,7 +442,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
   const BATH_MAPLES: Drawing = {
     ...dyeing(but(ONSEN, 'hydrangea'), dyes.maples, ...GREEN, 'leaves'),
     afloat: (k, g) => {
-      for (const [x, y, turn, s, tone] of [[350, 850, 0.6, 0.8, 0], [1230, 760, 2.2, 0.9, 1], [1130, 690, -0.8, 0.55, 2], [380, 690, 1.4, 0.6, 1], [1330, 860, 0.2, 0.8, 0]] as const) {
+      for (const [x, y, turn, s, tone] of [[350, 850, 0.6, 0.8, 0], [1352, 742, 2.2, 0.7, 1], [1130, 690, -0.8, 0.55, 2], [380, 690, 1.4, 0.6, 1], [1330, 860, 0.2, 0.8, 0]] as const) {
         g.save();
         g.translate(x, y);
         g.scale(1, 0.55);
@@ -485,13 +504,25 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     k.locks('1330,500,3 1384,580,9 1414,660,10 1436,742,3; 1290,520,3 1350,600,9 1392,680,9 1420,760,0; 1372,520,3 1420,600,6 1440,680,6 1462,760,0', [hair.dark, hair.body], hair.soft, -1);
   };
   const drinker: Drawing = { crown, ...but(RAMUNE, 'sky', 'hatUnder', 'hat') };
+  /** The blouse of a cold day: what is its short sleeve's hem, and the arm in it, in summer is cloth down to the elbow, out of the sheet. */
+  const longSleeved = (blouse: Part, body: string, shade: string, line: string): Part => (k, g) => {
+    blouse(k, g);
+    const UPPER = '972,922! 950,953 926,988 908,1012 896,1040! 1096,1040! 1096,1010 1086,972 1040,970 1000,955';
+    k.within(UPPER, () => {
+      k.wash(UPPER, body);
+      // Its folds run on from those of the shoulder towards the elbow.
+      k.wash('1092,966! 1080,996 1066,1020 1056,1046! 1100,1046!;985,958! 974,990 958,1018 948,1046! 966,1046! 980,1016 992,986;1040,984! 1028,1006 1020,1026 1016,1046! 1032,1046! 1040,1016', shade);
+      k.ink('1030,975 1004,996 984,1046;962,950 950,984 930,1016 924,1046;1086,972 1094,1010 1092,1046;1078,984 1060,1014 1052,1046', line, 1.6);
+    });
+    k.ink('974,920 950,953 926,988 908,1012 896,1040', line, 1.6);
+  };
   /** Her sleeve down to the wrist, in the cloth of her blouse. */
   const cuff = (body: string, shade: string, line: string): Part => (k) => {
-    const SLEEVE = '806,1034! 812,990 822,950 834,918! 862,930 892,930 910,918! 914,960 906,1000 900,1034!';
+    const SLEEVE = '800,1040! 808,990 820,950 832,918! 862,930 892,930 912,918! 918,960 914,1004 909,1040!';
     k.wash(SLEEVE, body, line, 1.8);
     k.within(SLEEVE, () => {
-      k.wash('884,920! 920,910! 920,1034! 866,1034! 880,980', shade);
-      k.ink('830,944 866,956 912,944;836,970 860,1000 850,1034', shade, 4);
+      k.wash('884,920! 924,910! 924,1040! 864,1040! 880,980', shade);
+      k.ink('830,944 866,956 914,944;836,970 860,1000 850,1040', shade, 4);
     });
     const CUFF = '828,918! 836,896 870,902 906,894 916,920! 890,934 856,934';
     k.wash(CUFF, body, line, 1.8);
@@ -535,7 +566,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     leaves: (k, g) => {
       for (const [x, y, turn, s, tone] of [[820, 380, 0.6, 1.5, 0], [960, 250, -0.9, 1.1, 1], [1450, 250, 2, 1.5, 1], [1110, 120, 0.2, 1.2, 0], [700, 250, 2.6, 0.9, 2], [1330, 90, 1.1, 1, 2], [620, 420, 1.2, 0.8, 1]] as const) mapleLeaf(k, g, x, y, turn, s, tone);
     },
-    ...put(after(after(drinker, 'fringe', { beret: beret(S.felt, S.feltLit, S.feltDark, S.feltLine) }), 'hand', { cuff: cuff(css(dyes.camel[0][5]), css(dyes.camel[0][4]), css(dyes.camel[0][2])) }), { blouse: dyed(RAMUNE.blouse!, dyes.camel), bottle: bottleOf(dyes.apple), hand: holding(dyes.apple) }),
+    ...put(after(after(drinker, 'fringe', { beret: beret(S.felt, S.feltLit, S.feltDark, S.feltLine) }), 'hand', { cuff: cuff(css(dyes.camel[0][5]), css(dyes.camel[0][4]), css(dyes.camel[0][2])) }), { blouse: longSleeved(dyed(RAMUNE.blouse!, dyes.camel), css(dyes.camel[0][5]), css(dyes.camel[0][4]), css(dyes.camel[0][2])), bottle: bottleOf(dyes.apple), hand: holding(dyes.apple) }),
   };
   const CIDER_CITRON: Drawing = {
     sky: sky(skies.winterBlue, 1024),
@@ -543,7 +574,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     snow: snowfall(190, 51),
     ...put(
       after(after(drinker, 'fringe', { cap: bobbleCap }), 'hand', { cuff: cuff(S.knit, S.knitShade, S.knitLine) }),
-      { blouse: dyed(RAMUNE.blouse!, dyes.creamKnit), bottle: bottleOf(dyes.citron), hand: holding(dyes.citron) },
+      { blouse: longSleeved(dyed(RAMUNE.blouse!, dyes.creamKnit), S.knit, S.knitShade, S.knitLine), bottle: bottleOf(dyes.citron), hand: holding(dyes.citron) },
     ),
   };
   const CIDER_CHERRY: Drawing = {
@@ -556,7 +587,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
       for (const [x, y, s, turn] of [[900, 166, 1.5, 0.3], [992, 108, 1.7, 0.1], [1090, 138, 1.6, 0.7], [1224, 126, 1.8, 0.2], [1326, 184, 1.7, 0.5], [1420, 104, 1.9, 0.1], [1482, 190, 1.7, 0.6], [1446, 326, 1.4, 0.2], [1150, 54, 1.6, 0.9], [1030, 30, 1.4, 0.4]] as const) blossom(k, g, x, y, s, S.petalLit, S.petalShade, S.petalDeep, turn);
     },
     fall: petals(30, 23, 560, 200, 900, 700),
-    ...put(after(after(drinker, 'fringe', { beret: beret(S.rose, S.roseLit, S.roseDark, S.roseLine) }), 'hand', { cuff: cuff(css(dyes.rosePale[0][6]), css(dyes.rosePale[0][5]), css(dyes.rosePale[0][3])) }), { blouse: dyed(RAMUNE.blouse!, dyes.rosePale), bottle: bottleOf(dyes.cherry), hand: holding(dyes.cherry) }),
+    ...put(after(after(drinker, 'fringe', { beret: beret(S.rose, S.roseLit, S.roseDark, S.roseLine) }), 'hand', { cuff: cuff(css(dyes.rosePale[0][6]), css(dyes.rosePale[0][5]), css(dyes.rosePale[0][3])) }), { blouse: longSleeved(dyed(RAMUNE.blouse!, dyes.rosePale), css(dyes.rosePale[0][6]), css(dyes.rosePale[0][5]), css(dyes.rosePale[0][3])), bottle: bottleOf(dyes.cherry), hand: holding(dyes.cherry) }),
   };
 
   // ---- The road by the sea ----
@@ -607,14 +638,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
 
   const READER_MOON: Drawing = {
     ...but(PAPERBACKS, ...Object.keys(reader)),
-    moon: (k) => {
-      k.glow(1180, 330, 330, S.moonLight + '70');
-      k.dots('1180,330,104', S.moon);
-      k.within(blob(1180, 330, 104), () => {
-        k.wash('1130,276 1154,262 1178,272 1182,294 1160,306 1138,300;1210,308 1234,302 1250,320 1242,346 1216,342;1150,356 1172,350 1192,366 1186,392 1160,394', S.moonShade);
-        k.glow(1262, 408, 140, S.moonShade + 'a0');
-      });
-    },
+    moon: moon(1180, 330, 104),
     clouds: bands('1290,396,250 1040,352,190', S.petal),
     geese: (k) => k.ink('720,232 742,214 762,226;762,226 780,210 804,222;800,270 820,254 838,264;838,264 854,250 876,262;878,312 896,298 912,307;912,307 926,295 946,306;700,300 716,288 730,296;730,296 742,286 758,295', S.cloud, 5),
     ...seat(reader, dyes.brick),
@@ -622,15 +646,20 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
   const READER_SNOW: Drawing = {
     ...seaside(dyes.duskPale),
     snow: snowfall(210, 71, 960),
-    ...after(seat(reader, dyes.creamKnit), 'window', { sill: (k) => cap(k, '640,932 800,922 980,928 1160,920 1340,928 1550,922', 22) }),
+    ...after(seat(reader, dyes.creamKnit), 'window', { sill: (k) => k.within('0,0! 1536,0! 1536,1024! 0,1024!', () => cap(k, '640,932 800,922 980,928 1160,920 1340,928 1550,922 1600,940', 22)) }),
   };
   const READER_BLOSSOM: Drawing = {
     ...seaside(dyes.duskSpring),
-    bough: (k, g) => {
-      k.ink('1560,330 1440,290 1330,296 1200,330;1560,400 1500,410 1450,432;1330,296 1270,280 1230,262', S.barkDark, 16);
-      bloom(k, '1206,330,38 1250,284,36 1310,316,46 1376,286,42 1440,300,48 1510,330,54 1456,424,34 1520,404,46', DAY_BLOOM, 33, 12);
-      for (const [x, y, s, turn] of [[1204, 338, 1.2, 0.3], [1306, 320, 1.4, 0.1], [1250, 282, 1.1, 0.5], [1436, 306, 1.5, 0.8], [1512, 346, 1.5, 0.2], [1458, 428, 1.1, 0.6], [1374, 284, 1.2, 0.4]] as const) blossom(k, g, x, y, s, S.petalLit, S.petalShade, S.petalDeep, turn);
-    },
+    // A bough across the window's corner, in the pane as the sea is: its wood shows between the flowers.
+    bough: (k, g) => k.within('0,0! 1536,0! 1536,1024! 0,1024!', () => {
+      for (const [line, wide] of [['1570,236 1470,262 1380,312 1290,330 1180,388', 17], ['1380,312 1320,272 1250,262 1196,276', 10], ['1470,262 1452,330 1470,392 1440,436', 10], ['1290,330 1262,372 1262,410', 7]] as const) {
+        k.ink(line, S.barkDark, wide);
+        k.ink(line, S.bark, wide * 0.5);
+      }
+      bloom(k, '1180,388,24 1196,274,22 1262,252,26 1318,318,26 1262,412,20 1436,436,26 1462,372,22 1420,262,28 1516,226,38', DAY_BLOOM, 33, 9);
+      for (const [x, y, s, turn] of [[1176, 388, 1.2, 0.3], [1318, 316, 1.3, 0.1], [1252, 254, 1.2, 0.5], [1196, 280, 0.9, 0.9], [1416, 262, 1.4, 0.8], [1510, 240, 1.5, 0.2], [1440, 434, 1.2, 0.6], [1464, 364, 0.9, 0.4], [1262, 412, 0.9, 0.7]] as const) blossom(k, g, x, y, s, S.petalLit, S.petalShade, S.petalDeep, turn);
+      k.dots('1228,352,7 1350,272,6 1480,312,7 1396,318,6 1300,262,5', S.petalDeep);
+    }),
     fall: petals(26, 37, 660, 240, 860, 660),
     ...seat(reader, dyes.mint),
   };
@@ -638,15 +667,26 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
   // ---- The shore ----
 
   const shoreGirl = from(BEACH, 'backHair');
+  /** Her shirt with the sleeve of a cold day: cloth where the summer's ends above the elbow. */
+  const warmShirt = (shirt: Part, body: string, shade: string, line: string): Part => (k, g) => {
+    shirt(k, g);
+    const UPPER = '985,884! 968,922 952,952 930,988 916,1014 910,1030! 1096,1030! 1096,1000 1080,966 1040,944 1010,920';
+    k.within(UPPER, () => {
+      k.wash(UPPER, body);
+      k.wash('1096,960! 1082,992 1066,1016 1056,1030! 1100,1030!;1000,930! 992,968 972,1006 962,1030! 984,1030! 1000,1004 1008,966;1046,966! 1034,992 1024,1012 1020,1030! 1036,1030! 1046,1004', shade);
+      k.ink('1046,958 1016,988 1002,1030;970,936 960,974 940,1008 934,1030;1080,962 1094,996 1094,1030;1082,980 1066,1008 1058,1030', line, 1.7);
+    });
+    k.ink('985,883 968,922 952,952 930,988 916,1014 910,1030', line, 1.7);
+  };
   const sleeve = (body: string, shade: string, line: string): Part => (k) => {
-    const SLEEVE = '808,1034! 822,990 838,950 850,916! 880,930 908,930 926,920! 922,970 908,1010 900,1034!';
+    const SLEEVE = '806,1034! 820,990 838,950 850,916! 880,930 912,930 938,920! 936,970 928,1010 924,1034!';
     k.wash(SLEEVE, body, line, 1.8);
     k.within(SLEEVE, () => {
-      k.wash('900,920! 940,910! 940,1034! 876,1034! 894,980', shade);
-      k.ink('846,942 880,956 924,944;846,976 868,1004 860,1034', shade, 4);
+      k.wash('900,920! 946,910! 946,1034! 874,1034! 894,980', shade);
+      k.ink('846,942 880,956 934,944;846,976 868,1004 860,1034', shade, 4);
     });
-    k.wash('844,918! 852,896 886,902 920,896 932,920! 904,934 870,934', body, line, 1.8);
-    k.ink('858,900 856,914 858,930;872,902 871,916 873,932;888,902 888,918 889,934;903,900 905,914 905,932;917,898 920,910 920,924', shade, 3);
+    k.wash('844,918! 852,896 888,902 932,896 944,920! 908,934 870,934', body, line, 1.8);
+    k.ink('858,900 856,914 858,930;872,902 871,916 873,932;888,902 888,918 889,934;903,900 905,914 905,932;918,898 921,912 921,928;932,898 935,910 934,922', shade, 3);
   };
   /** A fisherman's great flag on its pole, and what is dyed on it. */
   const flag = (sign: (k: Kit) => void): Part => (k) => {
@@ -670,14 +710,23 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
     sea: dyed(BEACH.sea!, dyes.autumnSea),
     sand: BEACH.sand!,
     flag: flag((k) => {
-      const FISH = '1096,214! 1140,184 1210,172 1290,178 1350,198! 1404,164! 1394,206! 1408,252! 1350,218! 1290,238 1210,244 1140,236';
-      k.wash(FISH, k.linear(0, 172, 0, 244, S.fishDark, S.fish, S.flagWhite), S.flagDeep, 3);
-      k.wash('1200,174! 1226,150 1262,152! 1254,176!', S.fishDark, S.flagDeep, 2.4);
-      k.dots('1132,206,9', S.flagDeep);
-      k.dots('1130,204,3.4', S.flagWhite);
-      k.ink('1160,190 1170,210 1162,232;1190,200 1250,196 1330,204', S.flagDeep, 4);
+      // Two sauries, slender and long in the jaw, their fins far back.
+      for (const [x, y] of [[1096, 172], [1068, 240]] as const) {
+        const at = (line: string): string => line.replace(/(-?[\d.]+),(-?[\d.]+)/g, (_, dx: string, dy: string) => `${x + Number(dx)},${y + Number(dy)}`);
+        k.wash(at('236,-19! 250,-34 268,-33! 272,-15!;238,19! 250,34 268,32! 272,13!'), S.fishDark, S.flagDeep, 2);
+        const FISH = at('0,7! 40,-9 96,-21 168,-25 240,-20 296,-7! 334,-32! 325,0! 334,32! 296,8! 240,20 168,25 96,23 40,15');
+        k.wash(FISH, S.flagWhite, S.flagDeep, 2.6);
+        k.within(FISH, () => {
+          k.wash(at('-4,4! 40,2 120,-3 220,-4 300,-1! 340,-40! 200,-40! 0,-30!'), S.fishDark);
+          k.wash(at('-4,10! 40,5 120,1 220,0 300,2! 300,-1! 220,-4 120,-3 40,2 -4,4!'), S.fish);
+          k.ink(at('60,-16 70,2 62,20'), S.flagDeep, 3.4);
+        });
+        k.dots(at('0,7,4.4'), S.flagGold);
+        k.dots(at('42,0,6.4'), S.flagWhite);
+        k.dots(at('42,0,3.6'), S.flagDeep);
+      }
     }),
-    ...put(after(shoreGirl, 'hand', { cuff: sleeve(css(dyes.yellowRust[0][5]), css(dyes.yellowRust[0][4]), css(dyes.yellowRust[0][2])) }), { shirt: dyed(BEACH.shirt!, dyes.yellowRust) }),
+    ...put(after(shoreGirl, 'hand', { cuff: sleeve(css(dyes.yellowRust[0][5]), css(dyes.yellowRust[0][4]), css(dyes.yellowRust[0][2])) }), { shirt: warmShirt(dyed(BEACH.shirt!, dyes.yellowRust), css(dyes.yellowRust[0][5]), css(dyes.yellowRust[0][4]), css(dyes.yellowRust[0][2])) }),
   };
   const SHORE_WINTER: Drawing = {
     sky: sky(skies.winter, 470),
@@ -690,7 +739,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
       k.wash('1122,166! 1096,150 1094,118 1112,108! 1116,134! 1134,112! 1146,132 1138,160;1378,166! 1404,150 1406,118 1388,108! 1384,134! 1366,112! 1354,132 1362,160', S.crab, S.crabDark, 3);
       const SHELL = '1250,160 1200,168 1170,196 1172,232 1204,258 1250,264 1296,258 1328,232 1330,196 1300,168';
       k.wash(SHELL, k.linear(0, 160, 0, 264, S.crabLit, S.crab, S.crabDark), S.crabDark, 3);
-      k.ink('1204,214 1250,230 1296,214;1222,184 1232,196 1226,206;1278,184 1268,196 1274,206', S.crabDark, 5);
+      k.ink('1206,214 1230,222 1250,216 1270,222 1294,214;1230,222 1236,236 1230,250;1270,222 1264,236 1270,250', S.crabDark, 5);
       k.dots('1228,166,8 1272,166,8', S.flagDeep);
     }),
     snow: snowfall(150, 81),
@@ -698,7 +747,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
       after(after(shoreGirl, 'shirt', {
         muffler: muffler('1128,850! 1140,818 1180,812 1240,846 1310,856 1370,826 1404,840 1410,880! 1370,922 1290,936 1210,920 1150,890', '1150,840 1230,886 1310,892 1396,856;1150,866 1230,908 1310,914 1380,888', '1290,940! 1420,900! 1420,810! 1370,850 1330,900', [S.knitRed, S.knitRedDark, S.knitRedDark]),
       }), 'hand', { cuff: sleeve(css(dyes.yellowNavy[0][5]), css(dyes.yellowNavy[0][4]), css(dyes.yellowNavy[0][2])) }),
-      { shirt: dyed(BEACH.shirt!, dyes.yellowNavy) },
+      { shirt: warmShirt(dyed(BEACH.shirt!, dyes.yellowNavy), css(dyes.yellowNavy[0][5]), css(dyes.yellowNavy[0][4]), css(dyes.yellowNavy[0][2])) },
     ),
   };
   const SHORE_SPRING: Drawing = {
@@ -722,7 +771,7 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
         k.ink([-0.7, -0.35, 0.35, 0.7].map((a) => `${at(a, r * 0.3)} ${at(a, r * 0.8)} ${at(a, r * 1.2)}`).join(';'), S.clamDark, 4);
       }
     }),
-    ...put(after(shoreGirl, 'hand', { cuff: sleeve(css(dyes.yellowWhite[0][6]), css(dyes.yellowWhite[0][4]), css(dyes.yellowWhite[0][3])) }), { shirt: dyed(BEACH.shirt!, dyes.yellowWhite) }),
+    ...put(after(shoreGirl, 'hand', { cuff: sleeve(css(dyes.yellowWhite[0][6]), css(dyes.yellowWhite[0][4]), css(dyes.yellowWhite[0][3])) }), { shirt: warmShirt(dyed(BEACH.shirt!, dyes.yellowWhite), css(dyes.yellowWhite[0][6]), css(dyes.yellowWhite[0][4]), css(dyes.yellowWhite[0][3])) }),
   };
   return {
     MOON_VIEWING,
