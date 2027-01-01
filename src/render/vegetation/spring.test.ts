@@ -1,6 +1,6 @@
 import { Color, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { LEAF_STANDS, MAX_TREE_CARDS, PORTAL_FACE_LATERAL, SEASON_FIELDS, SPRING_BLOSSOM } from '../../config';
+import { LEAF_STANDS, MAX_TREE_CARDS, PORTAL_FACE_LATERAL, SEASON_FIELDS, SEASON_LEAVES, SPRING_BLOSSOM } from '../../config';
 import { hueOf } from '../../testing/color';
 import { generateChunk } from '../../world/generate';
 import { DUSK, GOLDEN_HOUR, NIGHT, type Palette, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from '../../palette';
@@ -66,6 +66,8 @@ describe('spring’s cherries (#367)', () => {
     ]) expect(LEAF_GLSL).toContain(term);
     const look = createLook(GOLDEN_HOUR);
     applySeason(look, 'spring');
+    // The green leaves keep some of the hour's own hues; the cherries nothing of them.
+    expect((look.uniforms.uLeafTurn.value as Vector4[]).map((t) => t.w)).toEqual([...Array<number>(3).fill(SEASON_LEAVES.spring.take!), 1, 1]);
     const luma = (c: readonly number[]): number => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
     const hours = seasonHours(HOURS, 'spring');
     for (const [name, skies] of Object.entries(hours)) for (const [sky, palette] of Object.entries(skies) as [string, Palette][]) {

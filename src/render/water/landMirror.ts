@@ -369,17 +369,19 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
     wood = mix(wood, uLandTones[2], 0.5 * light);
     // In the leaves the nearest hill has there (#361): by the place along its strip, and as far up it as this is.
     if (uLeafTurn[0].w > 0.0) wood = leafTurned(wood, leafStand(vec3(uLandStrip ${TRAVEL_SCREEN_X < 0 ? '-' : '+'} way * ${f(RIDGE_LAYERS[0]!.depth)}, up * woods * ${f(RIDGE_LAYERS[0]!.depth / LAND_IN_WATER.stretch)}, 0.0)));
+    wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
     if (blooms) {
       // Spring's water (#367) is the sky's before it is the woods': they lie thin in it. And before them the cherries, each over its trunk's gap.
       wood = mix(wood, sky, ${f(LAND_IN_WATER.thin)});
       float over = pair.y + ${f(LAND_IN_WATER.crowns)} * (crowns - 1.0) - fall;
       // Its clouds of blossom one by one where it ends over the trunk, and out of them the light on its head.
       float down = fall / max(pair.y, 1e-3) + 2.0 * wave;
-      float cherry = smoothstep(-soft, soft, over) * smoothstep(0.0, 0.16, down - 0.24 - 0.3 * (1.0 - 0.7 * crowns));
-      vec3 pink = leafTurned(1.9 * mix(uLandTones[1], uLandTones[2], smoothstep(0.3, 0.75, down + 0.45 * (crowns - 0.9))), ${BLOSSOM});
+      float cherry = smoothstep(-soft, soft, over) * smoothstep(0.0, 0.16, down - 0.24 - 0.2 * (1.0 - 0.7 * crowns));
+      vec3 pink = leafTurned(1.1 * mix(uLandTones[1], uLandTones[2], smoothstep(0.3, 0.75, down + 0.45 * (crowns - 0.9))), ${BLOSSOM});
+      // Towards the sun they keep more of their own than the woods do.
+      pink = mix(pink, uLandTones[3], 0.3 * sunward * ${f(LAND_IN_WATER.sunward)});
       wood = mix(wood, mix(pink, sky, ${f(LAND_IN_WATER.blossom)}), cherry);
     }
-    wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
     landThere = smoothstep(-soft, soft, edge) * mix(${f(LAND_IN_WATER.far)}, 1.0, clear);
     color = mix(color, mix(wood, sky, ${f(LAND_IN_WATER.woodsHaze)}), landThere);
   }

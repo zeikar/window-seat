@@ -2,7 +2,7 @@ import { CHUNK_LENGTH, LEVEE_WIDTH_M, SPRING_BLOSSOM, YARD_CROPS } from '../../c
 import { hash01, valueNoise1D } from '../../sim/random';
 import type { Tree } from '../../world/forests';
 import type { ChunkDescription } from '../../world/generate';
-import { overlapsAny, type LandParcel } from '../../world/landuse';
+import type { LandParcel } from '../../world/landuse';
 
 /*
  * What is in flower in spring (#367), in the land that stands in every season: which of its trees are cherries, and where rape runs along the
@@ -49,23 +49,23 @@ export const springMore = (chunk: ChunkDescription): Tree[] => [...leveeFlowers(
 
 /** The rape in flower along the levees and the banks between the fields, in drifts, wide, low cards of it end to end; and between its drifts some of milk vetch. */
 export function leveeFlowers(chunk: ChunkDescription): Tree[] {
-  const { seed, start, middle: { parcels, roads, ditches } } = chunk;
+  const { seed, start, middle: { parcels } } = chunk;
   const { fromM, toM, everyM, driftM, share, vetch, heightM } = SPRING_BLOSSOM.levees;
   const out: Tree[] = [];
   for (const p of parcels) {
     if ((p.kind !== 'paddy' && p.kind !== 'field' && p.kind !== 'bank') || p.lateral0 < fromM || p.lateral0 > toM) continue;
     const lateral = p.kind === 'bank' ? (p.lateral0 + p.lateral1) / 2 : p.lateral0 + LEVEE_WIDTH_M * 0.5;
-    const pitch = everyM * (1 + (lateral - fromM) / 60);
+    const pitch = everyM * (1 + (lateral - fromM) / 40);
     for (let k = Math.ceil((start + Math.max(p.x0, 0)) / pitch); k * pitch < start + Math.min(p.x1, CHUNK_LENGTH); k++) {
       const at = k * pitch;
       const here = valueNoise1D(seed, SALT_RAPE + Math.round(lateral), at / driftM);
       if (here > share && here < 1 - vetch) continue;
       const crop = here > share ? 'aubergine' : 'imo';
       const r = (n: number): number => hash01(seed, k * 4 + n, SALT_RAPE_PLANT + Math.round(lateral));
-      const height = (heightM[crop][0] + (heightM[crop][1] - heightM[crop][0]) * r(0)) * (1 + (lateral - fromM) / 120);
+      const height = (heightM[crop][0] + (heightM[crop][1] - heightM[crop][0]) * r(0)) * (1 + (lateral - fromM) / 60);
       const crown = (height * YARD_CROPS[crop].wide) / 2.12;
       const x = at - start + (r(1) - 0.5) * 0.5;
-      if (x - crown < p.x0 || x + crown > p.x1 || overlapsAny([...roads, ...ditches], x - crown, x + crown, lateral - 0.1, lateral + 0.1)) continue;
+      if (x - crown < p.x0 || x + crown > p.x1) continue;
       out.push({ kind: 'bush', crop, x, lateral, height, crown, rotation: 0, tone: 0.3 + 0.5 * r(2) });
     }
   }

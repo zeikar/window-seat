@@ -3655,7 +3655,7 @@ export const SPRING_BLOSSOM = {
   shrines: 0.7,
   orchards: 0.3,
   levees: { fromM: 21, toM: 80, everyM: 1.75, driftM: 16, share: 0.42, vetch: 0.44, heightM: { imo: [0.6, 0.8], aubergine: [1.1, 1.3] } },
-  petals: { toM: 70, highM: 5 },
+  petals: { toM: 55, highM: 5 },
 } as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
