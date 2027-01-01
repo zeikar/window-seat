@@ -20,6 +20,12 @@ describe('the lamps’ glow (#139)', () => {
     expect(material.vertexShader).toContain('clamp(eye.x + q.x * size.x, instanceMatrix[1].x, instanceMatrix[1].y)');
   });
 
+  it('lays less of a lamp’s pool on snow, and by the look’s own word for it, so that no other season has less (#368)', () => {
+    const look = createLook(GOLDEN_HOUR);
+    expect(createGlowMaterial(look, 0, HALO_BLENDING).uniforms.uSnow).toBe((look.uniforms as Record<string, unknown>).uSnow);
+    expect(material.vertexShader).toContain('if (uSnow > 0.0 && (shape < 1.5 || (shape > 4.5 && shape < 5.5))) power *=');
+  });
+
   it('shows a light on Low’s canvas without a power a channel, within three steps of 255 of what the powers gave', () => {
     const shader = material.fragmentShader;
     expect(shader).toContain('sqrt(1.0 + light) * (1.0 - 0.0455 * light / (1.0 + 0.5 * light)) - 1.0');

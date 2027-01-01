@@ -61,9 +61,11 @@ function common(p: readonly P2[], q: readonly P2[]): P2[] {
 function tornArea(gap: number): number {
   const at = (a: Float32Array, i: number, n = 3): number[] => [...a.slice(i * n, i * n + n)];
   const dot = (a: number[], b: number[]): number => a.reduce((sum, x, k) => sum + x * b[k]!, 0);
+  // How long a normal is says what of the snow lies there (snow.ts, SNOW_MARK).
+  const unit = (a: number[]): number[] => a.map((x) => x / Math.hypot(...a));
   const faces = HOUSE_PARTS.flatMap((_, part) => trianglesOf(writer, part)).map((v) => {
     const colours = new Set(v.map((i) => at(writer.uv, i, 2).join()));
-    return { of: Math.min(...v), n: at(writer.normal, v[0]!), p: v.map((i) => at(writer.position, i)), colour: colours.size === 1 ? [...colours][0]! : null };
+    return { of: Math.min(...v), n: unit(at(writer.normal, v[0]!)), p: v.map((i) => at(writer.position, i)), colour: colours.size === 1 ? [...colours][0]! : null };
   }).filter(({ n }) => n[2]! > -0.2 || n[1]! > 0.5);
   let most = 0;
   faces.forEach((a, i) => {

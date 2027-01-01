@@ -1,12 +1,13 @@
 import { Color, InstancedMesh, type Mesh, ShaderMaterial, Vector2 } from 'three';
 import { BEACH_WIDTH_M, CHUNK_LENGTH, FIELD_TILE_M, GRASS_CREEP_M, GROUND_TILE_M, LAND_SWELL, MIDDLE_BAND_MIN, SEA_STROKES, SEA_WALL_FADE_FROM_M, SEA_WALL_FADE_TO_M, SHORE } from '../config';
-import { LAND_FORM } from '../materials';
+import { LAND_FORM, SNOW_LIES } from '../materials';
 import { WATERSIDE } from '../palette';
 import type { BakedTextures } from './bake';
 import { RELIEF_LAYER, WAVE_TILE_SIZE } from './bakeMaps';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { WET_GLSL } from './rain/wet';
+import { SNOW_GLSL } from './snow';
 import { CELL_HASH_GLSL, CREEP_GLSL, RELIEF_GLSL } from './relief';
 import { SEA_PAINT, SEA_PAINT_GLSL } from './water/seaPaint';
 import { advanceWaves, reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
@@ -114,6 +115,7 @@ ${CELL_HASH_GLSL}
 ${SEA_PAINT_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
+${SNOW_GLSL}
 
 // A river's gravel: round stones of all sizes, each a tone of its own, light on top and dark where it meets the next,
 // run together where they are too small to tell apart; and drifts of sand between.
@@ -405,6 +407,20 @@ void main() {
     // Along the stones it stands thin, in its own shade.
     if (floored) color *= 1.0 - 0.3 * bar;
   }
+  // Under the snow of winter (render/snow.ts): none on the water, nor as far up the sand as the waves come, and a river's wet stones stand out of it.
+  if (uSnow > 0.0 && dry) {
+    float lies = snowOn(n.y);
+    float hollow = SNOW_STROKES * snowStrokes(linePlace(vWorld));
+    float soft = max(edgeWidth, 0.15);
+    if (bar > 0.5) lies *= 1.0 - 0.8 * smoothstep(0.35, 0.6, vDry < 0.5 ? 1.0 : 1.0 - bar + clumps.x + 0.5 * clumps.y);
+    else if (vKind < 1.5) {
+      float over = -sea - uSurf * (1.35 * reach + 1.2 + 0.9 * sin(ROUND * 9.0 * vLocal.x) + 0.5 * sin(ROUND * 23.0 * vLocal.x + 1.0));
+      lies *= smoothstep(-soft, soft, over);
+      hollow = max(hollow, 1.0 - smoothstep(0.5 - soft, 0.5 + soft, over));
+      if (uSurf * vDry > 0.0) hollow = max(hollow, smoothstep(0.04, 0.1, -dunes(vLocal.x, -sea, 0.25 + edgeWidth)) * 0.8);
+    }
+    color = mix(color, snowIn(level, hollow, vec3(1.0)), lies); // palette-guard: not a colour
+  }
   // Wet by the rain (render/rain/wet.ts).
   if (uWet > 0.0 && dry) color = soaked(color, uWet * (sandy ? 1.0 : 0.5), sandy ? 1.0 : WET_GRASS);
   gl_FragColor = vec4(applyAtmosphereAt(color, vWorld), 1.0);
@@ -465,6 +481,7 @@ export function createWatersideMaterial(look: Look, textures: BakedTextures, opt
       uClip: { value: new Vector2(options.clip === undefined ? -NO_CLIP : 0, options.clip ?? NO_CLIP) },
     },
     defines: {
+      SNOW_STROKES: SNOW_LIES.strokes.tone.toFixed(2),
       FORM_SAND: LAND_FORM.sand.toFixed(3),
       FORM_MEADOW: LAND_FORM.meadow.toFixed(3),
       FORM_GRASS: LAND_FORM.grass.toFixed(3),

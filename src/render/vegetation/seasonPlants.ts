@@ -6,6 +6,7 @@ import type { ChunkDescription } from '../../world/generate';
 import type { HillTree } from '../../world/hillWoods';
 import type { VergePlant } from '../../world/verge';
 import { type FieldPiece, leveeLilies, racksIn } from '../../world/racks';
+import { WAYSIDE_KINDS } from '../../world/wayside';
 import { BLOSSOM, EVERGREEN, type Leaf, leafStand } from './leafStands';
 import { isCherry, springMore } from './springPlants';
 import type { TreeStyle } from './treePictures';
@@ -83,8 +84,11 @@ export const SEASON_PLANTS: Record<Season, SeasonPlants> = {
     blossoms: (t, chunk) => t.kind === 'broadleaf' && !t.card && t.height < PERSIMMONS.toM && chunk.middle.houses.length > 0 && hash01(chunk.seed, Math.round((chunk.start + t.x) * 10), SALT_LEAF + 2) < PERSIMMONS.share,
     more: autumnFields,
   },
-  /** #369 */
-  winter: {},
+  /** #369. Under the snow (#368) lie the grasses, the flowers and the crops but the greens and leeks of the gardens; what keeps its leaves stands dark out of it. */
+  winter: {
+    out: new Set<PlantName>(['weeds', 'kudzu', 'daylilies', 'reeds', 'brush', 'ferns', ...WAYSIDE_KINDS, 'hydrangea', 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory', 'imo', 'potted', 'ajisai', 'hana', 'tuft']),
+    leaves: { cedar: 5, stand: 5, boles: 5, sugiWall: 5, pine: 5, bamboo: 5, cane: 5, caneWall: 5, palm: 5, trim: 5, trimEnd: 5, grown: 5, grownEnd: 5, bough: 5, boughShade: 5, greens: 5, negi: 5, susuki: 3 },
+  },
   /** #367 */
   spring: {
     out: new Set(['corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'glory', 'ajisai', 'imo']),

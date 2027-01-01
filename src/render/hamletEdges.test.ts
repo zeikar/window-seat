@@ -6,6 +6,7 @@ import { generateChunk } from '../world/generate';
 import { SHRINE_PART_KINDS } from '../world/shrine';
 import { kawaraBandV } from './bake';
 import { createEdgeGeometry, MAX_EDGE_TRIANGLES, MAX_EDGE_VERTICES, placedShapes, writeHamletEdges } from './hamletEdges';
+import { SNOW_MARK } from './snow';
 
 const shapes = placedShapes();
 
@@ -32,12 +33,15 @@ describe('hamlet edge mesh', () => {
     expect(triangles).toBeLessThanOrEqual(MAX_EDGE_TRIANGLES * 0.8);
   });
 
+  // A normal's length is one, or says that the face is an edge that carries snow (snow.ts, SNOW_MARK).
+  const unit = (length: number): number => (Math.abs(length - SNOW_MARK.edge) < 1e-3 ? length / SNOW_MARK.edge : length);
+
   it('writes finite positions, unit normals and triangles that face the way their normals do', () => {
     const { writer: w } = createEdgeGeometry();
     for (const chunk of hamletChunks(7, 0)) {
       writeHamletEdges(w, chunk, shapes);
       for (let i = 0; i < w.vertices * 3; i++) if (!Number.isFinite(w.position[i])) expect.fail(`position ${i}`);
-      for (let i = 0; i < w.vertices; i++) expect(Math.hypot(w.normal[i * 3]!, w.normal[i * 3 + 1]!, w.normal[i * 3 + 2]!)).toBeCloseTo(1, 3);
+      for (let i = 0; i < w.vertices; i++) expect(unit(Math.hypot(w.normal[i * 3]!, w.normal[i * 3 + 1]!, w.normal[i * 3 + 2]!))).toBeCloseTo(1, 3);
       for (let t = 0; t < w.triangles; t++) {
         const [a, b, c] = [w.index[t * 3]!, w.index[t * 3 + 1]!, w.index[t * 3 + 2]!];
         const e = (i: number, k: number): number => w.position[i * 3 + k]! - w.position[a * 3 + k]!;
@@ -62,7 +66,7 @@ describe('hamlet edge mesh', () => {
           expect(w.vertices).toBeLessThanOrEqual(MAX_EDGE_VERTICES * 0.8);
           expect(w.triangles).toBeLessThanOrEqual(MAX_EDGE_TRIANGLES * 0.8);
           for (let v = 0; v < w.vertices; v++) {
-            const length = Math.hypot(w.normal[v * 3]!, w.normal[v * 3 + 1]!, w.normal[v * 3 + 2]!);
+            const length = unit(Math.hypot(w.normal[v * 3]!, w.normal[v * 3 + 1]!, w.normal[v * 3 + 2]!));
             if (!Number.isFinite(w.position[v * 3]) || Math.abs(length - 1) > 1e-3) expect.fail(`vertex ${v} of chunk ${i}`);
           }
         }

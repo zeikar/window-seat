@@ -4,6 +4,7 @@ import { hash01 } from '../sim/random';
 import { COAST_PART_SIZE, HARBOUR_LIGHT_M, LIGHTHOUSE_LIGHT_M, WHARF_RAMP_M, type CoastPartKind } from '../world/coastFeatures';
 import { BLOCK_COPING_U, type KawaraBand, kawaraBandV } from './bake';
 import { houseBand, houseCell, type HouseCell, housePaint, type HousePaint, WALL_REPEAT_M, WALL_STOREY_M } from './houseAtlas';
+import { SNOW_MARK } from './snow';
 import { beam, roofSlab, ShapeBuilder, type V3 } from './villages';
 
 /*
@@ -31,10 +32,10 @@ export function paintUv(paint: Paint): readonly [number, number] {
   return housePaint(paint);
 }
 
-/** A flat face of one colour. */
-export function face(b: ShapeBuilder, points: readonly V3[], paint: Paint, facing: V3): void {
+/** A flat face of one colour. `edge`: a roof's upright one, which carries snow (snow.ts). */
+export function face(b: ShapeBuilder, points: readonly V3[], paint: Paint, facing: V3, edge = false): void {
   const uv = paintUv(paint);
-  b.face(points, points.map(() => uv), facing);
+  b.face(points, points.map(() => uv), facing, edge ? SNOW_MARK.edge : 1);
 }
 
 /** A box over [x0, x1] × [z0, z1] from y0 to y1, its sides leaning in by `batter` at the top, without its underside. */
@@ -110,8 +111,8 @@ function shed(): BufferGeometry {
     const low = eave - 0.16;
     face(b, [[-ex, low, s * ez], [ex, low, s * ez], [ex, height, 0], [-ex, height, 0]], 'capTinRed', [0, 1, 0]);
     face(b, [[-ex, low - 0.1, s * ez], [ex, low - 0.1, s * ez], [ex, height - 0.1, 0], [-ex, height - 0.1, 0]], 'woodDark', [0, -1, 0]);
-    face(b, [[-ex, low - 0.1, s * ez], [ex, low - 0.1, s * ez], [ex, low, s * ez], [-ex, low, s * ez]], 'woodDark', [0, 0, s]);
-    for (const e of [-1, 1]) face(b, [[e * ex, low - 0.1, s * ez], [e * ex, low, s * ez], [e * ex, height, 0], [e * ex, height - 0.1, 0]], 'woodDark', [e, 0, 0]);
+    face(b, [[-ex, low - 0.1, s * ez], [ex, low - 0.1, s * ez], [ex, low, s * ez], [-ex, low, s * ez]], 'woodDark', [0, 0, s], true);
+    for (const e of [-1, 1]) face(b, [[e * ex, low - 0.1, s * ez], [e * ex, low, s * ez], [e * ex, height, 0], [e * ex, height - 0.1, 0]], 'woodDark', [e, 0, 0], true);
   }
   // Boxes and a float or two beside it.
   box(b, 3, 3.9, hz + 0.2, hz + 0.8, 0, 0.42, 'washWhite');
@@ -474,8 +475,8 @@ function harbourShed(): BufferGeometry {
     face(b, [[s * hx, eave, -hz], [s * hx, eave, hz], [s * hx, ridge - 0.08, 0]], 'washWhite', [s, 0, 0]);
     const [ex, ez, low] = [hx + 0.4, hz + 0.5, eave - 0.22];
     face(b, [[-ex, low, s * ez], [ex, low, s * ez], [ex, ridge, 0], [-ex, ridge, 0]], 'capTinBlue', [0, 1, 0]);
-    face(b, [[-ex, low - 0.12, s * ez], [ex, low - 0.12, s * ez], [ex, low, s * ez], [-ex, low, s * ez]], 'white', [0, 0, s]);
-    for (const e of [-1, 1]) face(b, [[e * ex, low - 0.12, s * ez], [e * ex, low, s * ez], [e * ex, ridge, 0], [e * ex, ridge - 0.12, 0]], 'white', [e, 0, 0]);
+    face(b, [[-ex, low - 0.12, s * ez], [ex, low - 0.12, s * ez], [ex, low, s * ez], [-ex, low, s * ez]], 'white', [0, 0, s], true);
+    for (const e of [-1, 1]) face(b, [[e * ex, low - 0.12, s * ez], [e * ex, low, s * ez], [e * ex, ridge, 0], [e * ex, ridge - 0.12, 0]], 'white', [e, 0, 0], true);
     // The seams of the sheet, a rib to every two metres.
     for (let x = -ex + 1; x < ex; x += 2) face(b, [[x, low + 0.03, s * ez], [x + 0.14, low + 0.03, s * ez], [x + 0.14, ridge + 0.03, 0], [x, ridge + 0.03, 0]], 'tin', [0, 1, 0]);
   }

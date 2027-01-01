@@ -86,8 +86,12 @@ export function raggedBand(w: TrimWriter, on: Ground, s0: number, s1: number, t0
 /** Grass and weeds are lit as the tufts they are, from above and before. */
 const LEAF_LIGHT: V3 = [0, 0.8, 0.6];
 
+/** In winter it lies under the snow (#368): its rolls are dealt as ever, so that all about it stays as it is. */
+const covered = (): void => {};
+
 /** A tuft of grass out of (x, lateral), `high` (m): its blades out of one foot, bent out to both sides, the tall ones behind and in the light; in half the pieces where nobody looks. */
 export function tuft(w: TrimWriter, x: number, y: number, lateral: number, high: number, near: boolean, rng: Random): void {
+  const lay = w.planted === 'bare' ? covered : flat;
   const n = near ? 7 : 4;
   for (let i = 0; i < n; i++) {
     const t = ((i + 0.5) / n) * 2 - 1 + rng.range(-0.12, 0.12);
@@ -98,30 +102,31 @@ export function tuft(w: TrimWriter, x: number, y: number, lateral: number, high:
     const z = -lateral + 0.012 * (i % 3);
     const cell = (['bladeDark', 'blade', 'bladeTip', 'blade'] as const)[(i * 3 + (rng.next() < 0.3 ? 1 : 0)) % 4]!;
     if (!near) {
-      flat(w, [[foot - half, y, z], [foot + half, y, z], [tip, y + h, z], [tip, y + h, z]], cell, FRONT, LEAF_LIGHT);
+      lay(w, [[foot - half, y, z], [foot + half, y, z], [tip, y + h, z], [tip, y + h, z]], cell, FRONT, LEAF_LIGHT);
       continue;
     }
-    flat(w, [[foot - half, y, z], [foot + half, y, z], [bend + half * 0.85, y + h * 0.62, z], [bend - half * 0.85, y + h * 0.62, z]], cell, FRONT, LEAF_LIGHT);
-    flat(w, [[bend - half * 0.85, y + h * 0.62, z], [bend + half * 0.85, y + h * 0.62, z], [tip, y + h * 0.95, z], [tip, y + h * 0.95, z]], cell, FRONT, LEAF_LIGHT);
+    lay(w, [[foot - half, y, z], [foot + half, y, z], [bend + half * 0.85, y + h * 0.62, z], [bend - half * 0.85, y + h * 0.62, z]], cell, FRONT, LEAF_LIGHT);
+    lay(w, [[bend - half * 0.85, y + h * 0.62, z], [bend + half * 0.85, y + h * 0.62, z], [tip, y + h * 0.95, z], [tip, y + h * 0.95, z]], cell, FRONT, LEAF_LIGHT);
   }
 }
 
 /** A weed of broad leaves close to the ground, with a dandelion or two over it where it has one. */
 export function herb(w: TrimWriter, x: number, y: number, lateral: number, wide: number, flower: boolean, rng: Random): void {
+  const lay = w.planted === 'bare' ? covered : flat;
   const z = -lateral;
   for (const [i, turn] of [-1.25, 1.2, -0.7, 0.72, 0.05].entries()) {
     const long = wide * 0.5 * rng.range(0.8, 1.05);
     const [s, c] = [Math.sin(turn), Math.cos(turn) * 0.75];
     const at = (along: number, out: number): V3 => [x + s * long * along + c * long * out, y + 0.004 + Math.max(c * long * along - s * long * out * 0.6, 0), z + 0.01 * i];
-    flat(w, [at(0, 0), at(0.55, 0.22), at(1, 0), at(0.55, -0.22)], (['bladeDark', 'bladeDark', 'blade', 'blade', 'bladeTip'] as const)[i]!, FRONT, LEAF_LIGHT);
+    lay(w, [at(0, 0), at(0.55, 0.22), at(1, 0), at(0.55, -0.22)], (['bladeDark', 'bladeDark', 'blade', 'blade', 'bladeTip'] as const)[i]!, FRONT, LEAF_LIGHT);
   }
   if (!flower) return;
   for (const [dx, h] of [[-0.12, 0.62], [0.16, 0.8]] as const) {
     const [fx, fy, r] = [x + dx * wide, y + h * wide * 0.75, 0.022];
-    flat(w, [[x - 0.004, y, z], [x + 0.004, y, z], [fx + 0.004, fy, z], [fx - 0.004, fy, z]], 'blade', FRONT, LEAF_LIGHT);
+    lay(w, [[x - 0.004, y, z], [x + 0.004, y, z], [fx + 0.004, fy, z], [fx - 0.004, fy, z]], 'blade', FRONT, LEAF_LIGHT);
     const c = Array.from({ length: 6 }, (_, k): V3 => [fx + Math.cos((k * Math.PI) / 3) * r, fy + Math.sin((k * Math.PI) / 3) * r * 0.75, z + 0.05]);
-    flat(w, [c[0]!, c[1]!, c[2]!, c[3]!], 'dandelion', FRONT, LEAF_LIGHT);
-    flat(w, [c[3]!, c[4]!, c[5]!, c[0]!], 'dandelion', FRONT, LEAF_LIGHT);
+    lay(w, [c[0]!, c[1]!, c[2]!, c[3]!], 'dandelion', FRONT, LEAF_LIGHT);
+    lay(w, [c[3]!, c[4]!, c[5]!, c[0]!], 'dandelion', FRONT, LEAF_LIGHT);
   }
 }
 
