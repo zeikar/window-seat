@@ -35,7 +35,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { createSkies, hourShare, mixHours, mixSkiesInto, type Skies } from './render/hours';
+import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, type Skies } from './render/hours';
 import { LiveHour } from './render/LiveHour';
 import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
@@ -118,7 +118,7 @@ const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), dis
 // the sky share them; its table is drawn once the renderer exists.
 const hourAt = (t: number): Skies => mixSkiesInto(HOURS.golden, HOURS.day, t, createSkies(HOURS.golden));
 const firstHour = share === null ? dayHours[startHour]! : hourAt(share);
-const look = createLook(mixHours(firstHour.clear, firstHour.rainy, weather.overcast));
+const look = createLook(closeOverInto(firstHour, weather.overcast, createHour(firstHour.clear)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the

@@ -1,5 +1,5 @@
 import type { Palette } from '../palette';
-import { HANDOVER } from '../config';
+import { HANDOVER, LAMPS_UNDER_CLOUD } from '../config';
 
 // An hour part of the way to another: two whole entries of the palette mixed field by field, a
 // colour channel by channel, a number straight. The clouds' shapes stay (render/cloudPaint.ts), so
@@ -251,6 +251,21 @@ export function createSkies(hour: Hour): SkiesBuffer {
 export function mixSkiesInto(a: Hour, b: Hour, t: number, out: SkiesBuffer): SkiesBuffer {
   mixHoursInto(clearOf(a), clearOf(b), t, out.clear);
   mixHoursInto(rainyOf(a), rainyOf(b), t, out.rainy);
+  return out;
+}
+
+/**
+ * Write an hour whose sky is `cover` (0–1) closed over into `out`: that far from the clear one to the rainy. Only the lamps,
+ * and the light they cast, wait until about half the sky is gone (#347): nobody lights a lamp in the sun because a shower is on its way.
+ * Allocates nothing.
+ */
+export function closeOverInto(hour: Hour, cover: number, out: HourBuffer): HourBuffer {
+  const clear = clearOf(hour);
+  const rainy = rainyOf(hour);
+  mixHoursInto(clear, rainy, cover, out);
+  const dark = smoothstep(LAMPS_UNDER_CLOUD.from, LAMPS_UNDER_CLOUD.to, cover);
+  out.lampsOn = mixNumber(clear.lampsOn, rainy.lampsOn, dark);
+  out.lampPool = mixNumber(clear.lampPool, rainy.lampPool, dark);
   return out;
 }
 
