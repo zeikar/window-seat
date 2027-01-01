@@ -12,7 +12,7 @@ import {
   type IUniform,
 } from 'three';
 import { BLADE_SHAPES, EDGE_LIGHT, GRASS, GRASS_CREEP_M, LAND_SWELL, LEVEE_HEIGHT_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, POTATOES, RICE, RIVER_VALLEY_LEVEL_FROM_M, RIVER_VALLEY_LEVEL_TO_M, RIVER_VALLEY_SIDE_M, SEASON_FIELDS, WIND, WIND_WAVES } from '../../config';
-import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN, RICE_TONES, RIPE_TONES } from '../../materials';
+import { BEAN_GREEN, BLADES, LAND_FORM, POTATO_GREEN, RICE_TONES, RIPE_HOLD, RIPE_TONES } from '../../materials';
 import { hash } from '../../sim/random';
 import type { Season } from '../../sim/season';
 import { dryCrop } from '../../world/crops';
@@ -767,6 +767,8 @@ void main() {
   level = clamp(level + vForm * shadow, 0.0, 1.0);
   float occlusion = mix(look.z, 1.0, t) * (1.0 + GRASS_TONE * vForm);
   vec3 light = (mix(uShadowTint, uSunColor, level) + uAmbient) * occlusion;
+  // Ripe, it keeps its own gold, as the ground's does (materials.ts, RIPE_HOLD).
+  if (rice && !beans && uFieldSeason.y > 0.0) light = mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), RIPE_HOLD); // palette-guard: not a colour
   // A low sun's long shadows lie deep over the open land.
   light *= 1.0 - uEdgeLight * ${EDGE_LIGHT.landShade.toFixed(2)} * (1.0 - shadow);
   vec3 color = base * light + (1.0 - level) * uShadowLift * uShadowTint;
@@ -1011,6 +1013,7 @@ const GRASS_DEFINES: Record<string, string> = {
   ALONG_LOOSE: `vec2(${RICE.along.looseM.map(glslFloat).join(', ')})`,
   RICE_DEEP: `vec3(${RICE_TONES[0].map(glslFloat).join(', ')})`,
   RICE_LIT: `vec3(${RICE_TONES[1].map(glslFloat).join(', ')})`,
+  RIPE_HOLD: glslFloat(RIPE_HOLD),
   RIPE_DEEP: `vec3(${RIPE_TONES[0].map(glslFloat).join(', ')})`,
   RIPE_LIT: `vec3(${RIPE_TONES[1].map(glslFloat).join(', ')})`,
   RICE_FROM: glslFloat(LEVEE_WIDTH_M + RICE_INSET_M),

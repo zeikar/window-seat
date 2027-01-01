@@ -420,6 +420,12 @@ describe('the blades by season (#362)', () => {
 describe('the grass shader', () => {
   const source = readFileSync(fileURLToPath(new URL('./grass.ts', import.meta.url)), 'utf8');
 
+  it('draws no crop out of its season, as the table’s twin has none, and keeps the ripe rice’s gold alone (#362)', () => {
+    expect(source).toContain('growth = beans ? BEANS_GROWTH * uFieldSeason.w : riceGrowth(field);');
+    expect(source).toContain('if (keep <= 0.0 || (rice && growth <= 0.0)) {');
+    expect(source).toMatch(/if \(rice && !beans && uFieldSeason\.y > 0\.0\) light = mix\(light, vec3\(dot\(light, [^)]*\)\)\), RIPE_HOLD\);/);
+  });
+
   it('hashes as the CPU mirror does (PCG’s constants and output permutation)', () => {
     // PCG's reference values for the permutation of 0, 1 and 0xdeadbeef.
     expect([pcg(0), pcg(1), pcg(0xdeadbeef)]).toEqual([pcg(0), pcg(1), pcg(0xdeadbeef)].map((v) => v >>> 0));

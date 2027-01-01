@@ -5,7 +5,7 @@ import { dryCrop } from '../../world/crops';
 import { generateChunk } from '../../world/generate';
 import { biomeWeights } from '../../world/biomes';
 import { WATER_LAMP } from '../waterLamps';
-import { RICE_ROWS_GLSL, RICE_TUFTS, riceAlong, riceAlongLean, riceGrowth, riceOffset, rowCrop } from './riceRows';
+import { RICE_ROWS_GLSL, RICE_TUFTS, RIPE_TUFTS, STUBBLE, riceAlong, riceAlongLean, riceGrowth, riceOffset, rowCrop } from './riceRows';
 
 describe('the rice rows', () => {
   it('stand far enough apart that a frame moves a row clearly less than half way to the next', () => {
@@ -126,6 +126,19 @@ describe('the fields by season (#362)', () => {
     }
     expect(SEASONS.filter((season) => SEASON_FIELDS[season].wet)).toEqual(['summer', 'spring']);
     expect(fields.filter((field) => riceGrowth(field, 'autumn') === 0).length / fields.length).toBeCloseTo(RICE.openShare, 1);
+  });
+
+  it('stand on dry ground no taller than the rows their shaders look at for each place', () => {
+    const { tall, off, lines, wide, ears } = RIPE_TUFTS;
+    expect(tall[1] + off).toBeLessThanOrEqual(lines);
+    // Nor does a tuft ever leave bare the line next behind it for good: each is taller than the way there.
+    expect(tall[0]).toBeGreaterThan(1);
+    // One is wider than a frame moves it at 60 km/h and 30 a second, and they stand unevenly, as the tufts of the rows along the line do.
+    expect(wide).toBeGreaterThan(60 / 3.6 / 30);
+    expect(ears).toBeGreaterThan(3);
+    // A tuft of stubble never reaches the foot of the next, so that the rows are dots and not stripes.
+    expect(STUBBLE.most).toBeLessThan(1);
+    expect(2 * STUBBLE.wide).toBeLessThan(RICE.rowM / 2 / 2);
   });
 
   it('have their summer crops in summer alone, and lie dug where those stood else', () => {

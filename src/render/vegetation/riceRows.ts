@@ -108,9 +108,6 @@ export const RICE_TUFTS = {
   farM: [40, 62],
 } as const;
 
-/** The ears between a ripe field's tufts on Low (#362), m: one line of them behind the next, and one beside the next. */
-const RICE_EARS = { deepM: 1.7, everyM: 0.16 } as const;
-
 const pair = (of: readonly [number, number]): string => of.map(f).join(', ');
 
 /**
@@ -123,8 +120,6 @@ const pair = (of: readonly [number, number]): string => of.map(f).join(', ');
  * the next row lies, it meets, mirrored in the water, that row's tufts upside down. So each is fixed to its own foot, and passes as a thing that stands
  * there does. Three rows are looked at, the nearest first: two before the place and the one behind it, or, in a full field's rows
  * away from the line, whose tufts hide one another's feet, three before it, and nothing mirrored.
- *
- * `riceEars(place, eye, px)`: how light a ripe field is between its tufts (0-1), its ears standing by the same rule.
  */
 export const RICE_TUFTS_GLSL = /* glsl */ `
 // A row away from the line whose tufts run together: a stroke as wide as they are, and as far as they stand up before the water behind (\`up\`, as a share of the height of the eye).
@@ -140,24 +135,9 @@ vec2 riceStroke(vec2 place, vec2 eye, float high, float field, float growth, flo
   stroke = mix(stroke, (1.4 * wide + 0.7 * abs(over)) * ${f(1 / RICE.rowM)}, smoothstep(${f(0.35 * RICE.rowM)}, ${f(0.7 * RICE.rowM)}, soft));
   return vec2(${f(RICE_TUFTS.merge.cover)} * stroke, 0.4);
 }
-float riceEars(vec2 place, vec2 eye, float px) {
-  float line = place.y * ${f(1 / RICE_EARS.deepM)} + 0.35 * sin(1.3 * place.x) + 0.2 * sin(3.1 * place.x + 1.7);
-  float k = floor(line);
-  float up = line - k;
-  // As upright as the tufts: what the ray passes over nearer the eye.
-  float ear = (place.x - up * ${f(RICE_EARS.deepM)} / eye.y * eye.x) * ${f(1 / RICE_EARS.everyM)};
-  float n = floor(ear);
-  float tall = 0.55 + 0.45 * fract(sin(n * 12.9898 + k * 78.233) * 43758.5453);
-  float s = up / tall;
-  float body = clamp(1.3 - 2.0 * abs(ear - n - 0.5) * (0.6 + 0.7 * s), 0.0, 1.0);
-  float light = s < 1.0 ? s * body : 0.25;
-  return mix(light, 0.4, smoothstep(0.25, 0.7, px * ${f(1 / RICE_EARS.everyM)}));
-}
 vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float growth, float px, float stir) {
   bool along = riceAlong(field);
   bool close = !along && growth > 0.5;
-  // On dry ground nothing is mirrored either.
-  bool upright = close || uFieldSeason.z < 0.5;
   float lean = along ? riceAlongLean(field) : 0.0;
   float deep = along ? ${f(RICE.along.rowM)} : close ? ${f(RICE_TUFTS.deepM[1])} : ${f(RICE_TUFTS.deepM[0])};
   float cell = along ? ${f(RICE_TUFTS.along.everyM)} : ${f(RICE.rowM)};
@@ -205,7 +185,7 @@ vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float g
     x -= stands.x + (other * 2.0 - 1.0) * ${f(RICE_TUFTS.aside)};
     float z = high * t - min(0.1 * x * x / foot, 0.05);
     vec2 inside = min(stands, size - stands);
-    if (min(inside.x, inside.y) < uLeveeWidth + 0.15 || (upright && z < 0.0)) continue;
+    if (min(inside.x, inside.y) < uLeveeWidth + 0.15 || (close && z < 0.0)) continue;
     // None on the levees, nor taller than the water behind it, seen from the eye, reaches.
     vec2 past = stands - place + eye;
     vec2 water = (mix(stands, size - stands, step(0.0, past)) - uLeveeWidth) / max(abs(past), 1e-3);
@@ -238,6 +218,97 @@ vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float g
     if (cover > 0.98) break;
   }
   return mix(vec2(cover, light / max(cover, 1e-3)), together, merged);
+}
+`;
+
+/**
+ * What the harvest left (#362), on every preset: `everyM` along a row a tuft of straw, each so `tall` and `wide` to either side (m), and between two rows a weaker one. None
+ * hides more than `most` of the way to the next one's foot, so that they stay dots in a row; and where those would lie fewer pixels apart than `px` (from, to) they pass into their average.
+ */
+export const STUBBLE = { everyM: 0.74, tall: 0.26, wide: 0.16, most: 0.75, px: [2.2, 1.1] } as const;
+/**
+ * The ripe rice as Low paints it, which has no blades (#362): a closed field of bowed tufts, one line of them before the next, `deep` of its distance out apart, so
+ * that they lie as close on the screen near by as far off. Each is `wide` (m), crowded and thinned along the line as the rows along it are (`along` above), up to `off` lines
+ * behind its own and as many lines tall as between the two numbers of `tall`, of which the shader looks at `lines`. It has so many `ears`, each ending in a point, the outer ones
+ * by `bow` of its height lower. Where the ears, and then the lines, are too fine for the pixels (`earPx`, `px`: how many to one, from and to) they pass into their average, `even`.
+ */
+export const RIPE_TUFTS = { wide: 0.95, deep: 0.055, off: 0.6, tall: [1.5, 2.4], lines: 3, ears: 6, bow: 0.3, earPx: [2.6, 1.3], px: [3.2, 1.6], even: 0.55 } as const;
+
+/**
+ * What stands on a paddy's dry ground (#362), by the same rule as {@link RICE_TUFTS_GLSL}'s: drawn where it would hide the ground if it stood there, fixed to its own foot.
+ * - `riceStubble(place, eye, high, field, px)`: how much of the ground a tuft of stubble covers (0-1), and how light it is there;
+ * - `ripeRice(place, out, size, eye, high, px)`: how light a field of ripe rice is, from the shade between its stems (0) to an ear in the light (1); `out` is how far out from the line the place is.
+ */
+export const DRY_ROWS_GLSL = /* glsl */ `
+float dryHash(vec2 at) {
+  return fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453);
+}
+vec2 riceStubble(vec2 place, vec2 eye, float high, float field, float px) {
+  bool along = riceAlong(field);
+  // How far apart in depth one tuft is from the next that is seen behind it.
+  float deep = along ? ${f(RICE.along.rowM / 2)} : ${f(STUBBLE.everyM)};
+  float lean = along ? riceAlongLean(field) : 0.0;
+  float from = (place.y - lean * place.x) / deep;
+  float k = floor(from);
+  // How much of the way to the next one's foot it hides.
+  float reach = min(${f(STUBBLE.tall)} * eye.y / (high * deep), ${f(STUBBLE.most)});
+  float x = place.x - (from - k) * deep / eye.y * eye.x;
+  float cell = along ? ${f(STUBBLE.everyM)} : ${f(RICE.rowM / 2)};
+  float moved = along ? 0.618 * k + ${f(RICE_TUFTS.along.sway[0])} * sin(${f(RICE_TUFTS.along.sway[1])} * x + 2.4 * k) : riceOffset(k * deep, field);
+  float n = floor((x - moved) / cell);
+  float roll = dryHash(vec2(n, k));
+  // Every second row is the weaker, so that the strong ones stay as far apart as the rice's.
+  float weak = step(0.25, fract(0.5 * (along ? k : n)));
+  float wide = ${f(STUBBLE.wide)} * (1.0 - 0.3 * weak);
+  float off = abs(x - moved - (n + 0.5) * cell - 0.2 * (roll - 0.5));
+  float s = (from - k) / (reach * (0.6 + 0.4 * fract(7.0 * roll)));
+  // A little wider at its ragged top; here and there one is missing.
+  float one = clamp((wide * (0.7 + 0.5 * s) - off) / px + 0.5, 0.0, 1.0) * clamp((1.0 - s) * 4.0, 0.0, 1.0) * step(0.1 + 0.25 * weak, fract(31.0 * roll));
+  // Too close to tell apart, they are one line, and then a breath over the ground.
+  float even = 1.4 * ${f(STUBBLE.wide)} / cell * reach;
+  float line = along ? even : mix(clamp((wide - off) / px + 0.5, 0.0, 1.0) * reach * (1.0 - 0.5 * weak), even, smoothstep(0.15, 0.4, px / cell));
+  return vec2(mix(line, one * (1.0 - 0.35 * weak), smoothstep(${pair([STUBBLE.px[1], STUBBLE.px[0]])}, deep * high / (eye.y * px))), 0.45 + 0.65 * min(s, 1.0));
+}
+float ripeRice(vec2 place, float out0, vec2 size, vec2 eye, float high, float px) {
+  float line = log(out0) * ${f(1 / RIPE_TUFTS.deep)};
+  // How well its ears are seen each for itself.
+  float thick = ${f(RIPE_TUFTS.wide / RIPE_TUFTS.ears)} / px;
+  float fine = smoothstep(${pair([RIPE_TUFTS.earPx[1], RIPE_TUFTS.earPx[0]])}, thick);
+  // How many pixels high a line is.
+  float rise = ${f(RIPE_TUFTS.deep)} * high / px;
+  // Where no tuft stands before it, the shade between the stems.
+  float light = 0.24;
+  // The lines whose tufts reach up before the place, the nearest to the eye last.
+  for (int i = 0; i < ${RIPE_TUFTS.lines}; i++) {
+    float k = floor(line) - float(i);
+    float back = out0 - exp(k * ${f(RIPE_TUFTS.deep)});
+    // At the field's near side stands none before the first.
+    if (place.y - back < uLeveeWidth) continue;
+    // Crowded here and thinned out there (RICE_TUFTS.along), each a little before or behind its line.
+    float x = place.x - back / eye.y * eye.x;
+    x = (x + ${f(RICE_TUFTS.along.sway[0])} * sin(${f(RICE_TUFTS.along.sway[1])} * x + 2.4 * k)) * ${f(1 / RIPE_TUFTS.wide)} + 0.618 * k;
+    float n = floor(x);
+    float roll = dryHash(vec2(n, k));
+    float up = line - k - ${f(RIPE_TUFTS.off)} * fract(29.0 * roll);
+    if (up < 0.0) continue;
+    float tall = mix(${pair(RIPE_TUFTS.tall)}, fract(13.0 * roll));
+    float s = up / tall;
+    // Its ears spring from one foot and fall outwards, the whole of it leaning a little.
+    float u = (x - n - 0.5) * 2.0 - 0.5 * (roll - 0.5) * s;
+    float fan = u / (0.72 + 0.4 * s * s);
+    float ear = (fan * 0.5 + 0.5) * ${f(RIPE_TUFTS.ears)};
+    float own = dryHash(vec2(floor(ear), 7.0 * n + k));
+    float across = abs(fract(ear) - 0.5);
+    float top = tall * (1.0 - ${f(RIPE_TUFTS.bow)} * fan * fan - 0.4 * own * fine);
+    float tip = up / top;
+    if (abs(fan) > 1.0 || tip > 1.0) continue;
+    // Each ends in a point, its edges as soft as a pixel.
+    float ends = min((1.0 - tip) * top * rise, mix(1e3, ((1.0 - tip) * 1.25 - across) * thick + 0.5, fine));
+    // Dark at the foot, and the lighter the nearer to the ear, each ear in the light along its middle.
+    float strand = mix(0.5, 1.0 - 2.0 * across, fine);
+    light = mix(light, mix(0.24, 0.72 + 0.4 * (strand - 0.5) + 0.3 * (own - 0.5) * fine + 0.2 * (roll - 0.5), smoothstep(0.1, 0.75, tip)), clamp(ends, 0.0, 1.0));
+  }
+  return mix(${f(RIPE_TUFTS.even)}, light, smoothstep(${pair([RIPE_TUFTS.px[1], RIPE_TUFTS.px[0]])}, rise));
 }
 `;
 

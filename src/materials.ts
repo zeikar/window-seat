@@ -491,17 +491,12 @@ export type WaterKey = keyof typeof WATERS;
  * `line`, how strong its painted tufts are on it (render/vegetation/riceRows.ts, RICE_TUFTS), and their average where they are too small to
  * draw, which is gone between `fadeM` out (m, lateral). `shade`: how much of the water their shade
  * and stems hide in a full field; `mirrored`: how dark the rows stand in the water at their own feet.
- * Out of summer (#362): `ripe`, a ripe field on dry ground, its tufts on Low as large as growth `broad` would have them; `cut`, what the harvest left, from Medium up
- * in tufts `closer` set by so much; and `low`: how many times faster than it grows a field younger than any of summer's loses size on Low, down to the stubble.
+ * `low`: how many times faster than it grows a field younger than any of summer's, as spring's are (#362), loses size on Low.
  */
 export const PADDY_ROWS = {
   young: { wide: 0.16, far: 0.22, tint: 0.05, line: 1 },
   full: { wide: 0.34, far: 0.8, tint: 0.3, line: 0.85 },
-  ripe: { wide: 0.4, far: 0.9, tint: 0.3, line: 0.85 },
-  cut: { wide: 0.2, far: 0.15, tint: 0.15, line: 0.85 },
   low: 4,
-  broad: 2.2,
-  closer: 2.2,
   fadeM: [30, 60],
   shade: 0.62,
   mirrored: 0.22,
@@ -796,6 +791,8 @@ export const BLADES = {
 export const RICE_TONES = [[0.74, 0.88, 0.96], [1.24, 1.08, 0.66]] as const;
 /** And those of a ripe field (#362), over the season's gold: a little deeper or paler, and no greener. */
 export const RIPE_TONES = [[0.94, 0.92, 0.9], [1.06, 1.06, 1.04]] as const;
+/** How far a ripe field keeps its own gold (0-1), lit by how bright the light is and not by its colour: blue moonlight turned it olive, and a low sun brown. */
+export const RIPE_HOLD = 0.75;
 /** The soybeans' green against the rice's of the hour, whose blades and field they are painted from: deeper and cooler (#223). */
 export const BEAN_GREEN = [0.42, 0.7, 0.72] as const;
 /** And the sweet potatoes' (#238): deeper, their young leaves reddish. */
