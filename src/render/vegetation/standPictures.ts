@@ -33,9 +33,9 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   boughShade: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
   palm: { up: [0, 0.62, 1], half: [0.46, 1, 0.67] },
   mixedWall: { up: [0, 0.77, 1], half: [0.98, 0.98, 0.31] },
-  oak: { up: [0, 0.44, 1], half: [0.1, 0.97, 0.9] },
-  sapling: { up: [0, 0.38, 0.99], half: [0.55, 1.04, 0.42] },
-  brush: { up: [0, 0.44, 0.91], half: [0.94, 0.97, 0.57] },
+  oak: { up: [0, 0.4, 1], half: [0.1, 0.95, 0.94] },
+  sapling: { up: [0, 0.4, 0.99], half: [0.06, 1.04, 0.81] },
+  brush: { up: [0, 0.72, 0.9], half: [0.96, 0.97, 0.64] },
 };
 
 /** Where a trunk `w` thick at its foot goes into the ground: roots running out from it to either side, unevenly, and a tuft of leaves, `tone` light, against it. `root` is their paint. */

@@ -134,6 +134,7 @@ The guard reads the table below, so keep to this format:
     low where it ends and its plants with it (src/world/cutting.test.ts), each river its own
     mix, its stones and plants on the valley's ground, and the step beside a weir overgrown on Low
     too (#332, src/world/riverside.test.ts), the reeds in upright canes of differing height
+    the bright wood's depth in ranks of trunks before a haze that is light in places alone (#351),
     and a plantation's depth lit in a few openings of uneven height over uneven ground (#352,
     src/render/vegetation/treePictures.test.ts), its light under the verge's at every hour
     (src/palette.test.ts), and no sliver in the valley's mesh, which would

@@ -3329,7 +3329,7 @@ export const WOOD_CARDS = {
   mixedWall: { wide: 1.25, heightM: [13.5, 17], dark: [2.2, 0.24] },
   oak: { wide: 0.95, heightM: [11, 16], dark: [3, 0.66] },
   sapling: { wide: 0.95, heightM: [3.2, 6], dark: [1.5, 0.7] },
-  brush: { wide: 1.7, heightM: [1.1, 2.3], dark: [1.1, 0.5] },
+  brush: { wide: 1.7, heightM: [1.1, 2.3], dark: [1.1, 0.42] },
   // The palm in a station's yard (world/forecourt.ts), whole on one.
   palm: { wide: 0.8, heightM: [5, 6.8], dark: [1.2, 0.62] },
 } as const;
@@ -3401,9 +3401,9 @@ export const WOOD_WALLS = {
  * draw together in clumps some `clumpM` apart, each `pull` of the way to its middle along the line, and a clump is of one height (`tall`, times its
  * trees' own, the lower the farther from its middle) and mostly of one kind: of cedar in the share `cedar` of them, in a cedar parcel and in a
  * broadleaved one. An `open` share of them is an opening instead, with only low trees in it. Within `edgeM` of its near edge its broadleaves are the tall ones (WOOD_CARDS, oak).
- * The sun's shadow falls on those as it does `clearM` from them (m), past their neighbours'. Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
+ * The sun's shadow falls on those as it does `clearM` from them (m), past their neighbours', and at a low sun on the brush and young trees at their feet `underM` farther off than elsewhere. Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
  */
-export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, endsM: 15, wallInM: 2.2 } as const;
+export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, underM: 16, endsM: 15, wallInM: 2.2 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
 /**
