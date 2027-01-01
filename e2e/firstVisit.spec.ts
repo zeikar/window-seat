@@ -159,7 +159,7 @@ const sign = (page: Page) =>
   page.evaluate(() => {
     const line = document.getElementById('setting-off')!;
     if (!line.getClientRects().length) return null;
-    return { opacity: Number(getComputedStyle(line).opacity), train: new DOMMatrix(getComputedStyle(line, '::after').transform).e, title: document.querySelector('#first h1')!.getBoundingClientRect().y };
+    return { opacity: Number(getComputedStyle(line).opacity), train: new DOMMatrix(getComputedStyle(line, '::after').transform).e };
   });
 /** The same at a time (ms) from the page's first paint, whatever the machine takes. */
 const signAt = async (page: Page, ms: number) => {
@@ -194,12 +194,22 @@ test.describe('at 640×360', () => {
     // A page kept busy moves neither but by these two.
     const moved = await page.evaluate(() => [...new Set(document.getAnimations().flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))]);
     expect(moved.filter((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name)).sort()).toEqual(['opacity', 'transform']);
-    // A picture within the second finds none, and the words stand where they did.
+    // A picture within the second finds none.
     const [before, early, later] = [await signAt(page, 990), await signAt(page, 2400), await signAt(page, 3400)];
     expect(before.opacity).toBe(0);
     expect([early.opacity, later.opacity]).toEqual([1, 1]);
     expect(later.train).toBeGreaterThan(early.train + 20);
-    expect(later.title).toBe(before.title);
+    // It takes no room: the words stand the same when it goes.
+    const shift = await page.evaluate(() => {
+      const line = document.getElementById('setting-off')!;
+      const title = () => document.querySelector('#first h1')!.getBoundingClientRect().y;
+      const beside = title();
+      line.style.display = 'none';
+      const alone = title();
+      line.style.display = '';
+      return alone - beside;
+    });
+    expect(shift).toBe(0);
 
     letRide();
     await pictured(page);
