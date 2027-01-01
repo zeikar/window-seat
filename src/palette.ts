@@ -316,6 +316,17 @@ export interface Palette {
   readonly cloudCover: number;
   /** How far the small torn clouds are there (0–1; config.ts, CLOUD_LANES). */
   readonly cloudTorn: number;
+  /** How far the towers and the banks are there (0–1), and the wisps: all of them in every hour of summer, for a season to take out (#363). Without heaps none stands in the sky or in the water, not even a ride's first. */
+  readonly cloudHeaps: number;
+  readonly cloudWisps: number;
+  /**
+   * The high streaks a season has in their place (config.ts, STREAK_LANES; none in summer): how many (0–1, one after another), how much higher
+   * than in their lanes they lie (deg), how soft they are (0: brushed, with an edge; 1: as veils), and how steeply they rise to the right (the rise over the run).
+   */
+  readonly cloudStreaks: number;
+  readonly cloudLift: number;
+  readonly cloudSoft: number;
+  readonly cloudSlant: number;
   /** How deep the clouds' shadows lie on the land (0–1; render/light/cloudShadows.ts): 0 where no sun casts any. */
   readonly cloudShadow: number;
 }
@@ -457,6 +468,12 @@ export const GOLDEN_HOUR: Palette = {
   paneSky: 0xffffff,
   cloudCover: 0,
   cloudTorn: 1,
+  cloudHeaps: 1,
+  cloudWisps: 1,
+  cloudStreaks: 0,
+  cloudLift: 0,
+  cloudSoft: 0,
+  cloudSlant: 0,
   cloudShadow: 0.7,
 };
 
@@ -2109,6 +2126,9 @@ export const FOREST = {
 /** What a season may have otherwise in an hour's entry. Not where the sun stands, nor whose light it is or how far the sky is closed: the day's way and the weather's rest on those. */
 export type SeasonHour = Partial<Omit<Palette, 'sunElevationDeg' | 'sunAzimuthDeg' | 'moon' | 'cloudCover'>>;
 
+/** What clouds stand in a clear sky. Its own entry alone says it, for a sky that closes over as well (render/hours.ts, closeOverInto). */
+export type ClearSky = 'cloudHeaps' | 'cloudWisps' | 'cloudStreaks' | 'cloudLift' | 'cloudSoft' | 'cloudSlant';
+
 /** The ground's own colours that go by the season: the verge's two tints (LAND.verge), a wood's floor (FOREST.floor), a garden's soil and its rows (LAND). */
 export interface GroundPaint {
   readonly verge: readonly [number, number];
@@ -2119,7 +2139,7 @@ export interface GroundPaint {
 
 export interface SeasonColours {
   /** By hour, in the clear and under a closed sky. */
-  readonly hours?: { readonly [hour in 'day' | 'golden' | 'dusk' | 'night']?: { readonly clear?: SeasonHour; readonly rainy?: SeasonHour } };
+  readonly hours?: { readonly [hour in 'day' | 'golden' | 'dusk' | 'night']?: { readonly clear?: SeasonHour; readonly rainy?: Omit<SeasonHour, ClearSky> } };
   readonly ground?: Partial<GroundPaint>;
   /** The trees that turn, in three paints by stand, and those in blossom. */
   readonly leaves?: readonly [number, number, number, number];

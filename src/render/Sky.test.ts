@@ -1,11 +1,11 @@
-import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type InstancedBufferAttribute, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CloudField } from './cloudField';
 import { Sky } from './Sky';
-import { createLook } from './toon';
+import { applyPalette, createLook } from './toon';
 
 const DEG = Math.PI / 180;
 
@@ -113,7 +113,7 @@ describe('Sky', () => {
     const sky = new Sky(look, textures);
     sky.update(0, new PerspectiveCamera(), 0);
     const round = sky.object.children.find((o) => o.name === 'clouds-round') as Mesh<InstancedBufferGeometry>;
-    expect(round.geometry.instanceCount).toBe(new CloudField(1).count);
+    expect(round.geometry.instanceCount).toBe(new CloudField(1).common);
     expect(round.material).toBe(sky.clouds.material);
     const drawn: boolean[][] = [];
     const renderer = { render: () => drawn.push([sky.clouds.visible, round.visible]) } as unknown as WebGLRenderer;
@@ -127,6 +127,33 @@ describe('Sky', () => {
     expect(freed).toEqual([round.geometry]);
     for (const name of Object.keys(round.geometry.attributes)) expect(round.geometry.getAttribute(name), name).not.toBe(sky.clouds.geometry.getAttribute(name));
     expect(round.geometry.index === null || round.geometry.index !== sky.clouds.geometry.index).toBe(true);
+  });
+
+  it('has of heaps and high streaks what the hour has: none of a season’s streaks in summer, and what comes is sent to the GPU as it comes (#363)', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const sky = new Sky(own, textures);
+    const camera = new PerspectiveCamera(50, 16 / 9);
+    const round = sky.object.children.find((o) => o.name === 'clouds-round') as Mesh<InstancedBufferGeometry>;
+    const { common, count } = new CloudField(1);
+    const sent = (): number => (round.geometry.getAttribute('aPlace') as InstancedBufferAttribute).version;
+    const kinds = (): Set<string> => new Set(sky.billboards().map((c) => c.kind));
+    const all = { ...GOLDEN_HOUR, cloudHeaps: 0, cloudStreaks: 0.5, cloudLift: 2, cloudSoft: 0.4, cloudSlant: 0.1 };
+    sky.update(0, camera, 0);
+    expect(round.geometry.instanceCount).toBe(common);
+    expect(kinds()).toEqual(new Set(['tower', 'bank', 'wisp', 'streak']));
+    let last = sent();
+    for (const [hour, instances, here] of [[all, count, ['streak', 'wisp']], [GOLDEN_HOUR, common, ['bank', 'streak', 'tower', 'wisp']]] as const) {
+      applyPalette(own, hour);
+      expect([own.uniforms.uCloudHeaps.value, own.uniforms.uCloudWisps.value, ...own.uniforms.uCloudStreaks.value]).toEqual([hour.cloudHeaps, hour.cloudWisps, hour.cloudStreaks, hour.cloudLift, hour.cloudSoft, hour.cloudSlant]);
+      sky.update(0, camera, 0);
+      expect(round.geometry.instanceCount).toBe(instances);
+      expect([...kinds()].sort()).toEqual(here);
+      expect(sent()).toBeGreaterThan(last);
+      last = sent();
+      // Nothing of it is written again while it stays.
+      sky.update(0, camera, 0);
+      expect(sent()).toBe(last);
+    }
   });
 
   it('is captured under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {

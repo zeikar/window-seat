@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMERA_FOV_DEG, CLOUD_LANES } from '../../config';
 import { CLOUD_PLACE_SIZE, CloudField, turned } from '../cloudField';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG } from '../cloudPaint';
-import { cloudMirrorUniforms, mirrorClouds, MIRRORED_CLOUDS } from './cloudMirror';
+import { CLOUD_MIRROR_GLSL, cloudMirrorUniforms, mirrorClouds, MIRRORED_CLOUDS } from './cloudMirror';
 
 const DEG = Math.PI / 180;
 const TOWERS = CLOUD_LANES.findIndex((lane) => lane.kind === 'tower');
@@ -42,6 +42,25 @@ describe('the clouds in the water', () => {
         expect(height, `${km} km`).toBeCloseTo(want.top - want.bottom, 3);
       }
     }
+  });
+
+  it('are none of them there where a season has no heaps, and back with them (#363)', () => {
+    field.move(5000, 300);
+    point();
+    const there = mirror.uMirroredCloud.value.map((c) => c.clone());
+    field.heaps = false;
+    for (let km = 0; km <= 60; km++) {
+      field.move(km * 1000, km * 60);
+      point();
+      // A width of none, for which the water looks nothing up.
+      for (const c of mirror.uMirroredCloud.value) expect(c.z, `${km} km`).toBe(0);
+    }
+    field.heaps = true;
+    field.move(5000, 300);
+    point();
+    expect(mirror.uMirroredCloud.value).toEqual(there);
+    // And faded with them, in every water.
+    expect(CLOUD_MIRROR_GLSL).toMatch(/over\.a \*= uCloudHeaps;\s*return over;/);
   });
 
   it('lie one over another as the sky draws them, where two overlap', () => {

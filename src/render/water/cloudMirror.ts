@@ -49,7 +49,8 @@ export function mirrorClouds(uniforms: CloudMirrorUniforms, field: CloudField, l
   const cut = uniforms.uMirroredTile.value;
   chosen.fill(-1);
   let last = -Infinity;
-  for (let c = 0; c < MIRRORED_CLOUDS; c++) {
+  // None where a season's sky has no heaps (Palette.cloudHeaps).
+  for (let c = 0; c < MIRRORED_CLOUDS && field.heaps; c++) {
     // The next one out from the last.
     const beyond = last;
     let nearest = -1;
@@ -156,6 +157,7 @@ vec4 mirroredCloud(vec3 r, float wave) {
     over = vec4(mix(over.rgb * over.a, color, t.a), t.a + over.a * (1.0 - t.a));
     over.rgb /= max(over.a, 1e-4);
   }
+  over.a *= uCloudHeaps;
   return over;
 }
 `;

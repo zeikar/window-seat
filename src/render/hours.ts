@@ -1,4 +1,4 @@
-import { SEASON_COLOURS, type Palette, type SeasonColours } from '../palette';
+import { SEASON_COLOURS, type ClearSky, type Palette, type SeasonColours } from '../palette';
 import type { Season } from '../sim/season';
 import { HANDOVER, LAMPS_UNDER_CLOUD } from '../config';
 
@@ -124,8 +124,17 @@ export const HOUR_FIELDS = {
   paneSky: 'colour',
   cloudCover: 'number',
   cloudTorn: 'number',
+  cloudHeaps: 'number',
+  cloudWisps: 'number',
+  cloudStreaks: 'number',
+  cloudLift: 'number',
+  cloudSoft: 'number',
+  cloudSlant: 'number',
   cloudShadow: 'number',
 } as const satisfies Record<keyof Palette, 'colour' | 'number' | 'ramp'>;
+
+/** The fields a sky has from its clear hour alone, however far it is closed over. */
+export const CLEAR_SKY = ['cloudHeaps', 'cloudWisps', 'cloudStreaks', 'cloudLift', 'cloudSoft', 'cloudSlant'] as const satisfies readonly ClearSky[];
 
 /**
  * Two sRGB colours mixed channel by channel, `t` of the way from the first. An evening's gold so
@@ -272,6 +281,7 @@ export function seasonHours(hours: DayHours, season: Season, colours: Readonly<R
 /**
  * Write an hour whose sky is `cover` (0–1) closed over into `out`: that far from the clear one to the rainy. Only the lamps,
  * and the light they cast, wait until about half the sky is gone (#347): nobody lights a lamp in the sun because a shower is on its way.
+ * And what clouds the clear sky has is for its own hour alone to say, as they go: the closed one's never stand among them (#363).
  * Allocates nothing.
  */
 export function closeOverInto(hour: Hour, cover: number, out: HourBuffer): HourBuffer {
@@ -281,6 +291,7 @@ export function closeOverInto(hour: Hour, cover: number, out: HourBuffer): HourB
   const dark = smoothstep(LAMPS_UNDER_CLOUD.from, LAMPS_UNDER_CLOUD.to, cover);
   out.lampsOn = mixNumber(clear.lampsOn, rainy.lampsOn, dark);
   out.lampPool = mixNumber(clear.lampPool, rainy.lampPool, dark);
+  for (let k = 0; k < CLEAR_SKY.length; k++) out[CLEAR_SKY[k]!] = clear[CLEAR_SKY[k]!];
   return out;
 }
 

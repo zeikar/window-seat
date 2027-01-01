@@ -6,7 +6,7 @@ import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
 import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY } from './palette';
-import { HOUR_FIELDS } from './render/hours';
+import { CLEAR_SKY, HOUR_FIELDS } from './render/hours';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -279,6 +279,7 @@ describe('the seasons’ tables', () => {
             if (HOUR_FIELDS[field as keyof typeof HOUR_FIELDS] === 'colour') for (const c of [value].flat()) expect(colour(c), where).toBe(true);
             expect(Array.isArray(value) && value.length, where).toBe(Array.isArray(was) && was.length);
             expect(['sunElevationDeg', 'sunAzimuthDeg', 'moon', 'cloudCover'], where).not.toContain(field);
+            if (sky === 'rainy') expect(CLEAR_SKY, where).not.toContain(field);
           }
         }
       }
@@ -320,6 +321,12 @@ describe('palette', () => {
   it('keeps the sun low, as at golden hour', () => {
     expect(GOLDEN_HOUR.sunElevationDeg).toBeGreaterThan(0);
     expect(GOLDEN_HOUR.sunElevationDeg).toBeLessThan(20);
+  });
+
+  it('has all of summer’s clouds in each of its hours, and nothing of a season’s (#363)', () => {
+    for (const hour of [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) {
+      expect(CLEAR_SKY.map((key) => hour[key])).toEqual([1, 1, 0, 0, 0, 0]);
+    }
   });
 
   it('closes the sky over each hour with the sun where it stood, and nothing left that comes from it', () => {

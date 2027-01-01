@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, SUN_DISC_RADIUS_DEG } from '../config';
+import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CRUISE_SPEED, RAIN_LANES, STREAK_FAN, STREAK_LANES, SUN_DISC_RADIUS_DEG } from '../config';
 import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY } from '../palette';
 import { CLOUD_PLACE_SIZE, CloudField, GAP_LANE, isSoft } from './cloudField';
 import { CLOUD_TEXELS_PER_DEG, CLOUD_TILES, type CloudTile } from './cloudPaint';
@@ -262,6 +262,54 @@ describe('the clouds’ places', () => {
         }
       }
     }
+  });
+
+  it('are without a tower or a bank in a season that has none, the ride’s first too, over an hour’s ride, in the view or out of it (#363)', () => {
+    for (const seed of [7, 11, 4914]) {
+      const field = new CloudField(seed);
+      field.heaps = false;
+      for (let d = 0; d <= HOUR_M; d += 500) {
+        field.look(0, 40, -16, 16, field.move(d, d / CRUISE_SPEED));
+        expect(field.clouds().filter((c) => !isSoft(c.kind)), `seed ${seed}, ${d} m`).toEqual([]);
+        for (let n = 0; n < field.inView; n++) expect(isSoft(CLOUD_TILES[field.view.looks[n * CLOUD_PLACE_SIZE + 2]!]!.kind)).toBe(true);
+      }
+      // They were only not looked at: back in summer they stand where they did.
+      const summers = new CloudField(seed);
+      field.heaps = true;
+      for (const f of [field, summers]) f.look(0, 40, -16, 16, f.move(HOUR_M, 3600));
+      expect(field.clouds()).toEqual(summers.clouds());
+      expect(field.inView).toBe(summers.inView);
+    }
+  });
+
+  it('have a season’s high streaks behind them all, as many as show, slanting or not, and none of them in summer (#363)', () => {
+    for (const lane of STREAK_LANES) expect(360 % lane.pitchDeg).toBe(0);
+    const field = new CloudField(7);
+    expect(field.count - field.common).toBe(STREAK_LANES.reduce((n, lane) => n + 360 / lane.pitchDeg, 0));
+    const first = CLOUD_LANES.length + RAIN_LANES.length;
+    const laneOf = (n: number): number => field.view.places[n * CLOUD_PLACE_SIZE + 3]!;
+    const laid = (): number[] => [...Array(field.inView).keys()].map(laneOf);
+    field.look(0, 40, -16, 16, field.move(500, 0));
+    expect(Math.max(...laid())).toBeLessThan(first);
+    const summers = field.clouds().length;
+    field.streaks = true;
+    for (const [lift, slant] of [[0, 0], [-3, 0.3], [4, -0.2]] as const) {
+      [field.lift, field.slant] = [lift, slant];
+      // They go by themselves: seen by all of what they reach, and none of them lost at the view's edge.
+      for (const high of [6, 16]) {
+        field.look(0, 40, -4, high, true);
+        const lanes = laid();
+        const own = lanes.filter((lane) => lane >= first);
+        expect(own.length, `${lift} ${slant}`).toBeGreaterThan(3);
+        expect(lanes.slice(0, own.length)).toEqual(own);
+        const there = field.clouds().slice(summers);
+        const reaches = (c: Cloud): boolean => Math.abs(c.azimuth) < 40 + c.span / 2 && c.bottom - (Math.abs(slant) * (1 + STREAK_FAN) * c.span) / 2 < high;
+        expect(own.length).toBe(there.filter(reaches).length);
+      }
+    }
+    field.streaks = false;
+    field.look(0, 40, -16, 16, false);
+    expect(Math.max(...laid())).toBeLessThan(first);
   });
 
   it('have the gap drawn after them all while the sky breaks open, and only then (#304)', () => {
