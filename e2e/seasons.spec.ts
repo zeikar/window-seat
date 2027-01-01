@@ -88,6 +88,8 @@ for (const quality of ['low', 'high'] as const)
     expect(seen[turned]!.cover).toBe(1);
     const shown = seen.slice(turned).find(({ cover }) => cover < 1)!;
     expect(shown.drawn).toBeGreaterThan(seen[turned - 1]!.drawn);
+    // And once more: the first of its frames is the slow one, and would take the veil's way out with it.
+    expect(new Set(seen.slice(turned).filter(({ cover }) => cover === 1).map(({ drawn }) => drawn)).size).toBeGreaterThan(1);
     expect(seen.slice(0, turned).every(({ season }) => season === 'summer')).toBe(true);
     expect(seen.slice(turned).every(({ season }) => season === 'autumn')).toBe(true);
     expect(problems).toEqual([]);
@@ -103,8 +105,11 @@ test('paused or under reduced motion another season is there at once', async ({ 
   await page.goto(`${RIDE}&seasons=summer,autumn,winter`);
   await ready(page);
   await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  // Paused on its way, it comes over to its end all the same.
+  expect(await choose('winter')).toEqual({ season: 'summer', covered: true });
   await page.keyboard.press('Space');
-  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  expect(await page.evaluate(() => [window.__windowSeat!.season, window.__windowSeat!.paused])).toEqual(['winter', true]);
   expect(await choose('autumn')).toEqual({ season: 'autumn', covered: false });
   await page.keyboard.press('Space');
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(false);

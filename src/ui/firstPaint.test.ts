@@ -99,6 +99,20 @@ describe('another picture under the veil (#364)', () => {
     expect(done.at(-1)).toBe('summer');
   });
 
+  it('leaves off for good where the picture is lost before it is drawn: what comes after has a veil of its own', async () => {
+    const { fades, done, paint, turn, end, draw } = passed();
+    turn('autumn');
+    await end();
+    paint.lost();
+    paint.pass(true);
+    turn('winter');
+    // The first one's picture comes after all, as the second covers.
+    await draw();
+    expect([fades.map(({ covers }) => covers), fades[0]!.cancelled, done]).toEqual([[true, true], true, ['autumn']]);
+    await end();
+    expect(done).toEqual(['autumn', 'winter']);
+  });
+
   it('is there at once where there is no picture to cover: before the first, without its context, and where that goes meanwhile', async () => {
     const { element, paint, fades, sky, done, turn, end } = setUp();
     turn('autumn');

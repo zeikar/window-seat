@@ -23,13 +23,13 @@ function tab(storage?: object) {
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key),
   };
-  const load = (href = PAGE, season: string | null = null) => {
+  const load = (href = PAGE, season: string | null | (() => never) = null) => {
     const reload = vi.fn();
     const win: { comeback?: Comeback } = {};
     const location = { href, search: new URL(href).search, reload };
     new Function('window', 'sessionStorage', 'location', inline)(win, sessionStorage, location);
     const dataset: { hour?: string; season?: string } = {};
-    new Function('comeback', 'location', 'localStorage', 'document', hourScript)(win.comeback, location, { getItem: (key: string) => (key === SEASON_STORAGE_KEY ? season : 'night') }, { documentElement: { dataset } });
+    new Function('comeback', 'location', 'localStorage', 'document', hourScript)(win.comeback, location, { getItem: (key: string) => (typeof season === 'function' ? season() : key === SEASON_STORAGE_KEY ? season : 'night') }, { documentElement: { dataset } });
     return { comeback: win.comeback!, reload, hour: dataset.hour, season: dataset.season };
   };
   return { kept, load };
@@ -59,6 +59,15 @@ describe('the page’s own reload (#342)', () => {
     const { load } = tab();
     const season = (name: string, kept: string | null = null) => load(`${PAGE}&season=${name}`, kept).season;
     expect([season('autumn'), season('winter'), season('winter', 'autumn'), season('summer', 'autumn'), season('', 'winter')]).toEqual(['autumn', undefined, 'autumn', 'summer', undefined]);
+  });
+
+  it('has the address’s hour and season where storage is blocked, and the season as the ride reads it (#364)', () => {
+    const { load } = tab();
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    expect(load(`${PAGE}&season=autumn`, blocked)).toMatchObject({ hour: 'golden', season: 'autumn' });
+    expect(load(`${PAGE}&season=%20Autumn`).season).toBe('autumn');
   });
 
   it('leaves it again from a page whose ride never came, and no more once the ride has taken it', () => {

@@ -6,7 +6,7 @@ import * as palette from '../src/palette';
 import { TIME_CHOICES } from '../src/render/timeOfDay';
 import { SEASONS } from '../src/sim/season';
 import { hex, SKY_AT, skyGradient } from '../src/ui/firstSky';
-import { FIRST_SKIES, firstPaintCss, firstPaintTags, seasonSkies } from './first-paint';
+import { FIRST_SKIES, firstPaintCss, firstPaintTags, inkOn, seasonSkies } from './first-paint';
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
 const html = read('index.html');
@@ -32,23 +32,39 @@ describe('the first paint', () => {
     }
   });
 
-  it('is dark enough where the words stand, at every hour', () => {
-    const ink = luminance(palette.UI_COLORS.ink);
+  /** How clearly the words stand on a sky. */
+  const contrast = (hour: Pick<palette.Palette, 'skyAway'>): number => {
+    const [dark, light] = [luminance(inkOn(hour)) + 0.05, luminance(hour.skyAway[4]) + 0.05].sort((a, b) => a - b) as [number, number];
+    return light / dark;
+  };
+
+  it('has its words clear of the sky they stand on, at every hour', () => {
     // Half way down the page.
     expect(SKY_AT[15]).toBe(50);
     const skies = SEASONS.flatMap((season) => Object.entries(seasonSkies(palette.SEASON_COLOURS[season]) ?? {}).map(([name, hour]) => [`${season}: ${name}`, hour] as const));
     for (const [name, hour] of [...Object.entries(FIRST_SKIES), ...skies]) {
-      expect((ink + 0.05) / (luminance(hour.skyAway[4]) + 0.05), name).toBeGreaterThan(4.5);
+      expect(contrast(hour), name).toBeGreaterThan(4.5);
     }
+    for (const hour of Object.values(FIRST_SKIES)) expect(inkOn(hour)).toBe(palette.UI_COLORS.ink);
+  });
+
+  it('has them dark on a pale sky, as winter and spring have by day, and light again at its night (#364)', () => {
+    const pale = { skyAway: [0xe8f3fa, 0xcfe6f8, 0xa9d2f4, 0x86bef0, 0x6aacea, 0x4f97e0] } as const;
+    expect(contrast(pale)).toBeGreaterThan(4.5);
+    const css = firstPaintCss(['winter'], { ...palette.SEASON_COLOURS, winter: { hours: { day: { clear: pale } } } });
+    const ink = (root: string): string | undefined => css.split('\n').find((rule) => rule.startsWith(`${root} {`))?.match(/--first-ink: (#\w+)/)?.[1];
+    expect(ink(':root')).toBe(hex(palette.UI_COLORS.ink));
+    expect(ink(':root[data-season="winter"]')).toBe(hex(palette.UI_COLORS.surface));
+    expect(ink(':root[data-season="winter"][data-hour="night"]')).toBe(hex(palette.UI_COLORS.ink));
   });
 
   it('has the skies of a season that has its own, every hour of it, and of none that is not offered (#364)', () => {
     const { NIGHT, GOLDEN_HOUR, SEASON_COLOURS } = palette;
     const winter = { hours: { day: { clear: { skyAway: NIGHT.skyAway } } } };
     const css = firstPaintCss(['summer', 'autumn', 'winter'], { ...SEASON_COLOURS, autumn: { hours: { day: { clear: { stars: 1 } } } }, winter });
-    expect(css).toContain(`:root[data-season="winter"] { --first-sky: ${skyGradient(NIGHT)}; }`);
+    expect(css).toContain(`:root[data-season="winter"] { --first-sky: ${skyGradient(NIGHT)}; `);
     // Summer's golden hour, over winter's day.
-    expect(css).toContain(`:root[data-season="winter"][data-hour="golden"] { --first-sky: ${skyGradient(GOLDEN_HOUR)}; }`);
+    expect(css).toContain(`:root[data-season="winter"][data-hour="golden"] { --first-sky: ${skyGradient(GOLDEN_HOUR)}; `);
     expect(css).not.toContain('autumn');
     expect(firstPaintCss(['summer'], { ...SEASON_COLOURS, winter })).not.toContain('data-season');
   });

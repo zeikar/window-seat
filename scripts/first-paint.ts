@@ -22,26 +22,41 @@ export function seasonSkies({ hours }: SeasonColours): FirstSkies | null {
   return Object.entries(skies).some(([name, { skyAway }]) => skyAway !== FIRST_SKIES[name as keyof FirstSkies].skyAway) ? skies : null;
 }
 
+/** How light a colour is to the eye (0–1). */
+function luminance(colour: number): number {
+  const [r, g, b] = [16, 8, 0].map((shift) => ((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))(((colour >> shift) & 255) / 255)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The colour of the words on a sky: light on a deep one, and dark on a pale one, as winter's is. The words stand half way down, at the sky's fifth colour (SKY_AT). */
+export function inkOn({ skyAway }: Pick<Palette, 'skyAway'>): number {
+  const [sky, light, dark] = [skyAway[4], UI_COLORS.ink, UI_COLORS.surface].map((colour) => luminance(colour) + 0.05) as [number, number, number];
+  return light / sky >= sky / dark ? UI_COLORS.ink : UI_COLORS.surface;
+}
+
 /** `colours` is given by tests alone. */
 export function firstPaintCss(offered: readonly Season[] = SEASONS_READY, colours: Readonly<Record<Season, SeasonColours>> = SEASON_COLOURS): string {
+  const wears = (hour: Pick<Palette, 'skyAway'>): string => `{ --first-sky: ${skyGradient(hour)}; --first-ink: ${hex(inkOn(hour))}; }`;
   // The passing day opens by day, and names no hour.
   const rules = ({ day, ...held }: FirstSkies, root: string): string[] => [
-    `${root} { --first-sky: ${skyGradient(day)}; }`,
-    ...Object.entries(held).map(([name, hour]) => `${root}[data-hour="${name}"] { --first-sky: ${skyGradient(hour)}; }`),
+    `${root} ${wears(day)}`,
+    ...Object.entries(held).map(([name, hour]) => `${root}[data-hour="${name}"] ${wears(hour)}`),
   ];
   const seasons = offered.flatMap((season) => {
     const skies = seasonSkies(colours[season]);
     return skies ? rules(skies, `:root[data-season="${season}"]`) : [];
   });
-  return [`:root { --first-ink: ${hex(UI_COLORS.ink)}; }`, ...rules(FIRST_SKIES, ':root'), ...seasons].join('\n');
+  return [...rules(FIRST_SKIES, ':root'), ...seasons].join('\n');
 }
 
 /** The hour and the season the ride begins in, as main.ts will find them, from where it was left (index.html, `comeback`) or the address: no day sky flashes up before a night, and no summer's before a winter. */
 const beginsIn = (offered: readonly Season[]): string => `try {
   const from = new URLSearchParams(comeback.taken?.search ?? location.search);
-  const season = [from.get('${SEASON_PARAM}'), localStorage.getItem('${SEASON_STORAGE_KEY}')].find((name) => ${JSON.stringify(offered)}.includes(name));
+  // Blocked storage takes nothing from what the address names.
+  const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const season = [from.get('${SEASON_PARAM}')?.trim().toLowerCase(), kept('${SEASON_STORAGE_KEY}')].find((name) => ${JSON.stringify(offered)}.includes(name));
   if (season) document.documentElement.dataset.season = season;
-  const time = from.get('${TIME_PARAM}') ?? localStorage.getItem('${TIME_STORAGE_KEY}') ?? 'auto';
+  const time = from.get('${TIME_PARAM}') ?? kept('${TIME_STORAGE_KEY}') ?? 'auto';
   document.documentElement.dataset.hour = time === 'auto' ? (from.get('${HOUR_PARAM}') ?? '') : time;
 } catch {}`;
 

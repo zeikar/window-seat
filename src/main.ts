@@ -398,9 +398,13 @@ const seasonSetting = new SeasonSetting({
     const turn = (): void => season.put(seasonOf(seasonSetting.choice));
     if (atOnce() || tunnels.hidden) return turn();
     firstPaint.turn(skyGradient(skyIn(seasonOf(choice))), turn, () => {
+      // The one after the first: that one sends the graphics card all that has turned, and the veil's way out would go by while it does.
       const { frames } = engine;
-      // Paused meanwhile, it has been drawn as it was put.
-      return firstPicture(() => engine.frames > frames || !engine.looping, nextDraw);
+      return firstPicture(() => {
+        // Paused meanwhile, no frame comes by itself.
+        if (!engine.looping) engine.redraw();
+        return engine.frames > frames + 1;
+      }, nextDraw);
     });
   },
 });
