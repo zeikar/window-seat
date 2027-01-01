@@ -1,5 +1,6 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
 import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_LATE_S } from './config';
+import { readLeft } from './comeback';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
 import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
@@ -34,7 +35,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { createSkies, hourShare, mixHours, mixSkiesInto, type Skies } from './render/hours';
+import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, type Skies } from './render/hours';
 import { LiveHour } from './render/LiveHour';
 import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
@@ -74,6 +75,12 @@ const measuring = isGpuTimerEnabled(window.location.search, MEASURE_FLAG);
 // engine frozen (dt = 0 for everything), so every frame is the same.
 const frozen = testable ? freezeDistance(window.location.search) : null;
 
+const timeStands = measuring || frozen !== null;
+// Where the page's own reload left the rider (#342): the ride goes on from there as by a link, over what the address and the
+// rider's choices say, and changes none of them.
+const left = timeStands ? null : readLeft(window.comeback?.taken);
+const from = left?.search ?? window.location.search;
+
 // The time of day (#138): `?time=auto|day|golden|dusk|night`, else the rider's stored choice, else `auto`, the passing
 // day, which starts in its first hour. No time passes in a frozen view, nor while `?measure` runs: there `auto` is
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
@@ -87,9 +94,8 @@ const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Skies>> = {
 };
 const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
-const timeChoice = measuring ? 'golden' : resolveTime(window.location.search, readStoredTime(storage));
-const timeStands = measuring || frozen !== null;
-const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : (hourParam(window.location.search, DAY_STATIONS) ?? 0);
+const timeChoice = measuring ? 'golden' : resolveTime(from, readStoredTime(storage));
+const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : (hourParam(from, DAY_STATIONS) ?? 0);
 const share = testable ? hourShare(window.location.search) : null;
 
 // The line: the seed from `?seed=`, or a new one written into the URL.
@@ -97,13 +103,13 @@ const seed = measuring ? REFERENCE_SEED : resolveSeed(window.location, window.hi
 
 // Where the ride begins: standing at the last station before distance 0, the opening stretch ahead of it, or, by a link to a place (`?at=`, #255), under way there;
 // a link made while the train stood at a station begins standing at it, for as long as a train met there needs.
-const place = measuring || frozen !== null ? null : placeParam(window.location.search);
+const place = timeStands ? null : placeParam(from);
 const opening = frozen !== null ? null : place === null ? openingStation(seed) : stopAt(seed, place);
 const openingStop = opening ? openingDwell(seed, opening) : 0;
 
 // The weather (#189): `?weather=auto|clear|rain`, else the rider's stored choice, else the line's own. No time passes in a frozen view, nor while
 // `?measure` runs: there `auto` is clear.
-const weatherChoice = measuring ? 'clear' : resolveWeather(window.location.search, readStoredWeather(storage));
+const weatherChoice = measuring ? 'clear' : resolveWeather(from, readStoredWeather(storage));
 const weatherHeld = (choice: WeatherChoice): WeatherChoice => (timeStands && choice === 'auto' ? 'clear' : choice);
 const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), distance: frozen ?? opening?.stop ?? place ?? 0 });
 
@@ -112,7 +118,7 @@ const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), dis
 // the sky share them; its table is drawn once the renderer exists.
 const hourAt = (t: number): Skies => mixSkiesInto(HOURS.golden, HOURS.day, t, createSkies(HOURS.golden));
 const firstHour = share === null ? dayHours[startHour]! : hourAt(share);
-const look = createLook(mixHours(firstHour.clear, firstHour.rainy, weather.overcast));
+const look = createLook(closeOverInto(firstHour, weather.overcast, createHour(firstHour.clear)));
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -169,7 +175,7 @@ const engine = new Engine({
     distance: frozen ?? place ?? 0,
     ...(opening ? { startAt: opening, startDwell: openingStop } : {}),
     ...(frozen !== null ? { speed: motion.initialSpeed } : {}),
-    targetSpeed: motion.initialSpeed,
+    targetSpeed: left?.speed ?? motion.initialSpeed,
     stops: (after) => nextStop(seed, after),
   }),
   sway: motion.sway,
@@ -244,6 +250,9 @@ const engine = new Engine({
     sound.frame(dt);
   },
 });
+// There is a renderer. What stops the ride from here on may be the place it was left at: the next try begins afresh.
+if (window.comeback) window.comeback.taken = null;
+if (left?.paused) engine.pause();
 // The trees' pictures (#136): the brush starts to compile now, beside the page's other programs, and
 // the world paints those in view as it is primed, the others in the ride's first frames.
 if (testable) treePainter(look).measure = new URLSearchParams(window.location.search).get('treepaint') as 'off' | 'steps' | null;
@@ -345,6 +354,8 @@ world.prime(engine.ride.distance);
 // frame on.
 engine.compile();
 engine.start();
+// Left paused, it is one picture.
+if (left?.paused) engine.redraw();
 
 // The page's first paint, its sky and the name, gives way to the first picture: at once under reduced motion, and in a
 // frozen view, which is one picture. It comes back with a word if the graphics context is lost for good.
@@ -353,6 +364,12 @@ const showPicture = (): void => firstPaint.pass(motion.reduced || frozen !== nul
 const pictured = firstPicture(() => engine.frames > 0, (callback) => requestAnimationFrame(callback));
 void pictured.then(showPicture);
 watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isContextLost(), document, { lost: () => firstPaint.lost(), back: showPicture });
+
+const linkToHere = (): string =>
+  shareLink(window.location.href, { seed, distance: engine.ride.distance, time: time.choice, hour: DAY_STATIONS[day.hour ?? startHour]!.hour, weather: weatherSetting.choice });
+void pictured.then(() => {
+  if (window.comeback) window.comeback.now = () => ({ search: new URL(linkToHere()).search, speed: engine.targetSpeed, paused: engine.paused });
+});
 
 // The station-name font (a Japanese subset) loads in the background, ready for the boards, which paint
 // their names once it is there; a stopped loop draws them now.
@@ -432,11 +449,8 @@ if (measuring) {
     time,
     weather: weatherSetting,
     sound,
-    share: () => {
-      const { distance } = engine.ride;
-      const view = { seed, distance, time: time.choice, hour: DAY_STATIONS[day.hour ?? startHour]!.hour, weather: weatherSetting.choice };
-      return copyLink(shareLink(window.location.href, view), window);
-    },
+    share: () => copyLink(linkToHere(), window),
+    reload: () => (window.comeback ?? window.location).reload(),
     save: async () => {
       // Before it there is nothing to be had, nor to be seen.
       await pictured;

@@ -1483,6 +1483,13 @@ export const OPENING_CROSSING_MAX_M = 600;
 export const OPENING_VILLAGE_MAX_M = 800;
 export const OPENING_TUNNEL_MAX_M = 500;
 
+/**
+ * A line the page picks by itself comes to the sea within this of where the ride begins (m), at cruise speed and with the
+ * stops some ten minutes at most (#344). About every second seed's does; this many are drawn at most, and then the one whose sea is nearest stands.
+ */
+export const FIRST_COAST_MAX_M = 8000;
+export const SEED_DRAWS_MAX = 20;
+
 // River valleys and bridges (world/river.ts)
 //
 // Every bridge (world/line.ts) carries the line over a river valley. The rail stays level; the
@@ -3821,6 +3828,8 @@ export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
 export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
 /** The sky's colours close over by this much at a time (render/LiveHour.ts), some ten times a second as a spell comes: a level of a colour at most. */
 export const WEATHER_STEP = 0.001;
+/** How far the sky closes over (0–1) as the lamps come on for it (render/hours.ts): none of them under the blue sky that is left before. */
+export const LAMPS_UNDER_CLOUD = { from: 0.4, to: 1 } as const;
 
 /**
  * The rain on the window (#190, sim/GlassRain.ts), in metres of glass; it steps `stepS` at a time, whatever the frame rate.

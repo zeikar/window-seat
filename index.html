@@ -59,6 +59,32 @@
       }
     </script>
     <script>
+      // The page's own reloads bring the rider back to where they were (src/comeback.ts). Here, as "Try again" must work
+      // where the ride's code never came. What was left is taken out at once, so that it holds for this load alone.
+      window.comeback = {
+        taken: null,
+        now: null,
+        reload() {
+          try {
+            const left = this.now ? this.now() : this.taken;
+            if (left) sessionStorage.setItem('window-seat.left', JSON.stringify({ ...left, address: location.href, at: Date.now() }));
+          } catch {
+            // Not kept: the ride starts afresh.
+          }
+          location.reload();
+        },
+      };
+      try {
+        const kept = sessionStorage.getItem('window-seat.left');
+        sessionStorage.removeItem('window-seat.left');
+        const left = JSON.parse(kept);
+        // A reload follows within seconds, if it was not stopped.
+        if (left?.address === location.href && Math.abs(Date.now() - left.at) < 600_000) window.comeback.taken = left;
+      } catch {
+        // Storage is blocked, or it is broken: an ordinary start.
+      }
+    </script>
+    <script>
       // Here and not in the ride's code, which may be what fails: whatever stops it before the first picture is said
       // in words. Before that code is named, so that nothing of it is missed.
       addEventListener(
@@ -78,6 +104,8 @@
         true,
       );
     </script>
+    <!-- Without JavaScript nothing sets off. -->
+    <noscript><style>#setting-off { display: none; }</style></noscript>
     <!-- The first paint's colours (--first-*), the theme colour and the hour come from scripts/first-paint.ts. -->
     <style>
       html,
@@ -137,6 +165,60 @@
         /* The last letter's space, so that the name stands in the middle. */
         margin-right: -0.16em;
       }
+      /* A start that takes its time: after a second a train goes along its line, over and over, until there is a picture or a
+         word. By opacity and transform alone, which go on while the ride's code keeps the page busy. It takes no room, so the words stand still. */
+      #setting-off {
+        position: relative;
+        overflow: hidden;
+        width: 128px;
+        height: 3px;
+        margin: 14px 0 -35px;
+        animation: show 1.2s 1s ease-out both;
+      }
+      #setting-off::before,
+      #setting-off::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 1px;
+        width: 100%;
+        background: currentColor;
+        opacity: 0.35;
+      }
+      #setting-off::after {
+        width: 28px;
+        height: 3px;
+        border-radius: 1.5px;
+        opacity: 0.75;
+        animation: set-off 3.2s 1s ease-in infinite both;
+      }
+      @keyframes show {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes set-off {
+        from {
+          transform: translateX(-28px);
+        }
+        to {
+          transform: translateX(128px);
+        }
+      }
+      #first[data-passed] #setting-off,
+      #first[data-says] #setting-off {
+        display: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #setting-off {
+          animation-duration: 1ms;
+        }
+        #setting-off::after {
+          left: 50px;
+          animation: none;
+        }
+      }
       #first [data-words],
       #first button,
       #first[data-says="lost"] .about {
@@ -167,6 +249,7 @@
     <main id="first">
       <h1>Window Seat</h1>
       <p class="about">A ride on a Japanese local train, through anime-style countryside. No destination, just the next station.</p>
+      <div id="setting-off" aria-hidden="true"></div>
       <noscript>
         <p>It is free and runs in your browser, which draws it as you go: for that it needs JavaScript and WebGL 2.</p>
         <p lang="ja">日本のローカル列車の窓際に座って、アニメの背景画のような田舎の景色を眺める旅。ブラウザで無料で楽しめます。</p>
@@ -178,7 +261,7 @@
         <p data-words="start">The train couldn’t set off just now.</p>
         <p data-words="lost">The view has gone out. Starting again brings it back.</p>
       </div>
-      <button type="button" onclick="location.reload()">Try again</button>
+      <button type="button" onclick="comeback.reload()">Try again</button>
     </main>
     <!-- Shown and hidden with the ride's controls, whose code styles it (src/ui/controls.ts). In a tab of its own, so that
          a slip of the thumb ends no ride. -->

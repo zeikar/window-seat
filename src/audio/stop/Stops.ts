@@ -50,6 +50,8 @@ export class Stops {
   private nth = 0;
   /** The train stands, and whether there is a melody here is settled: nothing that changes meanwhile starts or cuts one. */
   private settled = false;
+  /** The station's sounds have come, in whichever hour. */
+  private made = false;
   /** The train has not left the station the ride opened at. */
   private opening: boolean;
 
@@ -73,9 +75,11 @@ export class Stops {
     // Left, run through, or the ride was put elsewhere.
     if (station === null || station.stop <= past || distance < this.at) {
       this.options.sound.station(null, null);
+      this.settled = this.made = false;
       this.order(this.options.stationAfter(past));
-    } else if (state === 'RUNNING' && this.options.hour() !== this.hour) {
-      // Another hour has come on the way: what sings there is made anew, in good time before the brakes.
+    } else if (this.made && this.options.hour() !== this.hour) {
+      // Another hour has come: what sings there is made anew, and until it is, the old one's are heard. Those still in the
+      // making are waited for: a rider who changes the hour just then would hear no doors for twice as long.
       this.order(station);
     }
     this.at = distance;
@@ -96,12 +100,13 @@ export class Stops {
     const { seed, opensAt, sound, maker } = this.options;
     const nth = ++this.nth;
     this.station = station;
-    this.settled = false;
     this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
     maker.make({ seed, station: station.id, stop: station.stop, doors: station.doors, hour: this.hour, opening }, (sounds) => {
-      if (nth === this.nth) sound.station(stop, sounds);
+      if (nth !== this.nth) return;
+      this.made = true;
+      sound.station(stop, sounds);
     });
   }
 }

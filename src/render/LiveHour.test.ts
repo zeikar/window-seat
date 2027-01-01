@@ -550,6 +550,22 @@ describe('the live hour', () => {
       expect(one.look.changes - changes).toBeLessThanOrEqual(frames / 8 + 1);
     });
 
+    it('lights no lamp of the picture until about half the sky is gone, before a shower and after it (#347)', () => {
+      const one = ride(SUMMER_DAY, true, DAY);
+      const { uLampsOn, uLampPool } = one.look.uniforms;
+      for (const way of [(k: number) => k, (k: number) => 1 - k]) {
+        for (let i = 0; i <= 50; i++) {
+          const cover = way(i / 50);
+          one.live.overcast(cover);
+          one.settle();
+          const lamps = [uLampsOn.value, uLampPool.value];
+          if (cover <= 0.4) expect(lamps).toEqual([0, 0]);
+          else if (cover === 1) expect(lamps).toEqual([RAINY_DAY.lampsOn, RAINY_DAY.lampPool]);
+          else if (cover > 0.5) expect(Math.min(...lamps)).toBeGreaterThan(0);
+        }
+      }
+    });
+
     it('goes its own way while the day passes: between both hours and both skies, and no light turned but by the day', () => {
       const one = ride(SUMMER_DAY, true, DAY);
       for (let i = 1; i <= 900; i++) {

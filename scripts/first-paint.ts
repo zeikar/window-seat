@@ -6,7 +6,7 @@
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import { SKY_STOPS_DEG } from '../src/config.ts';
 import { DUSK, GOLDEN_HOUR, NIGHT, SUMMER_DAY, UI_COLORS, type Palette } from '../src/palette.ts';
-import { TIME_PARAM, TIME_STORAGE_KEY } from '../src/render/timeOfDay.ts';
+import { HOUR_PARAM, TIME_PARAM, TIME_STORAGE_KEY } from '../src/render/timeOfDay.ts';
 
 /** The hours a rider can hold, by their names in the time setting. The passing day opens in the first. */
 export const FIRST_SKIES = { day: SUMMER_DAY, golden: GOLDEN_HOUR, dusk: DUSK, night: NIGHT } as const satisfies Record<string, Palette>;
@@ -32,9 +32,11 @@ export function firstPaintCss(): string {
   ].join('\n');
 }
 
-/** The hour the rider holds, as render/timeOfDay.ts will find it: no day sky flashes up before a night. */
+/** The hour the ride begins in, as main.ts will find it, from where it was left (index.html, `comeback`) or the address: no day sky flashes up before a night. */
 const HOUR_SCRIPT = `try {
-  document.documentElement.dataset.hour = new URLSearchParams(location.search).get('${TIME_PARAM}') ?? localStorage.getItem('${TIME_STORAGE_KEY}') ?? '';
+  const from = new URLSearchParams(comeback.taken?.search ?? location.search);
+  const time = from.get('${TIME_PARAM}') ?? localStorage.getItem('${TIME_STORAGE_KEY}') ?? 'auto';
+  document.documentElement.dataset.hour = time === 'auto' ? (from.get('${HOUR_PARAM}') ?? '') : time;
 } catch {}`;
 
 export function firstPaintTags(): HtmlTagDescriptor[] {
