@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Color, Mesh, Object3D, PerspectiveCamera, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY, type Palette } from '../palette';
 import { DAY_STEP, WEATHER_STEP } from '../config';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
@@ -13,7 +13,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { clearOf, closeOverInto, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf } from './hours';
+import { clearOf, closeOverInto, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf, seasonHours, type DayHours } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -193,6 +193,28 @@ describe('the hour between two', () => {
     expect(hourShare('?sky=1')).toBe(1);
     expect(hourShare('?sky=1&time=0.25')).toBe(0.25);
     for (const search of ['', '?time=', '?time=2', '?time=-1', '?time=noon', '?sky=1&time=golden', '?time=auto']) expect(hourShare(search), search).toBeNull();
+  });
+});
+
+describe('the hours in a season', () => {
+  const HOURS: DayHours = {
+    day: { clear: SUMMER_DAY, rainy: RAINY_DAY },
+    golden: { clear: GOLDEN_HOUR, rainy: RAINY_GOLDEN },
+    dusk: { clear: DUSK, rainy: RAINY_DUSK },
+    night: { clear: NIGHT, rainy: RAINY_NIGHT },
+  };
+
+  it('are the very same objects in summer, and in a season that has nothing otherwise', () => {
+    expect(seasonHours(HOURS, 'summer')).toBe(HOURS);
+    expect(seasonHours(HOURS, 'winter', { ...SEASON_COLOURS, winter: {} })).toBe(HOURS);
+  });
+
+  it('have what the season’s table says, and the rest as in summer', () => {
+    const autumn = seasonHours(HOURS, 'autumn', { ...SEASON_COLOURS, autumn: { hours: { day: { clear: { stars: 0.5 } } } } });
+    expect(autumn.day).toEqual({ clear: { ...SUMMER_DAY, stars: 0.5 }, rainy: RAINY_DAY });
+    expect([autumn.golden, autumn.dusk, autumn.night]).toEqual([HOURS.golden, HOURS.dusk, HOURS.night]);
+    expect(autumn.night).toBe(HOURS.night);
+    expect(SUMMER_DAY.stars).not.toBe(0.5);
   });
 });
 

@@ -13,7 +13,9 @@ import {
 } from 'three';
 import { ATMOSPHERE_VIEW_ALTITUDE_KM, CAMERA_HEIGHT, RAMP_TEXTURE_WIDTH } from '../config';
 import { ALBEDO, type Palette, type RampStop } from '../palette';
+import type { Season } from '../sim/season';
 import { airExtinction, airOf, type Air, type Rgb } from './atmosphere/skyRadiance';
+import { applySeason, createSeasonUniforms, type SeasonUniforms } from './seasonLook';
 
 // The shared look: the palette's light and colours as one set of uniforms every material reads
 // (the 3-band ramp, coloured shadows, aerial perspective's air and haze, the sky's colours), and
@@ -22,8 +24,8 @@ import { airExtinction, airOf, type Air, type Rgb } from './atmosphere/skyRadian
 // material (surface.ts) does its own lighting maths with them (ramp diffuse, GGX specular, rim),
 // so no Three.js light objects are used.
 
-/** Every palette-driven uniform, as one object whose entries all materials share. */
-export interface LookUniforms {
+/** Every palette-driven uniform, as one object whose entries all materials share, and the season's (seasonLook.ts). */
+export interface LookUniforms extends SeasonUniforms {
   [name: string]: IUniform;
   /** World-space unit vector towards the sun. */
   uSunDir: IUniform<Vector3>;
@@ -168,6 +170,8 @@ export interface Look {
   palette: Palette;
   /** How many times a palette has been applied. */
   changes: number;
+  /** The season in force: ask it here. Only render/LiveSeason.ts changes it. */
+  season: Season;
 }
 
 /** Light level (0 shadow … 1 lit) of the ramp band an `N·L` falls in, the bands blended by `soft` to either side; mirrors the shader. */
@@ -212,7 +216,7 @@ export function sunDirection(palette: Pick<Palette, 'sunAzimuthDeg' | 'sunElevat
 /** How many greens a kind of tree has. */
 export const TREE_GREENS = 5;
 
-export function createLook(palette: Palette): Look {
+export function createLook(palette: Palette, season: Season = 'summer'): Look {
   const ramp = new DataTexture(
     buildRampData(palette.ramp, RAMP_TEXTURE_WIDTH, palette.rampSoft),
     RAMP_TEXTURE_WIDTH,
@@ -317,9 +321,11 @@ export function createLook(palette: Palette): Look {
     uRainAt: { value: 0 },
     uShelter: { value: new Vector4() },
     uShelterTop: { value: 0 },
+    ...createSeasonUniforms(),
   };
-  const look: Look = { uniforms, ramp, palette, changes: 0 };
+  const look: Look = { uniforms, ramp, palette, changes: 0, season };
   applyPalette(look, palette);
+  applySeason(look, season);
   return look;
 }
 

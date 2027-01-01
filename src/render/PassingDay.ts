@@ -1,6 +1,6 @@
-import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
+import { DAY_START_REST_S, DAY_STATIONS, HOUR_SWITCH_S } from '../config';
 import type { DayClock } from '../sim/DayClock';
-import { createSkies, type Hour, type SkiesBuffer } from './hours';
+import { createSkies, mixSkiesInto, type DayHours, type Hour, type SkiesBuffer } from './hours';
 import type { LiveHour } from './LiveHour';
 
 export interface PassingDayOptions {
@@ -27,12 +27,20 @@ export class PassingDay {
   /** The way to a chosen hour (0–1), null when there is none, and the hour it set out from. */
   private way: number | null = null;
   private readonly start: SkiesBuffer;
+  /** The stations' hours in the season in force. */
+  private list: readonly Hour[];
 
   constructor(options: PassingDayOptions, at: number | null = options.clock.from) {
     this.options = options;
     this.passes = options.auto;
     this.at = at;
+    this.list = options.hours;
     this.start = createSkies(options.hours[0]!);
+  }
+
+  /** The hours of the clock's stations as they are now. */
+  get hours(): readonly Hour[] {
+    return this.list;
   }
 
   /** Whether the day passes. */
@@ -76,12 +84,27 @@ export class PassingDay {
   settle(): void {
     if (this.way === null) return;
     this.way = null;
-    this.options.live.put(this.options.hours[this.at!]!);
+    this.options.live.put(this.list[this.at!]!);
+  }
+
+  /**
+   * Take the stations' hours in another season: what is in force is put there again, from them, a chosen hour still on its way
+   * whole. An hour that is no station's stays as it is.
+   */
+  turn(hours: DayHours): void {
+    const { clock, live } = this.options;
+    this.list = DAY_STATIONS.map(({ hour }) => hours[hour]);
+    if (this.way !== null) this.settle();
+    else if (!this.passes) {
+      if (this.at !== null) live.put(this.list[this.at]!);
+    } else if (clock.resting) live.put(this.list[clock.from]!);
+    else live.put(mixSkiesInto(this.list[clock.from]!, this.list[clock.to]!, clock.share, this.start));
   }
 
   /** Let the ride's `dt` pass, at a distance (m) and a speed (m/s): once a frame, before LiveHour.update. Allocates nothing. */
   update(dt: number, distance: number, speed: number): void {
-    const { clock, hours, live } = this.options;
+    const { clock, live } = this.options;
+    const hours = this.list;
     if (this.way !== null) {
       this.way += Math.max(dt, 0) / HOUR_SWITCH_S;
       const t = this.way;

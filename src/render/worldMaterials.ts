@@ -41,7 +41,7 @@ import {
   TRACK_RUTS,
 } from '../config';
 import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
-import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
+import { ALBEDO, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
 import { atmosphereUniforms, SKY_VIEW_GLSL, type AtmosphereUniforms } from './atmosphere/luts';
@@ -799,13 +799,9 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       uDitch: { value: LAND.ditch.map((c) => new Color(c)) },
       uDitchWater: { value: new Color(LAND.ditchWater) },
       uYard: { value: LAND.yard.map((c) => new Color(c)) },
-      uGardenSoil: { value: new Color(LAND.gardenSoil) },
-      uGardenRow: { value: LAND.gardenRow.map((c) => new Color(c)) },
       uHimawari: { value: new Color(YARD_CROP.himawari.bloom[0]) },
       uGardenRowM: { value: GARDEN_ROW_M },
-      uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
       uBallast: { value: LAND.ballast.map((c) => new Color(c)) },
-      uForest: { value: FOREST.floor.map((c) => new Color(c)) },
     },
     vertexShader: GROUND_VERTEX,
     fragmentShader: GROUND_FRAGMENT,

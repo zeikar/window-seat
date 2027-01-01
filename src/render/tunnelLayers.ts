@@ -42,7 +42,7 @@ import {
   TUNNEL_PORTAL_DEPTH_M,
   TUNNEL_WALL_LATERAL,
 } from '../config';
-import { LAND, TUNNEL } from '../palette';
+import { TUNNEL } from '../palette';
 import type { ChunkDescription } from '../world/generate';
 import {
   portalFaceTop,
@@ -885,7 +885,6 @@ function hillMaterial(context: LayerContext): ShaderMaterial {
       uStone: { value: new Color(TUNNEL.portal) },
       uStoneInk: { value: INK_LEVELS.solid },
       uMap: { value: context.textures.grass },
-      uVergeTint: { value: LAND.verge.map((c) => new Color(c)) },
       // The broadleaved trees' greens of the hour, the same colours as the cards'.
       ...treetopUniforms(context.look, { value: context.look.uniforms.uTreeGreens.value.slice(0, TREE_GREENS) }),
     },

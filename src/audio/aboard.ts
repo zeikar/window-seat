@@ -1,4 +1,5 @@
 import { STATION_DWELL_S } from '../config';
+import type { Season } from '../sim/season';
 import type { Weather } from '../sim/Weather';
 import type { Meeting, MeetingWatch } from '../world/meetings';
 import { HeardFireworks, type HeardFireworksOptions } from './fireworks';
@@ -28,6 +29,8 @@ export interface AboardOptions {
   readonly openingDwell: number;
   /** The hour outside. */
   readonly hour: () => Hour;
+  /** The season outside; summer unless given. */
+  readonly season?: () => Season;
   /** The train met at the station ahead or at hand (world/meetings.ts), if any is watched for. */
   readonly meeting?: Pick<MeetingWatch, 'meeting' | 'stop'>;
   /** The weather outside; clear unless given. */

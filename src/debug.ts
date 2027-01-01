@@ -27,6 +27,7 @@ import type { Carriage } from './render/Carriage';
 import type { Engine } from './render/Engine';
 import { isGpuTimerEnabled } from './render/gpuTimer';
 import type { LiveHour } from './render/LiveHour';
+import type { LiveSeason } from './render/LiveSeason';
 import type { Fronts } from './render/fronts/Fronts';
 import type { Posters } from './render/posters/Posters';
 import type { Sky } from './render/Sky';
@@ -49,6 +50,7 @@ import type { TunnelView } from './render/tunnelGlass';
 import { IDENTITY_GRADE } from './render/post/grade';
 import { threeToneMapping, type ToneMappingName } from './render/post/toneMapping';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
+import type { Season } from './sim/season';
 import type { Weather, WeatherChoice, WeatherClock } from './sim/Weather';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere } from './render/atmosphere/luts';
@@ -205,6 +207,9 @@ export interface DebugHandle {
   /** The passing day's clock (sim/DayClock.ts), and whether the day passes or a chosen hour is on its way (render/PassingDay.ts). */
   readonly day: Pick<DayClock, 'from' | 'to' | 'share' | 'sun' | 'resting' | 'crossing' | 'restIn'>;
   readonly time: { readonly auto: boolean; readonly switching: boolean };
+  /** The season in force, and the way to put any other there, all at once, ready or not (render/LiveSeason.ts). */
+  readonly season: Season;
+  putSeason(season: Season): void;
   /** The weather in force (sim/Weather.ts), and the choice behind it. */
   readonly weather: Weather & { readonly choice: WeatherChoice };
   /** Choose a weather, there at once. */
@@ -485,7 +490,7 @@ export function installDebugHandle(
   hourAt?: (t: number) => Hour,
   clock?: DayClock,
   day?: PassingDay,
-  dayHours: readonly Hour[] = [],
+  season?: LiveSeason,
   weather?: WeatherClock,
   posters?: Posters,
   fronts?: Fronts,
@@ -678,7 +683,8 @@ export function installDebugHandle(
       hour.put(hourAt(t));
     },
     passHour(share: number, sun: number, from = 0, to = 1) {
-      hour?.pass(dayHours[from]!, dayHours[to]!, share, sun);
+      if (!day) throw new Error('no day');
+      hour?.pass(day.hours[from]!, day.hours[to]!, share, sun);
     },
     get day() {
       if (!clock) throw new Error('no clock');
@@ -686,6 +692,12 @@ export function installDebugHandle(
     },
     get time() {
       return { auto: day?.auto ?? false, switching: day?.switching ?? false };
+    },
+    get season() {
+      return look.season;
+    },
+    putSeason(to: Season) {
+      season?.put(to);
     },
     get weather() {
       if (!weather) throw new Error('no weather');

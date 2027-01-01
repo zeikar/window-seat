@@ -514,6 +514,7 @@ src/
 │   ├── Ride.ts          # Distance (float64), speed, ride states (pure update)
 │   ├── DayClock.ts      # The passing day: its hours, and the way from each to the next (pure)
 │   ├── Weather.ts       # The weather: spells of rain along the line, and the rider's choice coming over (pure)
+│   ├── season.ts        # The seasons, a rider's choice of one, and which are ready to be offered (pure)
 │   └── random.ts        # Seeded hash and PRNG
 ├── world/
 │   ├── generate.ts      # Chunk descriptions from (seed, index), no Three.js
@@ -560,6 +561,9 @@ src/
 │   ├── Engine.ts        # Renderer, resize, frame loop, dt, visibility, fps cap
 │   ├── surface.ts       # Hybrid surface material: ramp diffuse, GGX, rim, outlines (was toon.ts)
 │   ├── toon.ts          # The shared look: palette uniforms, the ramp texture, shared GLSL
+│   ├── seasonLook.ts    # What of that look goes by the season: the fields, the ground's own colours, the leaves, the snow
+│   ├── LiveSeason.ts    # The season in force: the one way in for another, which the look, the hours and the built chunks follow
+│   ├── seasonSetting.ts # The season setting: `?season=`, the stored choice
 │   ├── quality.ts       # Quality presets, the override and auto-selection
 │   ├── bake.ts          # Startup texture painting
 │   ├── bakeMaps.ts      # Startup normal, ORM and other map baking
@@ -732,7 +736,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 3. **The time setting** (#138, done) in the controls and on T: auto, or held at one hour. It is remembered, and `?time=` wins over it until the rider chooses again.
 4. **Dusk and night** (#139, done). The moon or the sky's last light as the key light, and the lamps as the subject: windows, vending machines, station tubes, crossing lamps, the train's own light on the embankment, stars. The dark window reflects the carriage, as it already does in tunnels, and only as far as the view outside survives it. The way back to the day is a tunnel; a dawn comes only where none does.
 5. **Rain**, in spells along the line. The sky that closes over every hour, and the rider's choice of weather (#189, done); drops that run backwards across the glass, the rain falling outside and wet ground that mirrors the sky and the lamps (#190, done); a shower's course, from heavy cloud to the break with its shafts of light (#304, done); then its sound.
-6. **Seasons and snow** (optional). They change the fields, trees and generator data as well as the light, so they cost the most and come last.
+6. **Seasons and snow** (#359). A season is a way of drawing the line, not another line: `src/world` never hears of it, and a seed, a place and a link are the same in all four. Summer is the picture there is, to the pixel. The ride knows its season (#360, done): `render/LiveSeason.ts` puts one in force in place, by the look's uniforms (`render/seasonLook.ts`), the hours with what the season's table in `palette.ts` has otherwise (`render/hours.ts`, `seasonHours`), and `renew` of a feature layer for what a chunk was built with. `SEASONS_READY` in `sim/season.ts` has those a rider is offered, so far summer alone; the e2e and dev builds take any by `?season=`. Then the trees, the fields, the clouds, the menu and the sounds by season, autumn, spring and winter with its snow, and last the year going by, a season a day, in a tunnel.
 
 **Done when:** each hour is accepted by eye at the reference views, a full day runs without a visible cut, night is readable and lit, every preset stays within its budgets at every hour, and a 30-minute soak stays flat.
 

@@ -93,6 +93,29 @@ for (const quality of QUALITIES) {
   });
 }
 
+test('?quality=low: every season put in force while riding leaves summer as it was, makes nothing, and is as one the page was loaded in (#360)', async ({ page }) => {
+  const problems = watchProblems(page);
+  const put = (season: 'summer' | 'autumn' | 'winter' | 'spring') => page.evaluate((to) => window.__windowSeat!.putSeason(to), season);
+  await open(page, 'quality=low&time=day');
+  const summer = await bytes(page);
+  await put('summer');
+  expect(await bytes(page)).toEqual(summer);
+  for (const season of ['autumn', 'winter', 'spring'] as const) {
+    await put(season);
+    expect(await page.evaluate(() => window.__windowSeat!.season)).toBe(season);
+    const late = await bytes(page);
+    await put('summer');
+    expect(await bytes(page), `summer after ${season}`).toEqual(summer);
+    if (season !== 'autumn') continue;
+    await open(page, `quality=low&time=day&season=${season}`);
+    expect(await bytes(page), season).toEqual(late);
+    await put('summer');
+    expect(await bytes(page), `summer on a page loaded in ${season}`).toEqual(summer);
+  }
+  expect(problems).toEqual([]);
+  await stopLoop(page);
+});
+
 test('?quality=medium: heard out of sight, the ride through a passing hour and into the rain draws nothing, and is seen again as it is then (#334)', async ({ page }) => {
   const problems = watchProblems(page);
   await page.addInitScript(() => {

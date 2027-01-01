@@ -2201,6 +2201,20 @@ export const RICE = {
   stages: 7,
 } as const;
 /**
+ * The fields by season (render/seasonLook.ts, uFieldSeason), over what each grows in summer (RICE): a growing field stands at `own * kept + ripe`,
+ * one in open water has no growth to keep. `wet`: whether the paddies hold water; `crops`: whether the dry fields' summer crops stand (DRY_CROPS).
+ * A dry paddy without growth is cut.
+ */
+export const SEASON_FIELDS = {
+  summer: { kept: 1, ripe: 0, wet: 1, crops: 1 },
+  // All of it ripe on dry ground, and what stood open in summer cut.
+  autumn: { kept: 0, ripe: 1, wet: 0, crops: 0 },
+  // All of it cut.
+  winter: { kept: 0, ripe: 0, wet: 0, crops: 0 },
+  // Open water and seedlings.
+  spring: { kept: 0.35, ripe: 0, wet: 1, crops: 0 },
+} as const;
+/**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
  * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
  * band: the window hides the ground nearer than about 14 m, and blades passing at 60 km/h that
