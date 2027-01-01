@@ -62,6 +62,8 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
   tall: { up: [0, 0.38, 1], half: [0.06, 1.05, 0.86] },
   wide: { up: [0, 0.5, 1], half: [0.04, 1.05, 0.9] },
   fruit: { up: [0, 0.36, 0.98], half: [0.03, 1.03, 1] },
+  // A broadleaf in winter, its trunk's foot in full (winterPictures.ts).
+  bare: { up: [0, 0.32, 0.98], half: [0.16, 1.03, 1] },
   sugi: { up: [0, 0.32, 1], half: [0.77, 1, 0.23] },
   hinoki: { up: [0, 0.48, 1], half: [0.87, 1.05, 0.35] },
   bamboo: { up: [0, 0.28, 1], half: [0.25, 1, 1.01] },

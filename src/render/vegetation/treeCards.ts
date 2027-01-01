@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { BARE_TWIGS, EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET, WOODED_FORM } from '../../materials';
 import type { Season } from '../../sim/season';
@@ -435,13 +435,23 @@ ${SNOW_LEAVES_GLSL}
 void main() {
   float lod;
   vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
+  float thin = 1.0;
+  #ifndef TREE_MSAA
+    // Bare twigs a pixel wide would come and go as they pass, where no edge is smoothed: they are read a little coarser, as the haze they are from afar, and cut a little closer, as there each is painted broader (config.ts, BARE_TWIGS).
+    if (uSnow > 0.0 && uLeafTurn[0].w > 1.0 && lod < LEVELS - 1.0) {
+      lod += ${f(BARE_TWIGS.coarser)};
+      vec2 inset = 0.5 * exp2(ceil(lod)) / vec2(textureSize(uTrees, 0));
+      t = textureLod(uTrees, clamp(vUv, vWithin.xy + inset, vWithin.zw - inset), lod);
+      thin = ${f(BARE_TWIGS.thin)};
+    }
+  #endif
   // Wood or leaves go by the paint that is there, not by how little of it: a picture's rim lies over clear black, and would be bark all round its leaves, a red line on a dark wood.
   float paint = t.b / max(t.a, 0.05);
   // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
   // tree's dark rim there would be its flowers' paint all round it; round a wood's wall, whose foot is
   // the darkest, bark against the dark of the next.
   if (vKey.w < WALL_FOOT) t.rgb /= max(t.a, 0.05);
-  float a = t.a * (1.0 + 0.25 * lod);
+  float a = thin * t.a * (1.0 + 0.25 * lod);
   // A mound on a slope is round below, not level, and ends leaf by leaf, the dark between them first; its shade goes round with it,
   // darkest where they end: at dusk it would stand off the dark ground otherwise.
   float up = vHeight.x;

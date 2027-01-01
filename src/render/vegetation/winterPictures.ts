@@ -7,10 +7,10 @@ import { clamp, type Clump, mix, type SeasonPicture, type SeasonPictures, type S
  * Winter's own pictures (#369): the broadleaved trees bare, with the snow on their boughs. By the style whose boxes each takes
  * (treePlan.ts, SeasonPicture); all others are summer's.
  *
- * A bare crown fills the same outline as its leaves do in summer, and its boughs are grown into it: points are strewn through the
- * leaves' masses, and from the trunk's head the wood grows step by step towards those nearest to it, forking where they part, until it
- * has been to all of them. So the boughs share out the crown as a tree's do, never cross to a scribble and end evenly all round it. A bough
- * is as thick as all it bears (the pipes of a tree), and on its upper side lies the snow.
+ * A bare crown fills the same outline as its leaves do in summer. Its boughs leave the trunk one above another and run out and up to
+ * that outline, each to a share of it of its own, and where one forks its share is parted between the two. So no bough crosses another of
+ * its own side to a scribble, and all of them end evenly round the crown. A bough is as thick as all it bears (the pipes of a tree), and
+ * on its upper side lies the snow.
  */
 
 const UP = Math.PI / 2;
@@ -20,76 +20,104 @@ export const EVERGREEN_TOPS = 2;
 const BARK = 0.05;
 
 interface Growth {
-  /** Where the trunk ends and the crown begins, and how thick (half) a twig's end is. */
+  /** Where the crown begins, how much higher the trunk runs on up into it, and how thick (half) a twig's end is. */
   readonly fork: number;
+  readonly leader: number;
   readonly tip: number;
-  /** How far apart the points lie that it grows to, and how long a step is. */
+  /** How many boughs leave the trunk, and how far apart along the crown's outline their ends are. */
+  readonly boughs: number;
   readonly apart: number;
-  readonly step: number;
   /** How much thicker a bough is than what it bears: the root of the sum of its branches' powers. */
   readonly power: number;
+  /** How far round from its top the crown has boughs (rad). */
+  readonly round: number;
   /** Where its foot is, across from the picture's middle. */
   readonly at?: number;
 }
 type Mass = Pick<Clump, 'x' | 'y' | 'rx' | 'ry'>;
 
-interface Node { x: number; y: number; from: number; w: number; kids: number }
+/** One piece of a bough: from, to, how thick (half) at either end, and whether it is a twig's last. */
+interface Piece { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number; readonly w0: number; readonly w1: number; readonly end: boolean }
 
-/** Grow a tree from the ground into the masses of a summer crown. */
-function grow(masses: readonly Mass[], half: number, { fork, tip, apart, step, power, at: foot = 0 }: Growth, rng: Random): Node[] {
-  const goals: [number, number][] = [];
-  for (let y = fork + 0.03; y < 0.97; y += apart) {
-    for (let x = -half; x < half; x += apart) {
-      const px = x + rng.range(0.05, 0.95) * apart;
-      const py = y + rng.range(0.05, 0.95) * apart;
-      if (masses.some((c) => ((px - c.x) / c.rx) ** 2 + ((py - c.y) / c.ry) ** 2 < 0.92)) goals.push([px, py]);
-    }
-  }
+/** Grow a tree from the ground into the masses of a summer crown, its ends `reach` as far out as they are. */
+function grow(masses: readonly Mass[], { fork, leader, tip, boughs, apart, power, round, at: foot = 0 }: Growth, reach: number, rng: Random): Piece[] {
+  const pieces: Piece[] = [];
   const lean = rng.range(-0.02, 0.02);
-  const nodes: Node[] = [];
-  for (let i = 0, n = Math.round(fork / step); i <= n; i++) nodes.push({ x: foot + lean * (i / n) ** 2, y: (fork * i) / n, from: i - 1, w: 0, kids: 0 });
-  const near = new Int32Array(goals.length);
-  const at = new Float64Array(goals.length).fill(Infinity);
-  let seen = 0;
-  for (let turn = 0; turn < 60 && goals.length > 0; turn++) {
-    for (; seen < nodes.length; seen++) {
-      // Only its head forks, not the trunk below it.
-      if (nodes[seen]!.y < fork - 0.03) continue;
-      goals.forEach(([x, y], g) => {
-        const d = (x - nodes[seen]!.x) ** 2 + (y - nodes[seen]!.y) ** 2;
-        if (d < at[g]!) [at[g], near[g]] = [d, seen];
-      });
+  const top = fork + leader;
+  const trunk = (y: number): number => foot + lean * (y / top) ** 2;
+  // How far out the crown is from the trunk's head, by the share `s` of the way round it from its top, either way.
+  const middle = fork + 0.6 * leader;
+  const out = (s: number): number => {
+    const [dx, dy] = [Math.sin(s * round), Math.cos(s * round)];
+    for (let d = 1; d > 0.05; d -= 0.02) if (masses.some((c) => ((foot + d * dx - c.x) / c.rx) ** 2 + ((middle + d * dy - c.y) / c.ry) ** 2 < 1)) return d;
+    return 0.05;
+  };
+  const rim = Array.from({ length: 33 }, (_, i) => out(i / 16 - 1));
+  const rimAt = (s: number): number => {
+    const i = clamp((s + 1) * 16, 0, 31.999);
+    const near = (k: number): number => rim[clamp(k, 0, 32)]!;
+    const even = (k: number): number => 0.25 * near(k - 1) + 0.5 * near(k) + 0.25 * near(k + 1);
+    return mix(even(Math.floor(i)), even(Math.floor(i) + 1), i % 1);
+  };
+  /** Where a bough to the share `s` leaves the trunk: the more to the side the lower. */
+  const leaves = (s: number): number => fork + leader * (1 - Math.min(Math.abs(s), 1)) ** 1.1;
+  /** A place on the way to `s`, `t` of it along: out first and then up. */
+  const way = (s: number, t: number): [number, number] => {
+    const far = rimAt(s) * reach;
+    const y0 = leaves(s);
+    const ex = foot + far * Math.sin(s * round);
+    const ey = middle + far * Math.cos(s * round);
+    const x0 = trunk(y0);
+    const cx = mix(x0, ex, 0.52);
+    const cy = mix(y0, ey, 0.36);
+    return [(1 - t) ** 2 * x0 + 2 * t * (1 - t) * cx + t * t * ex, (1 - t) ** 2 * y0 + 2 * t * (1 - t) * cy + t * t * ey];
+  };
+  /** A bough from `t` on, with the share from `a` to `b` of the outline before it: it comes as thick as what it bears. */
+  const bough = (s0: number, t0: number, a: number, b: number, depth: number): number => {
+    const s1 = mix(a, b, rng.range(0.42, 0.58));
+    const wide = (b - a) * round * rimAt(s1) * reach;
+    const last = wide < apart || depth > 6;
+    const t1 = last ? rng.range(0.86, 1) : t0 + (1 - t0) * (depth === 0 ? rng.range(0.3, 0.46) : rng.range(0.32, 0.46));
+    let w1 = tip;
+    if (!last) {
+      // One of the two goes on the way it came, and bears more.
+      const cut = mix(a, b, rng.next() < 0.5 ? rng.range(0.34, 0.46) : rng.range(0.54, 0.66));
+      w1 = (bough(s1, t1, a, cut, depth + 1) ** power + bough(s1, t1, cut, b, depth + 1) ** power) ** (1 / power);
     }
-    const pull = new Map<number, [number, number]>();
-    goals.forEach(([x, y], g) => {
-      if (at[g]! < (1.3 * step) ** 2) return;
-      const o = nodes[near[g]!]!;
-      const d = Math.sqrt(at[g]!);
-      const p = pull.get(near[g]!) ?? [0, 0];
-      pull.set(near[g]!, [p[0] + (x - o.x) / d, p[1] + (y - o.y) / d]);
-    });
-    if (pull.size === 0) break;
-    for (const [i, [px, py]] of pull) {
-      const o = nodes[i]!;
-      const back = nodes[Math.max(o.from, 0)]!;
-      // It goes on the way it went, a little upwards.
-      const len = Math.hypot(px, py) || 1;
-      const was = Math.hypot(o.x - back.x, o.y - back.y) || 1;
-      const dx = px / len + (0.55 * (o.x - back.x)) / was + rng.range(-0.18, 0.18);
-      const dy = py / len + (0.55 * (o.y - back.y)) / was + 0.12 + rng.range(-0.18, 0.18);
-      const long = Math.hypot(dx, dy) || 1;
-      if (o.kids > 2) continue;
-      o.kids++;
-      nodes.push({ x: o.x + (dx / long) * step, y: o.y + (dy / long) * step, from: i, w: 0, kids: 0 });
+    // Drawn with a little bend of its own, for no wood is a ruler's.
+    const [ax, ay] = way(s0, t0);
+    const [bx, by] = way(s1, t1);
+    const n = Math.max(Math.round(Math.hypot(bx - ax, by - ay) / 0.03), 1);
+    const bend = rng.range(-0.1, 0.1) * Math.hypot(bx - ax, by - ay);
+    const w0 = depth === 0 ? w1 * 1.25 : w1 * 1.06;
+    const point = (k: number): [number, number] => {
+      const u = k / n;
+      const [x, y] = way(mix(s0, s1, u * (1.6 - 0.6 * u)), mix(t0, t1, u));
+      const bow = bend * 4 * u * (1 - u);
+      return [x - ((by - ay) / 0.3) * bow, y + ((bx - ax) / 0.3) * bow];
+    };
+    for (let k = 0; k < n; k++) {
+      const [x0, y0] = point(k);
+      const [x1, y1] = point(k + 1);
+      pieces.push({ x0, y0, x1, y1, w0: mix(w0, w1, k / n), w1: mix(w0, w1, (k + 1) / n), end: last && k === n - 1 });
     }
+    return w0;
+  };
+  // Its boughs leave the trunk by turns to the left and the right, and what is above each is the thinner for it.
+  const edges = Array.from({ length: boughs + 1 }, (_, i) => (i === 0 ? -1 : i === boughs ? 1 : (i / boughs) * 2 - 1 + rng.range(-0.22, 0.22) / boughs));
+  const borne: { y: number; w: number }[] = [];
+  for (let i = 0; i < boughs; i++) {
+    const s = (edges[i]! + edges[i + 1]!) / 2;
+    borne.push({ y: leaves(s), w: bough(s, 0, edges[i]!, edges[i + 1]!, 0) });
   }
-  const sum = nodes.map(() => 0);
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const o = nodes[i]!;
-    o.w = Math.max(sum[i]! ** (1 / power), tip);
-    if (o.from >= 0) sum[o.from]! += o.w ** power;
+  const thick = (y: number): number => borne.reduce((sum, o) => sum + (o.y > y - 1e-6 ? o.w ** power : 0), 0) ** (1 / power);
+  const head = Math.max(...borne.map((o) => o.y));
+  const steps = Math.round(head / 0.045);
+  for (let i = 0; i < steps; i++) {
+    const [y0, y1] = [(head * i) / steps, (head * (i + 1)) / steps];
+    pieces.push({ x0: trunk(y0), y0, x1: trunk(y1), y1, w0: thick(y0), w1: thick(y1), end: false });
   }
-  return nodes;
+  return pieces;
 }
 
 /** How a bare tree's picture differs from another's. */
@@ -111,48 +139,58 @@ function bare(masses: readonly Mass[], half: number, crown: TreePlan['crown'], w
   const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number, z: number): void => void strokes.push({ x, y, hl, hw, turn, nx, ny, tone, z });
   const bark = wood.within ? inside(0, 0.3) : { nx: 0, ny: -0.2, tone: BARK };
   const lit = wood.within ? inside(0.35, 0.7) : { nx: 0.9, ny: 0, tone: 0.09 };
-  const kept = (v: number, l: number, side: number): number => clamp(v, -side + l + 0.008, side - l - 0.008);
-  /** Every step of a growth but its trunk's: from, to, which way, how thick. */
-  const along = (nodes: readonly Node[], from: number, put: (x: number, y: number, long: number, turn: number, w: number, i: number, ends: boolean) => void): void => nodes.forEach((o, i) => {
-    if (i === 0 || o.y < from) return;
-    const a = nodes[o.from]!;
-    put((a.x + o.x) / 2, (a.y + o.y) / 2, Math.hypot(o.x - a.x, o.y - a.y), Math.atan2(o.y - a.y, o.x - a.x), mix(a.w, o.w, 0.5), i, o.kids === 0);
+  const kept = (v: number, l: number): number => clamp(v, -half + l + 0.008, half - l - 0.008);
+  /** Every piece of a growth but its trunk's: its middle, how long, which way, how thick. */
+  const along = (pieces: readonly Piece[], from: number, put: (x: number, y: number, long: number, turn: number, w: number, i: number, end: boolean) => void): void => pieces.forEach((p, i) => {
+    if (p.y1 >= from) put((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2, Math.hypot(p.x1 - p.x0, p.y1 - p.y0), Math.atan2(p.y1 - p.y0, p.x1 - p.x0), (p.w0 + p.w1) / 2, i, p.end);
   });
-  const far = grow(masses, half * 0.95, { ...wood, fork: wood.fork + 0.04, apart: wood.apart * wood.far, step: wood.step * 1.35 }, rng);
-  along(far, wood.fork + 0.08, (x, y, long, turn, w) => dab(x, y, long, Math.min(w * 0.85, 0.0055), turn, 0, 0.1, 0.5, -0.7));
-  along(grow(masses, half, wood, rng), 0, (x, y, long, turn, w, i, ends) => {
-    const z = 0.3 - 2 * w;
+  const twigs = (x: number, y: number, turn: number, i: number, end: boolean, tone: number, z: number): void => {
+    for (const way of end ? [-0.36, 0.4] : [i % 2 ? 0.6 : -0.6]) {
+      const b = turn + way + rng.range(-0.12, 0.12);
+      const l = rng.range(0.018, 0.03);
+      dab(kept(x + Math.cos(b) * l, l), Math.min(y + Math.sin(b) * l, 0.975 - l), l, wood.tip, b, 0.1, 0, tone, z);
+    }
+  };
+  // The boughs of its far side, a paler haze; and those that come towards the eye, which end before the crown's outline does.
+  along(grow(masses, { ...wood, fork: wood.fork + 0.04, apart: wood.apart * wood.far }, 0.94, rng), wood.fork + 0.08, (x, y, long, turn, w, i, end) => {
+    dab(x, y, long, Math.min(w * 0.85, 0.0055), turn, 0, 0.1, 0.5, -0.7);
+    if (end) twigs(x, y, turn, i, end, 0.56, -0.72);
+  });
+  const near = grow(masses, { ...wood, fork: wood.fork + 0.05, boughs: Math.max(wood.boughs - 3, 2), apart: wood.apart * 1.5, round: wood.round * 0.8 }, 0.6, rng);
+  for (const [k, pieces] of [grow(masses, wood, 1, rng), near].entries()) along(pieces, k === 0 ? 0 : wood.fork + 0.06, (x, y, long, turn, w, i, end) => {
+    const z = 0.3 + 0.12 * k - 2 * w;
     if (y < wood.fork) {
       // The trunk, broader where it goes into the ground.
-      const wide = w * (1 + 0.55 * clamp(1 - y / 0.06) ** 2);
-      for (const k of [-0.5, 0.5]) dab(x + k * wide, y, long * 1.7, wide * 0.55, turn, bark.nx, bark.ny, bark.tone, z);
+      const wide = w * (1 + 0.2 * clamp(1 - y / 0.06) ** 2);
+      for (const side of [-0.5, 0.5]) dab(x + side * wide, y, long * 1.7, wide * 0.55, turn, bark.nx, bark.ny, bark.tone, z);
       dab(x, y, long * 1.7, wide * 0.6, turn, bark.nx, bark.ny, bark.tone, z);
       dab(x + wide * 0.55, y, long * 1.3, wide * 0.3, turn, lit.nx, lit.ny, lit.tone, z + 0.001);
+      // It goes on down into the ground: cut off there, and not run out to points.
+      if (y < 0.03) {
+        strokes.push({ x, y: 0.02, hl: 0.11, hw: wide, turn: UP, ...bark, z, rooted: true });
+        strokes.push({ x: x + wide * 0.55, y: 0.03, hl: 0.1, hw: wide * 0.34, turn: UP, ...lit, z: z + 0.001, rooted: true });
+      }
       return;
     }
     const thin = w < wood.bark;
     dab(x, y, Math.max(long, w * 1.2), w, turn, ...(thin ? [0.1, 0, 0.56] as const : [bark.nx, bark.ny, bark.tone] as const), z);
     if (!thin) dab(x + w * 0.5 * Math.sin(turn), y, long * 1.1, w * 0.36, turn, lit.nx, lit.ny, lit.tone, z + 0.001);
     const flat = Math.abs(Math.cos(turn));
-    if (flat > 0.25 && w > wood.tip * wood.laden) {
+    if (flat > 0.2 && w > wood.tip * wood.laden) {
       const side = Math.cos(turn) < 0 ? -1 : 1;
       const off = (w * 0.5 + 0.001) * side;
-      dab(x - Math.sin(turn) * off, y + Math.cos(turn) * off, long * 0.95, Math.max(w * 0.62, wood.snow) * mix(0.62, 1.1, flat), turn, 0.1, 0.8, 0.9, z + 0.002);
+      dab(x - Math.sin(turn) * off, y + Math.cos(turn) * off, long * 0.95, Math.max(w * 0.72, wood.snow) * mix(0.7, 1.1, flat), turn, 0.1, 0.8, 0.9, z + 0.002);
     }
     // Its twigs: at every end a fork, and all along the thin boughs one to either side by turns.
-    if (w > wood.tip * 2.4) return;
-    for (const way of ends ? [-0.4, 0.45] : [i % 2 ? 0.8 : -0.8]) {
-      const b = turn + way + rng.range(-0.2, 0.2);
-      const l = rng.range(0.015, 0.028);
-      dab(kept(x + Math.cos(b) * l, l, half), Math.min(y + Math.sin(b) * l, 0.975 - l), l, wood.tip, b, 0.1, 0.0, 0.66, -0.5);
-    }
+    if (w < wood.tip * 1.9) twigs(x, y, turn, i, end, 0.66, -0.5);
   });
   return { clumps: [], limbs: [], strokes, crown };
 }
 
-const WOOD: Wood = { fork: 0.25, tip: 0.0029, apart: 0.046, step: 0.024, power: 2.1, bark: 0.0052, snow: 0.0021, laden: 1.45, far: 1.35 };
-/** A bare tree in the outline of summer's. */
-const tree = (of: Partial<Wood> = {}): SeasonPicture => ({
+const WOOD: Wood = { fork: 0.25, leader: 0.27, tip: 0.0033, boughs: 7, apart: 0.052, power: 2.05, round: 1.62, bark: 0.0052, snow: 0.0038, laden: 1.3, far: 2.3 };
+/** A bare tree in the crown of summer's. Its card is cut to an outline of its own on Low: summer's runs to a point at the foot, where no trunk was to be seen, and this one's stands dark on the snow. */
+const tree = (of: Partial<Wood> = {}, outline?: string): SeasonPicture => ({
+  ...(outline ? { outline } : {}),
   plan(rng, _variant, summer) {
     const own = summer();
     return bare(own.clumps.filter((c) => c.z > -0.3), own.crown.rx, own.crown, { ...WOOD, ...of }, rng);
@@ -160,23 +198,33 @@ const tree = (of: Partial<Wood> = {}): SeasonPicture => ({
 });
 
 /**
- * Snow heaped on a shrub: flat pillows of uneven width lying one over another, white on their heads and blue underneath, hung over a little at either end, with the stems
- * to be seen between. `tall` is its height across (shares of `half`).
+ * Snow heaped on a shrub: one mound of many small heaps, each over the next lower one's head, white above and blue underneath, so that it is round and not a flat cloth; the lower the
+ * sparser, with the stems to be seen between, and about its foot, `drift` of its width, the ground's. `tall` is its height across (shares of `half`).
  */
-function heaps(strokes: Stroke[], half: number, tall: (u: number) => number, n: number, r: number, rng: Random): void {
-  for (let i = 0; i < n; i++) {
-    const u = ((((i * 7) % n) + 0.5) / n * 2 - 1) * 0.88 + rng.range(-0.05, 0.05);
-    // From its head down to half way, the lower ones nearer.
-    const down = (i % 3) / 2;
-    const wide = r * mix(0.6, 1.55, rng.next() ** 1.5);
-    const flat = mix(0.58, 0.36, (wide / r - 0.6) / 0.95);
-    const x = clamp(u * half, -half + wide * 1.25, half - wide * 1.25);
-    const y = Math.max(tall(u) * mix(0.95, 0.42, down) * rng.range(0.9, 1.05) - wide * 0.3, wide * 0.5);
-    const z = 0.1 + 0.3 * down + 0.01 * i;
-    const lean = rng.range(-0.16, 0.16);
-    for (const [dx, dy, turn, k, thick, ny, tone] of [[0.02, -0.2, 0, 1.04, 1, 0.8, 0.3], [-0.5, -0.06, 0.45, 0.6, 1, 0.85, 0.92], [0.5, -0.06, -0.45, 0.6, 1, 0.85, 0.92], [0, 0.05, 0, 0.9, 0.95, 0.85, 1]] as const) {
-      strokes.push({ x: x + dx * wide, y: y + dy * wide, hl: wide * k, hw: wide * flat * thick, turn: turn + lean, nx: 0.1, ny, tone, z });
+function heaps(strokes: Stroke[], half: number, tall: (u: number) => number, n: number, r: number, drift: number, rng: Random): void {
+  const heap = (x: number, y: number, wide: number, lean: number, flat: number, z: number, rooted = false): void => {
+    // Its shade, hung a little lower; its two shoulders; its head.
+    for (const [dx, dy, turn, k, thick, ny, tone] of [[0.04, -0.24, 0, 1, 0.5, 0.8, 0.3], [-0.42, -0.06, 0.4, 0.55, 0.42, 0.85, 0.92], [0.42, -0.08, -0.4, 0.55, 0.42, 0.85, 0.92], [0, 0.06, 0, 0.8, 0.5, 0.85, 1]] as const) {
+      strokes.push({ x: x + dx * wide, y: y + dy * wide * flat, hl: wide * k, hw: wide * thick * flat, turn: turn * flat + lean, nx: 0.1, ny, tone, z, ...(rooted ? { rooted } : {}) });
     }
+  };
+  for (let row = 0; row < 3; row++) {
+    const many = Math.round(n * [1.2, 1.1, 0.8][row]!);
+    for (let i = 0; i < many; i++) {
+      // Low down there are gaps.
+      if (row === 2 && rng.next() < 0.35) continue;
+      const u = (((i + (row % 2 ? 0.5 : 0) + 0.25) / many) * 2 - 1) * 0.9 + rng.range(-0.05, 0.05);
+      const wide = r * rng.range(0.8, 1.4);
+      const x = clamp(u * half, -half + wide * 1.1, half - wide * 1.1);
+      const y = Math.max(tall(x / half) * [0.96, 0.7, 0.42][row]! * rng.range(0.93, 1.05) - wide * 0.4, wide * 0.5);
+      heap(x, y, wide, rng.range(-0.14, 0.14) - 0.3 * u, [1.05, 1, 0.8][row]! * rng.range(0.85, 1.1), 0.1 + 0.12 * row + 0.002 * ((i * 7) % many));
+    }
+  }
+  // And about its foot the snow of the ground lies up against it.
+  const drifts = Math.round(half * 9);
+  for (let i = 0; i < drifts; i++) {
+    const wide = half * 0.26 * drift * rng.range(0.8, 1.2);
+    heap(clamp((((i + 0.5) / drifts) * 2 - 1) * half * 0.86 * drift, -half + wide * 1.1, half - wide * 1.1), 0.035 + rng.range(0, 0.03), wide, 0, 0.42, 0.6 + 0.002 * (i % 3), true);
   }
 }
 
@@ -186,17 +234,25 @@ function shrub(half: number, high: number, peak: number, stems: number, thick: n
   const tall = (u: number): number => high * (1 - 0.55 * clamp(Math.abs(u - peak) / (1 + Math.abs(peak))) ** 1.6) * (1 - 0.5 * clamp((Math.abs(u) - 0.7) / 0.3) ** 2);
   for (let i = 0; i < stems; i++) {
     const near = ((i * 5) % stems) / stems;
-    const u = (((i + 0.5) / stems) * 2 - 1) * 0.9 + rng.range(-0.05, 0.05);
-    const top = tall(u) * rng.range(0.86, 1.12);
-    const root = u * 0.55 * half;
+    const u = (((i + 0.5) / stems) * 2 - 1) * 0.92 + rng.range(-0.04, 0.04);
+    // Every fourth comes out through the snow.
+    const out = i % 4 === 1;
+    const top = tall(u) * (out ? rng.range(1.02, 1.16) : rng.range(0.7, 0.9));
+    const root = u * 0.6 * half;
     const x = clamp(u * half * 1.04, -half + 0.03, half - 0.03);
-    // In two strokes, bent outwards, the upper one the thinner and the paler; every third comes up through the snow.
+    // In two strokes, bent outwards, the upper one the thinner and the paler, and a fork at its end.
     const mx = mix(root, x, 0.38);
-    for (const [x0, y0, x1, y1, w, tone] of [[root, 0, mx, top * 0.52, 1, 0.3], [mx, top * 0.5, x, Math.min(top, 0.84), 0.72, 0.5]] as const) {
-      strokes.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, hl: Math.hypot(x1 - x0, y1 - y0) * 0.56, hw: thick * w, turn: Math.atan2(y1 - y0, x1 - x0), nx: 0.1, ny: 0, tone: tone + 0.16 * near, z: i % 3 === 0 ? 0.62 : -0.4 + 0.3 * near, ...(y0 === 0 ? { rooted: true } : {}) });
+    const my = top * 0.52;
+    const end = Math.min(top, 0.84);
+    const z = -0.4 + 0.3 * near;
+    strokes.push({ x: (root + mx) / 2, y: my / 2, hl: Math.hypot(mx - root, my) * 0.56, hw: thick, turn: Math.atan2(my, mx - root), nx: 0.1, ny: 0, tone: 0.3 + 0.16 * near, z, rooted: true });
+    for (const side of [-1, 1]) {
+      const fx = clamp(x + side * 0.022, -half + 0.012, half - 0.012);
+      const fy = end - (side > 0 ? 0.03 : 0);
+      strokes.push({ x: (mx + fx) / 2, y: (my + fy) / 2, hl: Math.hypot(fx - mx, fy - my) * 0.56, hw: thick * 0.5, turn: Math.atan2(fy - my, fx - mx), nx: 0.1, ny: 0, tone: 0.5 + 0.16 * near, z: out ? 0.26 : z });
     }
   }
-  heaps(strokes, half * 0.94, (u) => tall(u) * 0.9, pillows, r, rng);
+  heaps(strokes, half * 0.96, (u) => tall(u) * 0.94, pillows, r, 0.62, rng);
   return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.35, rx: half, ry: 0.6 } };
 }
 
@@ -218,8 +274,22 @@ const willow: SeasonPicture = {
         const y = mix(top, hem, (k + 0.5) / parts);
         strokes.push({ x: x + 0.012 * u * k, y, hl: ((top - hem) / parts) * 0.62, hw: 0.0032 - 0.0003 * k, turn: UP - 0.05 * u, nx: 0.2, ny: 0.1, tone: (back ? 0.4 : 0.58) + rng.range(-0.06, 0.1), z: back ? -0.5 : 0.1 });
       }
-      // Where it turns over the bough.
-      if (i % 2 === 0) strokes.push({ x: x * 0.97, y: top + 0.004, hl: 0.02, hw: 0.004, turn: -0.9 * u, nx: 0.1, ny: 0.8, tone: 0.9, z: 0.2 });
+    }
+    // The boughs they hang from, out from the trunk's head and over, under snow.
+    for (const u of [-0.86, -0.56, -0.28, 0.06, 0.34, 0.6, 0.88]) {
+      const [x1, y1] = [u * half * 0.9, 0.84 - 0.36 * Math.abs(u) ** 1.8];
+      const [cx, cy] = [0.5 * x1, 0.98 - 0.1 * Math.abs(u)];
+      const at = (t: number): [number, number] => [2 * t * (1 - t) * cx + t * t * x1, (1 - t) ** 2 * 0.5 + 2 * t * (1 - t) * cy + t * t * y1];
+      for (let k = 0; k < 9; k++) {
+        const [ax, ay] = at(k / 9);
+        const [bx, by] = at((k + 1) / 9);
+        const turn = Math.atan2(by - ay, bx - ax);
+        const long = Math.hypot(bx - ax, by - ay);
+        const w = mix(0.009, 0.003, k / 8);
+        const side = Math.cos(turn) < 0 ? -1 : 1;
+        strokes.push({ x: (ax + bx) / 2, y: (ay + by) / 2, hl: long * 0.9, hw: w, turn, nx: 0, ny: -0.2, tone: BARK, z: 0.05 });
+        if (Math.abs(Math.cos(turn)) > 0.25) strokes.push({ x: (ax + bx) / 2 - Math.sin(turn) * w * 0.6 * side, y: (ay + by) / 2 + Math.cos(turn) * w * 0.6 * side, hl: long * 0.85, hw: Math.max(w * 0.7, 0.004), turn, nx: 0.1, ny: 0.8, tone: 0.9, z: 0.06 });
+      }
     }
     return { ...own, clumps: [], strokes };
   },
@@ -270,10 +340,10 @@ const mixedWall: SeasonPicture = {
     crowns.forEach(([u, top, wide], i) => {
       const x = clamp(u * half + rng.range(-0.03, 0.03), -half + 0.2, half - 0.2);
       const of = { x, y: top - 0.2, rx: Math.min(wide * half * 1.5, half - Math.abs(x)), ry: 0.2 };
-      const tree = bare([of], half, of, { ...WOOD, at: x, fork: top - 0.5, tip: 0.0024, apart: 0.05, step: 0.028, far: 1.5, within: true }, rng);
+      const tree = bare([of], half, of, { ...WOOD, at: x, fork: top - 0.5, tip: 0.0024, apart: 0.1, far: 2, within: true }, rng);
       strokes.push(...tree.strokes!.map((s) => ({ ...s, z: -0.25 + 0.1 * i + 0.02 * s.z })));
     });
-    heaps(strokes, half * 0.97, () => 0.06, 17, 0.05, rng);
+    heaps(strokes, half * 0.97, (u) => 0.06 + 0.02 * Math.sin(17 * u + variant), 13, 0.045, 1, rng);
     return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.66, rx: half, ry: 0.4 } };
   },
 };
@@ -341,12 +411,12 @@ const canopy: SeasonPicture = {
 };
 
 export const WINTER_PICTURES: SeasonPictures = {
-  round: tree(), tall: tree(), wide: tree({ fork: 0.23 }), fruit: tree({ fork: 0.2, tip: 0.0034, apart: 0.064, step: 0.03, snow: 0.0034, laden: 1.1, far: 1.6 }),
-  oak: tree({ fork: 0.3, apart: 0.036 }),
-  sapling: tree({ fork: 0.14, tip: 0.0026, apart: 0.046, step: 0.026, bark: 0.007 }),
+  round: tree({}, 'bare'), tall: tree({}, 'bare'), wide: tree({ fork: 0.23 }, 'bare'), fruit: tree({ fork: 0.2, leader: 0.16, tip: 0.0042, boughs: 6, apart: 0.08, snow: 0.0048, laden: 1.2, far: 1.7 }, 'bare'),
+  oak: tree({ fork: 0.3, apart: 0.042 }),
+  sapling: tree({ fork: 0.14, leader: 0.4, tip: 0.0026, apart: 0.06, bark: 0.007 }),
   willow,
   mixedWall,
-  bush: { plan: (rng) => shrub(0.5, 0.82, 0.05, 21, 0.018, 8, 0.15, rng) },
-  under: { plan: (rng, variant) => shrub(0.825, 0.78, [-0.34, 0.22, 0.46][variant % 3]!, 32, 0.017, 11, 0.17, rng) },
+  bush: { plan: (rng) => shrub(0.5, 0.82, 0.05, 23, 0.015, 7, 0.1, rng) },
+  under: { plan: (rng, variant) => shrub(0.825, 0.78, [-0.34, 0.22, 0.46][variant % 3]!, 38, 0.014, 11, 0.105, rng) },
   canopy,
 };

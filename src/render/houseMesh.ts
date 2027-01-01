@@ -24,7 +24,7 @@ import {
   type UvRect,
 } from './houseAtlas';
 import { SNOW_MARK } from './snow';
-import { EARLY, lampOnAt, lampU, washingV } from './surface';
+import { EARLY, lampOnAt, lampU, tenderV, washingV } from './surface';
 import { YARD_SHAPES } from './yardThings';
 
 /*
@@ -363,6 +363,13 @@ export class HouseWriter {
   plain(part: Part, points: readonly P3[], paint: HousePaint, facing: P3, marks: readonly number[] = UNMARKED): void {
     const uv = housePaint(paint);
     this.face(part, points, [uv, uv, uv, uv], facing, marks);
+  }
+
+  /** A leaf or a flower of a plant in a pot, which is taken in for the winter. */
+  tender(part: Part, points: readonly P3[], paint: HousePaint, facing: P3): void {
+    const [u, v] = housePaint(paint);
+    const uv: P2 = [u, tenderV(v)];
+    this.face(part, points, [uv, uv, uv, uv], facing);
   }
 
   /**
@@ -974,13 +981,13 @@ function pot(w: HouseWriter, at: P3, r: number, k: number): void {
       const [s, c, l] = [Math.sin(lean), Math.cos(lean), long * share];
       const out = size * (0.2 + 0.5 * near);
       const half = l * 0.24;
-      w.plain(FITTING, [point(0, high * 0.92, out), point(s * l * 0.55 + c * half, high + c * l * 0.55 - s * half, out), point(s * l, high + c * l, out), point(s * l * 0.55 - c * half, high + c * l * 0.55 + s * half, out)], near ? 'leaf' : 'leafDark', [nx, 0, nz]);
+      w.tender(FITTING, [point(0, high * 0.92, out), point(s * l * 0.55 + c * half, high + c * l * 0.55 - s * half, out), point(s * l, high + c * l, out), point(s * l * 0.55 - c * half, high + c * l * 0.55 + s * half, out)], near ? 'leaf' : 'leafDark', [nx, 0, nz]);
     }
     if (r <= 0.55) continue;
     const bloom = long * 0.13;
     for (const [u, y] of [[-0.5, 0.62], [0.12, 0.9], [0.56, 0.5]] as const) {
       const out = size * 0.8;
-      w.plain(FITTING, [point(u * long - bloom, high + y * long, out), point(u * long, high + y * long - bloom, out), point(u * long + bloom, high + y * long, out), point(u * long, high + y * long + bloom, out)], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [nx, 0, nz]);
+      w.tender(FITTING, [point(u * long - bloom, high + y * long, out), point(u * long, high + y * long - bloom, out), point(u * long + bloom, high + y * long, out), point(u * long, high + y * long + bloom, out)], k % 2 === 0 ? 'flowerPink' : 'flowerYellow', [nx, 0, nz]);
     }
   }
 }

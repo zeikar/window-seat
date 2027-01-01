@@ -723,7 +723,7 @@ void main() {
       float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
       vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3, vec3(${f(LEAF_STANDS.near)} * vOnHill.xy, 0.0), vec2(${f(1.4 * HILL_WOODS.topsM * LEAF_STANDS.near)}, ${f(HILL_WOODS.topsM * LEAF_STANDS.near)}));
       // A bare wood shades its floor but a little.
-      tops *= uSnow > 0.0 ? ${f(0.5 + 0.5 * HILL_WOODS.shade)} : ${f(HILL_WOODS.shade)};
+      tops *= uSnow > 0.0 ? ${f(0.85 + 0.15 * HILL_WOODS.shade)} : ${f(HILL_WOODS.shade)};
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
   }

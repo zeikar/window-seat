@@ -3655,6 +3655,8 @@ export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
 export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, deepM: 2.5, strayed: 0.3, takes: 0.88, light: 0.5, level: 0.4, petals: 1.4, lifted: 0.66, aglow: 0.4 } as const;
 /** Autumn's persimmons among the gardens' trees (#366): their share of those no taller than `toM`. */
 export const PERSIMMONS = { share: 0.4, toM: 7 } as const;
+/** Bare twigs in winter where no edge is smoothed (Low): by how many levels their pictures are read coarser, and how much is left of what covers a pixel there. Coarser or fuller is calmer, and the other way finer. */
+export const BARE_TWIGS = { coarser: 0.62, thin: 0.72 } as const;
 /**
  * How many of the stands have which leaves, by season: the share of the first paint, the second and the third (palette.ts, SeasonColours.leaves),
  * the rest evergreens. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
@@ -3664,7 +3666,7 @@ export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'sp
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   autumn: { hills: [0.13, 0.36, 0.3, 0], woods: [0.36, 0.3, 0.28] },
   // Every broadleaf is bare, in one of three greys; what of the hills is none is cedars.
-  winter: { hills: [0.3, 0.26, 0.2, 0], woods: [0.36, 0.34, 0.3], take: 1.6 },
+  winter: { hills: [0.3, 0.26, 0.2, 0], woods: [0.36, 0.34, 0.3], take: 1.8 },
   spring: { hills: [0.5, 0.24, 0, 0.15], woods: [0.55, 0.33, 0], take: 0.72 },
 };
 /**

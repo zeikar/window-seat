@@ -57,6 +57,7 @@ import {
   WASHING_IN,
   washingIn,
   washingV,
+  tenderV,
   outlineClip,
   outlineColor,
   outlineWidthAt,
@@ -1177,6 +1178,12 @@ describe('the shader, pinned to its CPU mirror', () => {
     }
     // No other place in a texture is one.
     for (const v of [0, 0.5, 1, 3]) expect(washingIn(v, 1, 1)).toBeNull();
+    // A plant in a pot is no sheet: no rain and no evening takes it in, and its paint is the one it has.
+    for (const v of [0.02, 0.5, 0.97]) {
+      const written = Math.fround(tenderV(v));
+      expect(washingIn(written, 1, 1)).toBeNull();
+      expect(written - Math.floor(written)).toBeCloseTo(v, 3);
+    }
   });
 
   it('lets the day through a greenhouse’s film, and shines no light of its own but a faint lamp’s (#194)', () => {

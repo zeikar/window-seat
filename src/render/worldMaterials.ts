@@ -1157,7 +1157,7 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   if (uSnow > 0.0) {
     float wood = max(before, smoothstep(0.25, 0.6, behind.a));
     if (place.z < 1.0 && (before > 0.5 ? leaves.x : leaves.y) != ${EVERGREEN}) wood *= ${HILL_WOODS.bare};
-    color = mix(snowIn(0.55, 0.25, vec3(1.0)), snowOnLeaves(color, n.y, tone, light), wood); // palette-guard: not a colour
+    color = mix(snowIn(place.z < 1.0 ? 0.85 : 0.55, 0.25, vec3(1.0)), snowOnLeaves(color, n.y, tone, light), wood); // palette-guard: not a colour
   }
   return color;
 }
@@ -1227,7 +1227,7 @@ float mountainShade() {
     float p = at + 0.9 * sin(0.37 * at + 1.3) + 0.3 * sin(1.1 * at) + 0.12 * sin(5.0 * down + 2.1 * floor(at)) + 1.5 * down * sqrt(down);
     float cell = floor(p);
     float roll = fract(sin(cell * 12.9898 + float(i) * 7.3) * 43758.5453);
-    float share = clamp((mix(0.25, 0.65, roll) - 0.3 * vSlope * side) * smoothstep(0.0, 0.25, down - 0.25 * fract(7.0 * roll)) + 0.06 * sin(13.0 * down + 9.0 * roll) * smoothstep(0.1, 0.4, down), 0.0, 0.85);
+    float share = clamp((mix(0.25, 0.65, roll) - 0.3 * vSlope * side) * smoothstep(0.0, 0.16, down - 0.13 * fract(7.0 * roll)) + 0.06 * sin(13.0 * down + 9.0 * roll) * smoothstep(0.1, 0.4, down), 0.0, 0.85);
     float w = clamp(fwidth(p), 0.01, 0.5);
     float x = p - cell;
     shade = max(shade, smoothstep(0.0, w, x) * (1.0 - smoothstep(share - w, share + w, x)) * (i == 0 ? 1.0 : 0.4));

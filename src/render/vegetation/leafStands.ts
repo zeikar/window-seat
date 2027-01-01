@@ -85,8 +85,8 @@ vec3 leafTurned(vec3 green, int leaf) {
   if (turn.w > 1.0) {
     own = mix(own, sqrt(own * level * 0.4), turn.w - 1.0); // palette-guard: not a colour
     // And they keep their grey: an evening's sun would have them brown, and the last of it in the dusk, where they are in the shade's blue.
-    light = mix(uShadowTint * level / max(dot(uShadowTint, LUMA), 1e-4), light, min(2.2 * level, 1.0)); // palette-guard: not a colour
-    tint *= 0.5;
+    light = mix(uShadowTint * level / max(dot(uShadowTint, LUMA), 1e-4), light, min(2.2 * level, 0.45)); // palette-guard: not a colour
+    tint = mix(1.0, 0.5 * tint, min(2.2 * level, 1.0)); // palette-guard: not a colour
   }
   vec3 paint = turn.rgb * mix(vec3(level), light, tint); // palette-guard: not a colour
   paint *= own * sqrt(dot(turn.rgb, LUMA) * ${f(1 / LEAF_STANDS.level)}) / max(dot(paint, LUMA), 1e-4);

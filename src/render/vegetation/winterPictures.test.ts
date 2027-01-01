@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRandom } from '../../sim/random';
 import { PRESETS } from '../quality';
-import { DAB_FLOATS, dabPicture, layOut, seasonPicture, type TreeStyle } from './treePictures';
+import { DAB_FLOATS, dabPicture, layOut, outlineOf, OUTLINES, seasonPicture, type TreeStyle } from './treePictures';
 import { treePictures } from './treeCards';
 import { EVERGREEN_TOPS, WINTER_PICTURES } from './winterPictures';
 
@@ -43,6 +43,37 @@ describe('winter’s pictures (#369)', () => {
     const widest = (from: number, to: number): number => Math.max(...strokes.filter((s) => Math.hypot(s.x, s.y - 0.25) >= from && Math.hypot(s.x, s.y - 0.25) < to).map((s) => s.hw));
     expect(widest(0.3, 0.45)).toBeLessThan(0.6 * widest(0.05, 0.2));
     expect(widest(0.45, 0.9)).toBeLessThan(0.6 * widest(0.2, 0.3));
+  });
+
+  it('end their boughs evenly all round the crown, and no thick one crosses another to a scribble', () => {
+    const crown = { x: 0, y: 0.62, rx: 0.42, ry: 0.34, z: 0 };
+    for (const seed of [3, 8, 21, 34]) {
+      const { strokes = [] } = WINTER_PICTURES.round!.plan(createRandom(seed), 0, () => ({ clumps: [crown], limbs: [], crown }) as never);
+      // Each twelfth of the crown's upper round has twigs close under its outline.
+      const reach = Array.from({ length: 12 }, () => 0);
+      for (const s of strokes) {
+        const [dx, dy] = [(s.x - crown.x) / crown.rx, (s.y - crown.y) / crown.ry];
+        const i = Math.min(Math.floor((Math.atan2(dx, dy + 0.2) / Math.PI + 0.5) * 12), 11);
+        if (dy > -0.2 && s.tone > 0.4) reach[i] = Math.max(reach[i]!, Math.hypot(dx, dy));
+      }
+      for (const r of reach) expect(r).toBeGreaterThan(0.72);
+      // A bough in bark leaves the trunk outwards: on the left side none runs to the right, and the other way about.
+      const boughs = strokes.filter((s) => s.tone === 0.05 && s.y > 0.3 && Math.abs(s.x) > 0.06);
+      expect(boughs.length).toBeGreaterThan(20);
+      expect(boughs.filter((s) => Math.cos(s.turn) * s.x < -0.01).length / boughs.length).toBeLessThan(0.03);
+    }
+  });
+
+  it('stand on the ground with the whole breadth of their trunk, and a card on Low is cut wide enough there', () => {
+    for (const style of ['round', 'tall', 'wide', 'fruit'] as const) {
+      for (const p of LOW.filter((q) => q.style === style && q.part === 'all')) {
+        const wood = dabs(style, 'winter', p.variant).filter((d) => d[7]! < 0.13);
+        const across = (y: number): number => Math.max(...wood.map(([dx, dy, hl, hw]) => (Math.abs(y * p.h + p.y - dy!) < hl! ? Math.abs(dx! - p.x - p.w / 2) + hw! * Math.sqrt(1 - ((y * p.h + p.y - dy!) / hl!) ** 2) : 0))) / (p.w / 2);
+        expect(across(0), style).toBeGreaterThan(0.75 * across(0.08));
+        const { up, half } = OUTLINES[outlineOf(p, 'winter')]!;
+        for (const y of [0, 0.04, 0.08]) expect(across(y), `${style} ${y}`).toBeLessThan(half[0] + ((half[1] - half[0]) * y) / up[1]);
+      }
+    }
   });
 
   it('keep a picture of treetops for the evergreens, as leafy as summer’s, and let the floor show through the others', () => {
