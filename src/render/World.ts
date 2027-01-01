@@ -207,7 +207,7 @@ export class World {
   /** What layers see each frame, rewritten in place. */
   private readonly frame = { distance: 0, time: 0 };
 
-  constructor(look: Look, textures: BakedTextures, options: WorldOptions) {
+  constructor(private readonly look: Look, textures: BakedTextures, options: WorldOptions) {
     this.seed = assertSeed(options.seed);
     this.density = clampPoleDensity(options.poleDensity ?? 1);
     this.object.name = 'world';
@@ -265,7 +265,7 @@ export class World {
         build: (slot, k) => {
           const chunk = generateChunk(seed, k);
           slot.build(chunk);
-          this.land.hold(chunk);
+          this.land.hold(chunk, look.season);
           this.landShade.hold(chunk);
         },
         release: hide,
@@ -353,6 +353,7 @@ export class World {
 
   /** Have everything built write the season in force again, where it went into its buffers (FeatureLayer.renew): each kind first, then its slots. */
   renew(): void {
+    this.land.renew(this.look.season);
     for (const factory of this.layerFactories) factory.renew?.();
     for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) if (slot.group.visible) slot.renewLayers();
   }
