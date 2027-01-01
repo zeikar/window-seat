@@ -1,5 +1,5 @@
-import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, REFRESH_NEAR } from '../config';
-import type { ReferenceViewName } from '../referenceViews';
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, LOW_FRAME_MS, REFRESH_NEAR } from '../config';
+import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
 import type { AutoQualityStatus } from '../render/autoQuality';
 import { pictureMs } from '../render/frameClock';
 import type { QualityPreset } from '../render/quality';
@@ -121,12 +121,11 @@ export function formatReport(r: MeasureReport): string {
         'It counts work that overlapped twice. There the clock is the most the GPU can have taken.',
     );
   }
-  const verdict = highVerdict(r);
-  if (verdict !== null) out.push(`- ${verdict}`);
+  for (const verdict of [highVerdict(r), lowVerdict(r)]) if (verdict !== null) out.push(`- ${verdict}`);
 
   if (r.views.length > 0) {
     out.push('', `#### Standing at each view: ${clock} per frame (ms)`, '');
-    out.push(`${FPS_CAP} fps cap off: each frame starts as soon as the one before is done, so the GPU stays at its working clock. These times are for information: no preset is judged by them.`, '');
+    out.push(`${FPS_CAP} fps cap off: each frame starts as soon as the one before is done, so the GPU stays at its working clock. Low's target is read ${gpu ? 'from the clock' : 'from them'}, and only on an Apple M4; the others' are for information.`, '');
     out.push(
       ...table(
         2,
@@ -227,6 +226,18 @@ function highVerdict(r: MeasureReport): string | null {
   // (On a fast display a frame can be a refresh short of late, and the rate tells.)
   else if (even && (pace.late > 0 || pace.fps < shown - 1)) verdict = 'not met';
   return `High's target, ${FPS_CAP} fps with no late frame: ${verdict} (${pace.late} of ${pace.frames} late, ${pace.fps.toFixed(1)} fps)`;
+}
+
+/**
+ * Low's budget (PLAN §6), by the clock's p90 at the slowest view; null where the run hasn't stood at them all on Low, or
+ * this is no Apple M4, which the budget is set for (a Pro or a Max is a faster one).
+ */
+function lowVerdict(r: MeasureReport): string | null {
+  const views = r.views.filter(({ preset }) => preset === 'low');
+  if (r.short || r.failed !== null || views.length < Object.keys(REFERENCE_VIEWS).length || !/\bApple M4\b(?! (?:Pro|Max)\b)/.test(r.gpu)) return null;
+  const slowest = views.reduce((a, b) => (b.wall.p90 > a.wall.p90 ? b : a));
+  const { p90 } = slowest.wall;
+  return `Low's target, p90 of ${ms(LOW_FRAME_MS)} ms or less by the clock at every view: ${p90 <= LOW_FRAME_MS ? 'met' : 'not met'} (${ms(p90)} ms at the slowest, ${slowest.view})`;
 }
 
 function autoText({ from, to, moves, seconds }: AutoResult): string {

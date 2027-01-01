@@ -906,14 +906,6 @@ export function budgetOverruns(measured: RenderMeasure, budget: RenderBudget): s
     .map((key) => `${key}: ${measured[key]} > budget ${budget[key]}`);
 }
 
-/**
- * Low's frame-time budget (PLAN §6): its p90 at most this times the pre-epic baseline's p90 at
- * the same view, at 1280×720. Shared runners are too noisy to gate on (PR #41's medians), so
- * e2e-tools' dispatched timing job only reports it (e2e/frame-times.trend.ts), against the build of
- * {@link PRE_EPIC_COMMIT}, measured in turn with this one on the same runner.
- */
-export const LOW_P90_BUDGET_FACTOR = 1.25;
-
 /** The p-th percentile (0–100) of samples, interpolated linearly between the nearest ranks. */
 export function percentile(samples: readonly number[], p: number): number {
   if (samples.length === 0) return Number.NaN;
