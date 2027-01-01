@@ -110,6 +110,15 @@ describe('spring’s cherries (#367)', () => {
     }
   });
 
+  it('leave the sun its way into the carriage, through the leaves and off the sea', () => {
+    for (const [hour, sunny] of [[SUMMER_DAY, true], [GOLDEN_HOUR, true], [DUSK, false], [NIGHT, false], [RAINY_DAY, false]] as const) {
+      const look = createLook(hour);
+      applySeason(look, 'spring');
+      if (sunny) expect(look.uniforms.uCloudAt.value.y).toBeGreaterThan(0.3);
+      else expect(look.uniforms.uCloudAt.value.y).toBe(0);
+    }
+  });
+
   it('have a trunk on a tunnel’s hill: neither its scrub flowers nor the young trees behind a portal’s wall', () => {
     let hill = 0;
     for (const seed of SEEDS) for (let k = 0; k < 120; k++) {

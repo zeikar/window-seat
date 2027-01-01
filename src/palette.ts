@@ -2158,12 +2158,15 @@ const VETCH = { leaves: 0xcce498, bloom: [0xc080d8, 0xd898dc] } as const;
 /** No summer towers: small torn clouds and soft veils. */
 const SPRING_SKY = { cloudHeaps: 0, cloudTorn: 1, cloudWisps: 0.8, cloudStreaks: 0.35, cloudSoft: 1, cloudSlant: 0.1, cloudShadow: 0 } as const;
 
+/** Spring's thin clouds' shadows, while the sun is out: pale ones. Never none, for by them the sun is known to come through the leaves and off the sea into the carriage (render/light/leafLight.ts, seaLight.ts). */
+const SPRING_SHADOW = 0.4;
+
 /** Spring (#367): mirror paddies, cherries among fresh green, a milder sky. */
 const SPRING: SeasonColours = {
   hours: {
     day: {
       clear: {
-        ...SPRING_SKY,
+        ...SPRING_SKY, cloudShadow: SPRING_SHADOW,
         skyAway: [0xd4ecf8, 0xb4dcf6, 0x8cc4f2, 0x68aaec, 0x5494e2, 0x3e7ed2],
         skySunward: [0xdcf0f8, 0xbce0f6, 0x94c8f2, 0x70b0ec, 0x5498e2, 0x4080d2],
         waterAway: 0x78b0ec, waterAcross: 0x86baf0, waterSunward: 0x9ccaf4, waterDeep: 0x5c98e0,
@@ -2181,7 +2184,7 @@ const SPRING: SeasonColours = {
     },
     golden: {
       clear: {
-        ...SPRING_SKY,
+        ...SPRING_SKY, cloudShadow: SPRING_SHADOW,
         // A pale evening, peach into rose, where summer's burns.
         skyAway: [0xfcccb8, 0xf0bcc4, 0xc8bce4, 0x94b0e8, 0x6896dc, 0x5c90e4],
         skySunward: [0xffe49c, 0xffd490, 0xffc09c, 0xf4b4b0, 0xbcb0d8, 0x7ca0e4],
