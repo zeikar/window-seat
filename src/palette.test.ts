@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, type Palette, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY } from './palette';
 import { CLEAR_SKY, HOUR_FIELDS } from './render/hours';
 import { stripComments } from './testing/source';
 
@@ -284,6 +284,28 @@ describe('the seasons’ tables', () => {
         }
       }
       for (const c of all(land)) expect(colour(c), `${season} ${c}`).toBe(true);
+    }
+  });
+
+  it('have autumn’s rice gold, its sheaves and stubble lighter than the earth under them, and its grass drier than summer’s, in every hour and weather (#366)', () => {
+    const rgb = (c: number): [number, number, number] => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+    /** In degrees: red 0, yellow 60, green 120. */
+    const hue = (c: number): number => {
+      const [r, g, b] = rgb(c);
+      const [hi, span] = [Math.max(r, g, b), Math.max(r, g, b) - Math.min(r, g, b)];
+      return hi === r ? (60 * (g - b)) / span : hi === g ? 120 + (60 * (b - r)) / span : 240 + (60 * (r - g)) / span;
+    };
+    const light = (c: number): number => { const [r, g, b] = rgb(c); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const summer = { day: [SUMMER_DAY, RAINY_DAY], golden: [GOLDEN_HOUR, RAINY_GOLDEN], dusk: [DUSK, RAINY_DUSK], night: [NIGHT, RAINY_NIGHT] } as const;
+    for (const hour of ['day', 'golden', 'dusk', 'night'] as const) for (const [i, sky] of (['clear', 'rainy'] as const).entries()) {
+      const own: Palette = Object.assign({}, summer[hour][i], SEASON_COLOURS.autumn.hours![hour]![sky]);
+      const where = `${hour} ${sky}`;
+      for (const c of [...own.rice, own.riceBlade[1], own.riceBlade[2]]) {
+        expect(hue(c), where).toBeGreaterThan(36);
+        expect(hue(c), where).toBeLessThan(54);
+      }
+      expect(light(own.stubble), where).toBeGreaterThan(1.5 * light(own.fieldSoil));
+      for (const k of [0, 1, 2] as const) expect(hue(own.grassBlade[k]), where).toBeLessThan(hue(summer[hour][i]!.grassBlade[k]));
     }
   });
 });

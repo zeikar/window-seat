@@ -103,6 +103,52 @@ describe('what stands in a season (#361)', () => {
   });
 });
 
+describe('autumn (#366)', () => {
+  const LINE = [7, 11, 2024].flatMap((seed) => Array.from({ length: 100 }, (_, i) => generateChunk(seed, i)));
+
+  it('has no summer plant standing anywhere on 20 km of three lines: what has such a name is autumn’s own', () => {
+    // The flowers and crops of midsummer: gone, or their boxes painted over (autumnPictures.ts).
+    const summers = ['himawari', 'corn', 'cucumber', 'tomato', 'glory', 'kudzu', 'hydrangea', 'ajisai', 'daylilies', 'dayflowers'] as const;
+    const painted = SEASON_PICTURES.autumn;
+    const here = new Set(LINE.flatMap((chunk) => all(seasonTrees(chunk, 'autumn')).map(nameOf)));
+    for (const name of summers) if (here.has(name)) expect(painted[name], name).toBeDefined();
+    expect(summers.filter((name) => here.has(name))).toEqual(['kudzu', 'hydrangea', 'ajisai', 'daylilies', 'dayflowers']);
+    // A plant's picture is its own in all its boxes, or summer's flowers would be left in some.
+    for (const name of summers) expect(painted[name]?.variants, name).toBeUndefined();
+    // And the rack's is the kudzu's box: none of those that grew on banks and verges is left in it.
+    for (const chunk of LINE) {
+      const { vergePlants, wayside, bankPlants } = seasonTrees(chunk, 'autumn');
+      expect([...vergePlants, ...wayside, ...bankPlants].filter((t) => t.verge === 'kudzu')).toEqual([]);
+    }
+  });
+
+  it('keeps every slot within 80% of its pools, racks and lilies and all', () => {
+    const shown = treePictures(PRESETS.high.trees);
+    for (const chunk of LINE) {
+      // (The wayside's are drawn from a pool of their own, by its density and not by count.)
+      const stands = all({ ...seasonTrees(chunk, 'autumn'), wayside: [] });
+      const crowns = stands.filter((t) => pickTree(t, chunk.seed, chunk.start, shown, newPick(), 'autumn').stem >= 0).length;
+      expect(stands.length, `${chunk.seed} ${chunk.index}`).toBeLessThanOrEqual(MAX_TREE_CARDS.flat * 0.8);
+      expect(crowns, `${chunk.seed} ${chunk.index}`).toBeLessThanOrEqual(MAX_TREE_CARDS.crowns * 0.8);
+    }
+  });
+
+  it('has persimmons in fruit in the farmyards and orchards, and here and there among the gardens’ trees, and nowhere else', () => {
+    let gardens = 0;
+    let inFruit = 0;
+    for (const chunk of LINE) for (const t of all(seasonTrees(chunk, 'autumn'))) {
+      if (nameOf(t) === 'fruit') expect(t.leaf).toBe(BLOSSOM);
+      else if (t.leaf === BLOSSOM) {
+        expect(chunk.middle.houses.length).toBeGreaterThan(0);
+        inFruit++;
+      }
+      if (t.kind === 'broadleaf' && !t.card && chunk.middle.houses.length > 0) gardens++;
+    }
+    expect(inFruit).toBeGreaterThan(40);
+    expect(inFruit / gardens).toBeLessThan(0.5);
+  });
+});
+
 describe('the pictures of what stands in a season (#361)', () => {
   const set = treePictures(PRESETS.high.trees);
   layOut(set, 2048);
