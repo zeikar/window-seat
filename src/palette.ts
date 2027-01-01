@@ -2121,8 +2121,11 @@ export interface SeasonColours {
   /** By hour, in the clear and under a closed sky. */
   readonly hours?: { readonly [hour in 'day' | 'golden' | 'dusk' | 'night']?: { readonly clear?: SeasonHour; readonly rainy?: SeasonHour } };
   readonly ground?: Partial<GroundPaint>;
-  /** The trees that turn, in three paints by stand, and those in blossom. */
-  readonly leaves?: readonly [number, number, number, number];
+  /** The trees that turn, in three paints by stand, and those in blossom; and, darker than summer's, the evergreens that stand among them. */
+  readonly leaves?: readonly [first: number, second: number, third: number, blossom: number, evergreen?: number];
+  /** Small plants in other paints, by name (render/vegetation/plants.ts, PLANTS), as VERGE and YARD_CROP have them: also of what the season draws in the place of one that is out. With the hydrangea's its three in the rain. */
+  readonly plants?: { readonly [plant: string]: { readonly leaves: number; readonly bloom: readonly [number, number] } };
+  readonly rainBlooms?: readonly [number, number, number];
 }
 
 /** Autumn (#366): gold rice, red and ochre hills, a high clear sky. */

@@ -97,21 +97,24 @@ test('?quality=low: every season put in force while riding leaves summer as it w
   const problems = watchProblems(page);
   const put = (season: 'summer' | 'autumn' | 'winter' | 'spring') => page.evaluate((to) => window.__windowSeat!.putSeason(to), season);
   await open(page, 'quality=low&time=day');
-  const summer = await bytes(page);
+  // And every texel of the trees' pictures (#361), painted again in place.
+  const all = async () => ({ ...(await bytes(page)), trees: await page.evaluate(() => window.__windowSeat!.treesDigest()) });
+  const summer = await all();
+  expect(summer.trees).toContain('1024x4096 ');
   await put('summer');
-  expect(await bytes(page)).toEqual(summer);
+  expect(await all()).toEqual(summer);
   for (const season of ['autumn', 'winter', 'spring'] as const) {
     await put(season);
     expect(await page.evaluate(() => window.__windowSeat!.season)).toBe(season);
-    const late = await bytes(page);
+    const late = await all();
     await put('summer');
-    expect(await bytes(page), `summer after ${season}`).toEqual(summer);
+    expect(await all(), `summer after ${season}`).toEqual(summer);
     if (season !== 'autumn') continue;
     await open(page, `quality=low&time=day&season=${season}`);
     expect(await page.evaluate(() => window.__windowSeat!.season)).toBe(season);
-    expect(await bytes(page), season).toEqual(late);
+    expect(await all(), season).toEqual(late);
     await put('summer');
-    expect(await bytes(page), `summer on a page loaded in ${season}`).toEqual(summer);
+    expect(await all(), `summer on a page loaded in ${season}`).toEqual(summer);
   }
   expect(problems).toEqual([]);
   await stopLoop(page);

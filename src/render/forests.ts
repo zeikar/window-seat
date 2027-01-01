@@ -1,5 +1,6 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
+import type { Season } from '../sim/season';
 import type { ChunkDescription } from '../world/generate';
 import { MAX_WAYSIDE_HALF } from '../world/wayside';
 import { emptyCaster, GROUND_RENDER_ORDER, type FarChunk, type FeatureLayer, type LayerFrame, type LayerKind, TREE_RENDER_ORDER } from './ChunkBuilder';
@@ -7,8 +8,9 @@ import { PRESETS, type QualityPreset } from './quality';
 import { GROUND_KIND } from './roads';
 import { CardDepths } from './depthSteps';
 import type { Look } from './surface';
-import { cardGrid, createTreeCardMaterials, outlineCard, pickTree, plantSway, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { cardGrid, createTreeCardMaterials, isDrawn, outlineCard, pickTree, plantSway, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
+import { seasonTrees } from './vegetation/seasonPlants';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
 import { Wind } from './vegetation/wind';
 import { CoverGround } from './villages';
@@ -31,6 +33,9 @@ import { createGroundMaterial } from './worldMaterials';
  *
  * No outlines, neither hulls nor the depth edges' ink: a crown is painted, not drawn, and its
  * ragged edge is its line.
+ *
+ * Another season (#361; vegetation/seasonPlants.ts) has the same atlas painted again in place, and every slot filled again with what
+ * stands then, in its leaves: the same boxes, buffers and programs, and summer's again after it.
  */
 
 /** How a preset draws the trees: its pictures' detail, whether MSAA takes their coverage, and whether the wind has gusts (they are baked for the grass). */
@@ -55,13 +60,19 @@ interface TreeRegistry {
 
 const registries = new WeakMap<object, TreeRegistry>();
 
-function registryOf(look: object): TreeRegistry {
+function registryOf(look: Look): TreeRegistry {
   let registry = registries.get(look);
   if (!registry) {
     registry = { settings: null, painter: new TreePainter(canopyOf(look)), kinds: new Set() };
+    turnPainter(look, registry.painter);
     registries.set(look, registry);
   }
   return registry;
+}
+
+/** Have the painter paint the season in force, all of it anew. */
+function turnPainter({ season }: Look, painter: TreePainter): void {
+  painter.turn(season, (p) => isDrawn(p, season));
 }
 
 /**
@@ -113,7 +124,7 @@ function show(mesh: InstancedMesh, count: number, bounds: Box3): void {
 const corner = new Vector3();
 /** How much farther than a tree that comes later a flat card before it may stand (m): a near tree's stands behind its crown. */
 const DEPTH_SLACK_M = 3;
-const pick: TreePick = { leaves: 0, stem: -1, tone: 0, mirrored: false };
+const pick: TreePick = { leaves: 0, stem: -1, tone: 0, mirrored: false, leaf: 0, season: 'summer' };
 
 /** The most a tree `h` high leans in the wind, and its leaves flutter (m). */
 export function treeSway(h: number): number {
@@ -177,9 +188,15 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.fill(chunk);
   }
 
+  /** The trees of the season in force, in the place of the last one's. */
+  renew(chunk: ChunkDescription): void {
+    this.fill(chunk);
+  }
+
   private fill(chunk: ChunkDescription): void {
     const { hill, banks, wayside } = this.share;
-    const { pictures, size } = this.painter;
+    const { pictures, size, season } = this.painter;
+    const standing = seasonTrees(chunk, season);
     let flat = 0;
     let crowns = 0;
     const { wild } = this;
@@ -189,18 +206,18 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.depths.start(chunk.index % 2 !== 0);
     // The nearest first: they hide the most, and if a chunk ever outgrew the pool its farthest
     // trees would be the ones missing.
-    const wooded = chunk.middle.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
-    const grown = chunk.middle.bankPlants.filter((t) => (t.rank ?? 0) < banks);
+    const wooded = standing.hillTrees.filter((t) => t.rank < hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]);
+    const grown = standing.bankPlants.filter((t) => (t.rank ?? 0) < banks);
     // And less of the brush far in under a bright wood, where the nearer hides most of its floor.
-    const trees = chunk.middle.trees.filter((t) => t.card !== 'brush' || (t.rank ?? 0) < banks);
+    const trees = standing.trees.filter((t) => t.card !== 'brush' || (t.rank ?? 0) < banks);
     // Low draws the larger clumps of a great tree's leaves.
-    const behind = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < banks);
+    const behind = standing.stationTrees.filter((t) => (t.rank ?? 0) < banks);
     // And of the tufts along the walls' feet the same share (#350).
-    const yards = chunk.middle.yardPlants.filter((t) => (t.rank ?? 0) < banks);
-    const bank = new Set(chunk.near.wayside.filter((t) => (t.rank ?? 0) < wayside));
-    for (const t of [...bank, ...chunk.near.vergePlants, ...trees, ...behind, ...chunk.middle.pines, ...yards, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    const yards = standing.yardPlants.filter((t) => (t.rank ?? 0) < banks);
+    const bank = new Set(standing.wayside.filter((t) => (t.rank ?? 0) < wayside));
+    for (const t of [...bank, ...standing.vergePlants, ...trees, ...behind, ...standing.pines, ...yards, ...standing.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
-      pickTree(t, chunk.seed, chunk.start, pictures, pick);
+      pickTree(t, chunk.seed, chunk.start, pictures, pick, season);
       // Which half's, of what grows wild.
       const half = bank.has(t) ? (t.x < chunk.length / 2 ? 0 : 1) : -1;
       if (half >= 0 && wild[half]! >= MAX_WAYSIDE_HALF) continue;
@@ -251,10 +268,11 @@ function shadowReach(look: Look, shadows: boolean): ShadowReach | null {
  * How far the train has yet to go before each picture is needed (m; 0: a tree it shows, or that
  * tree's shadow, is in view now; Infinity: no tree built has it), into `out`.
  */
-export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array): Float64Array {
+export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: number, painter: Pick<TreePainter, 'pictures'>, shadow: ShadowReach | null, out: Float64Array, season: Season = 'summer'): Float64Array {
   out.fill(Infinity);
   for (const chunk of chunks) {
-    for (const t of [...chunk.near.vergePlants, ...chunk.near.wayside, ...chunk.middle.trees, ...chunk.middle.stationTrees, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...chunk.middle.bankPlants, ...chunk.middle.hillTrees]) {
+    const standing = seasonTrees(chunk, season);
+    for (const t of [...standing.vergePlants, ...standing.wayside, ...standing.trees, ...standing.stationTrees, ...standing.pines, ...standing.yardPlants, ...standing.fieldPlants, ...standing.bankPlants, ...standing.hillTrees]) {
       const ahead = chunk.start + t.x - distance;
       const half = (t.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN + t.crown + TREE_PAINT.aheadM;
       let from = ahead - half;
@@ -268,7 +286,7 @@ export function pictureNeeds(chunks: Iterable<ChunkDescription>, distance: numbe
         to = Math.max(to, end + wide);
       }
       if (to < 0) continue;
-      pickTree(t, chunk.seed, chunk.start, painter.pictures, pick);
+      pickTree(t, chunk.seed, chunk.start, painter.pictures, pick, season);
       const need = Math.max(from, 0);
       if (need < out[pick.leaves]!) out[pick.leaves] = need;
       if (pick.stem >= 0 && need < out[pick.stem]!) out[pick.stem] = need;
@@ -296,7 +314,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const caster = emptyCaster(shape);
     const paint = (at: number, more: number): void => {
       if (painter.unpainted === 0) return;
-      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length));
+      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length), painter.season);
       // The ridges stand in view everywhere, and beyond the fields a village's trees, one or two in flower (render/vegetation/ridgeCrowns.ts).
       painter.pictures.forEach((p, i) => (p.style === 'canopy' || p.style === 'hydrangea') && (needs[i] = 0));
       const waiting = [...needs.keys()].filter((i) => !painter.isPainted(i)).sort((a, b) => needs[a]! - needs[b]!);
@@ -324,6 +342,11 @@ export const forestLayer: LayerKind<ChunkDescription> = {
         slots.push(slot);
         slot.apply(registry.settings!);
         return slot;
+      },
+      renew(): void {
+        turnPainter(look, painter);
+        // What is in view at once: it is drawn next.
+        if (distance !== null) paint(distance, 0);
       },
       update(frame: LayerFrame): void {
         wind.update(frame.time);
