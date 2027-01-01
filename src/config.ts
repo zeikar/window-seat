@@ -442,8 +442,14 @@ export const AUTO_QUALITY_MIN_SAMPLES = 5;
 export const AUTO_QUALITY_WARMUP_MS = 2000;
 /** How long (ms) the measure must stay over the budget before auto steps down. */
 export const AUTO_QUALITY_OVERLOAD_MS = 2000;
-/** How long (ms) the p90 must stay under AUTO_QUALITY_STEP_UP_MS, the frames in time, before auto steps up. */
+/** How long (ms) in all the p90 must be under AUTO_QUALITY_STEP_UP_MS, the frames in time, before auto steps up. */
 export const AUTO_QUALITY_STABLE_MS = 10_000;
+/**
+ * What time over that limit takes off it (#372), for each ms: a timer swings where the fps cap lets the GPU slow
+ * its clock, so one with room may never read so for that long on end. Over 1, so a GPU under the limit for less
+ * than 60% of the ride gains nothing in the long run. It never goes below nothing, and late frames take all there is.
+ */
+export const AUTO_QUALITY_ROOM_LOSS = 1.5;
 /**
  * The p90 GPU frame time (ms) of the preset in force under which auto steps up, by the preset it goes to:
  * to High under 60% of a 60 fps slot, as High's gate is that rate (#326), to the others under 60% of their

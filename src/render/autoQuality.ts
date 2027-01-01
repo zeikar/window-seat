@@ -18,6 +18,7 @@ import {
   AUTO_QUALITY_REFRESH_FLOOR_MS,
   AUTO_QUALITY_REFRESH_MIN_VALUES,
   AUTO_QUALITY_REFRESH_QUANTILE,
+  AUTO_QUALITY_ROOM_LOSS,
   AUTO_QUALITY_STABLE_MS,
   AUTO_QUALITY_STEP_UP_MS,
   AUTO_QUALITY_STRICT,
@@ -57,9 +58,10 @@ import type { QualityPreset } from './quality';
 //   once the frames of that time were late as well, or, over budget for longer, once late stretches
 //   come to as much. Over budget with every frame in time, auto stays; late within it (the CPU's
 //   doing), too. On High and Ultra, which auto went up to, a few late frames are enough (AUTO_QUALITY_STRICT).
-// - Step up at most once, after AUTO_QUALITY_STABLE_MS under the next preset's own limit
-//   (AUTO_QUALITY_STEP_UP_MS) with the frames in time (#326: late ones on a light GPU are the CPU's
-//   doing, and unknown it waits), and only on GPU samples (the cap hides any headroom from the
+// - Step up at most once, after AUTO_QUALITY_STABLE_MS in all under the next preset's own limit
+//   (AUTO_QUALITY_STEP_UP_MS), time over it taken off (AUTO_QUALITY_ROOM_LOSS, #372: some timers swing),
+//   with the frames in time (#326: late ones on a light GPU are the CPU's doing and start the count
+//   again, and unknown it waits), and only on GPU samples (the cap hides any headroom from the
 //   intervals). Never after a step down, so it never oscillates, and never to the ceiling (the preset
 //   auto stepped down from on an earlier visit) or above.
 
@@ -74,7 +76,7 @@ export type AutoQualityPhase =
   | 'measuring'
   /** Over budget; a step down follows if it stays so. */
   | 'overloaded'
-  /** With the headroom for the next preset up; a step up follows if it keeps it, its frames in time. */
+  /** With the headroom for the next preset up; a step up follows once it has had it for long enough, its frames in time. */
   | 'headroom'
   /** A switch is decided and waits to be put in force (outside the frame callback). */
   | 'switching';
@@ -119,7 +121,10 @@ export interface AutoQualityTuning {
   readonly quantile: number;
   readonly warmupMs: number;
   readonly overloadMs: number;
+  /** The time with room to step up (ms) that a step up takes... */
   readonly stableMs: number;
+  /** ...less this much for each ms over the limit. */
+  readonly roomLoss: number;
   /** What the p90 GPU frame time (ms) must stay under to step up, by the preset stepped up to; to one with none it never steps up. */
   readonly stepUpMs: Readonly<Partial<Record<QualityPreset, number>>>;
 }
@@ -148,8 +153,21 @@ export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
   warmupMs: AUTO_QUALITY_WARMUP_MS,
   overloadMs: AUTO_QUALITY_OVERLOAD_MS,
   stableMs: AUTO_QUALITY_STABLE_MS,
+  roomLoss: AUTO_QUALITY_ROOM_LOSS,
   stepUpMs: AUTO_QUALITY_STEP_UP_MS,
 };
+
+/** The room auto has had to step up from the preset in force; all 0 where it can't. */
+export interface AutoQualityRoom {
+  /** The time counted (ms) towards AUTO_QUALITY_STABLE_MS. */
+  readonly ms: number;
+  /** The most it came to since the last switch or restart... */
+  readonly bestMs: number;
+  /** ...and what has taken from it since: the highest measure at or over the limit (ms; 0 for none)... */
+  readonly overMs: number;
+  /** ...and whether frames came late. */
+  readonly late: boolean;
+}
 
 /** A snapshot of the policy (allocated on read: for the debug handle, never per frame). */
 export interface AutoQualityStatus {
@@ -169,6 +187,7 @@ export interface AutoQualityStatus {
    * last AUTO_QUALITY_OVERLOAD_MS. NaN when unknown, or on intervals.
    */
   readonly late: number;
+  readonly room: AutoQualityRoom;
   /** The display's refresh period (ms) the last interval came with; NaN when unknown. */
   readonly refreshMs: number;
   /** Frames in the window. */
@@ -349,10 +368,12 @@ export class AutoQualityPolicy {
   private strainRefresh = Number.NaN;
   /** Whether each part {@link lateness} last read was late. */
   private steadilyLate = false;
-  /** Since when the measure has had the headroom to step up (NaN: it has not). */
-  private stableSince = Number.NaN;
-  /** It has had it for half its time: from here on the refresh is asked for. (Sooner, a page that stutters would give frames up to it again and again.) */
-  private upNear = false;
+  /** The time (ms) with room to step up, less what the time without it took off (countRoom); when it was last counted; and, for {@link status}, its best and what came after. */
+  private room = 0;
+  private roomAt = Number.NaN;
+  private roomBest = 0;
+  private roomOver = 0;
+  private roomLate = false;
   private down = false;
   private up = false;
   private lastSource: FrameSampleSource | null = null;
@@ -410,11 +431,12 @@ export class AutoQualityPolicy {
 
   /**
    * Whether the display's refresh decides something on GPU samples: the timer is over its budget, or
-   * has had the room to step up for half its time, and only the refresh tells whether the frames come
-   * late (FrameTimeFeed probes for it then).
+   * has had the room to step up for half its time (sooner, a page that stutters would give frames up
+   * again and again), and only the refresh tells whether the frames come late (FrameTimeFeed probes for
+   * it then).
    */
   get asksRefresh(): boolean {
-    return this.lastSource === 'gpu' && (!Number.isNaN(this.overSince) || this.upNear);
+    return this.lastSource === 'gpu' && (!Number.isNaN(this.overSince) || this.room >= this.tuning.stableMs / 2);
   }
 
   /**
@@ -468,14 +490,23 @@ export class AutoQualityPolicy {
     const lower = rung > 0 ? AUTO_LADDER[rung - 1] : undefined;
     const budget = lower === undefined ? Number.POSITIVE_INFINITY : this.budget(this.current, source, refreshMs);
     this.lastBudget = budget;
-    this.upNear = false;
+
+    const higher = AUTO_LADDER[rung + 1];
+    const upLimit = this.stepUpLimit(higher, source);
+    const upLate = upLimit > 0 ? this.lateness() : Number.NaN;
+    // The GPU has room and the frames come late all the same: the CPU's doing, which a step up would not better.
+    const inTime = !(upLate > this.tuning.lateShare) && this.stutter < this.tuning.lateParts / 2;
+    if (upLimit > 0) this.countRoom(measured, upLimit, inTime, now);
+
     if (measured > budget && lower !== undefined) {
-      this.stableSince = Number.NaN;
       if (Number.isNaN(this.overSince)) {
         this.overSince = now;
         this.settled = false;
-        // (Late within budget was the CPU's doing.)
-        this.stutter = 0;
+        // (Late within budget was the CPU's doing. Elsewhere the count only holds back a step up, and stays.)
+        if (this.tuning.strict.includes(this.current)) {
+          this.stutter = 0;
+          this.room = 0;
+        }
       }
       if (now - this.overSince < this.tuning.overloadMs) {
         this.state = 'overloaded';
@@ -505,40 +536,17 @@ export class AutoQualityPolicy {
       // No budget only for want of a clear refresh period (a throttle, or an overload the
       // feed's probe has yet to tell from one): this judges nothing, so a step-down timer
       // already running keeps running through it.
-      this.stableSince = Number.NaN;
       this.state = Number.isNaN(this.overSince) ? 'measuring' : 'overloaded';
       return null;
     }
     this.overSince = Number.NaN;
 
-    const higher = AUTO_LADDER[rung + 1];
-    const ceiling = this.ceilingPreset === null ? AUTO_LADDER.length : AUTO_LADDER.indexOf(this.ceilingPreset);
-    // One step up a session, never after a step down, never to the ceiling or above, and only
-    // on GPU samples (see above).
-    if (
-      this.up ||
-      this.down ||
-      higher === undefined ||
-      rung + 1 >= ceiling ||
-      source !== 'gpu' ||
-      !(measured < (this.tuning.stepUpMs[higher] ?? 0))
-    ) {
-      this.stableSince = Number.NaN;
+    if (higher === undefined || !(measured < upLimit) || !inTime) {
       this.state = 'measuring';
       return null;
     }
-    const late = this.lateness();
-    if (late > this.tuning.lateShare || this.stutter >= this.tuning.lateParts / 2) {
-      // The GPU has room and the frames come late all the same: the CPU's doing, which a step up would not better.
-      this.stableSince = Number.NaN;
-      this.state = 'measuring';
-      return null;
-    }
-    if (Number.isNaN(this.stableSince)) this.stableSince = now;
-    const stable = now - this.stableSince;
-    this.upNear = stable >= this.tuning.stableMs / 2;
     // Unknown how late, it waits: the feed probes the display meanwhile.
-    if (stable < this.tuning.stableMs || Number.isNaN(late)) {
+    if (this.room < this.tuning.stableMs || Number.isNaN(upLate)) {
       this.state = 'headroom';
       return null;
     }
@@ -581,6 +589,7 @@ export class AutoQualityPolicy {
       measured: this.lastMeasured,
       budget: this.lastBudget,
       late: this.lastSource === 'gpu' ? this.lateness() : Number.NaN,
+      room: { ms: this.room, bestMs: this.roomBest, overMs: this.roomOver, late: this.roomLate },
       refreshMs: this.lastRefresh,
       samples: this.count,
       steppedDown: this.down,
@@ -598,10 +607,39 @@ export class AutoQualityPolicy {
     this.clearStrain();
     this.strainRefresh = Number.NaN;
     this.overSince = Number.NaN;
-    this.stableSince = Number.NaN;
-    this.upNear = false;
+    this.room = this.roomBest = this.roomOver = 0;
+    this.roomAt = Number.NaN;
+    this.roomLate = false;
     this.lastMeasured = 0;
     this.lastRefresh = Number.NaN;
+  }
+
+  /**
+   * What the GPU's measure must stay under for a step up to `higher`; 0 where there is none: one a
+   * session, never after a step down, never to the ceiling or above, and only on GPU samples (see above).
+   */
+  private stepUpLimit(higher: QualityPreset | undefined, source: FrameSampleSource): number {
+    if (this.up || this.down || higher === undefined || source !== 'gpu') return 0;
+    if (this.ceilingPreset !== null && AUTO_LADDER.indexOf(higher) >= AUTO_LADDER.indexOf(this.ceilingPreset)) return 0;
+    return this.tuning.stepUpMs[higher] ?? 0;
+  }
+
+  /** The time since the last sample into the room: more of it under `limit`, less over it, and none left once frames come late. Allocates nothing. */
+  private countRoom(measured: number, limit: number, inTime: boolean, now: number): void {
+    const ms = Number.isNaN(this.roomAt) ? 0 : now - this.roomAt;
+    this.roomAt = now;
+    if (measured < limit && inTime) {
+      this.room = Math.min(this.tuning.stableMs, this.room + ms);
+      if (this.room < this.roomBest) return;
+      this.roomBest = this.room;
+      this.roomOver = 0;
+      this.roomLate = false;
+      return;
+    }
+    // (Never below 0: that much time with room on end is always enough.)
+    this.room = inTime ? Math.max(0, this.room - this.tuning.roomLoss * ms) : 0;
+    if (measured >= limit && measured > this.roomOver) this.roomOver = measured;
+    if (!inTime) this.roomLate = true;
   }
 
   /**

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
-import { formatReport, type MeasureReport } from './report';
+import { formatReport, type AutoResult, type MeasureReport } from './report';
 
 const time = (p50: number, p90: number, samples = 150) => ({ p50, p90, samples });
+
+const NO_ROOM = { ms: 0, bestMs: 0, overMs: 0, late: false };
 
 const REPORT: MeasureReport = {
   gpu: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M9)',
@@ -19,7 +21,7 @@ const REPORT: MeasureReport = {
   resized: false,
   hidden: 0,
   failed: null,
-  auto: { from: 'medium', to: 'high', moves: [{ to: 'high', atS: 12.2, read: { source: 'gpu', measured: 9.432, budget: 10, late: 0 } }], last: { source: 'gpu', measured: 14.5, budget: 10, late: 0.01 }, seconds: 18.3 },
+  auto: { from: 'medium', to: 'high', moves: [{ to: 'high', atS: 12.2, read: { source: 'gpu', measured: 9.432, budget: 10, late: 0 } }], last: { source: 'gpu', measured: 14.5, budget: 10, late: 0.01 }, room: NO_ROOM, seconds: 18.3 },
   views: [
     { preset: 'high', view: 'paddies', time: time(6.123, 7.456), wall: time(7.5, 8.25) },
     { preset: 'high', view: 'station', time: time(7, 9.9, 148), wall: time(8.1, 11) },
@@ -67,15 +69,31 @@ describe('formatReport', () => {
         .filter((line) => line.startsWith('  - '));
     const last = { source: 'gpu', measured: 0, budget: Number.POSITIVE_INFINITY, late: Number.NaN } as const;
     expect(
-      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'gpu', measured: 21.3, budget: 10, late: 0.172 } }], last: { ...last, measured: 6.5 }, seconds: 9 }),
+      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'gpu', measured: 21.3, budget: 10, late: 0.172 } }], last: { ...last, measured: 6.5 }, room: NO_ROOM, seconds: 9 }),
     ).toEqual([
       "  - Went to Low on: GPU timer p90 21.30 ms, steps down over 10.00 ms if frames come late too; at least 17.2% of the display's slots without a frame (late: over 5%)",
       '  - Last read on Low: GPU timer p90 6.50 ms, no limit; how late the frames came is unknown',
     ]);
     // On intervals the average is the lateness; and nothing was read after the move.
     expect(
-      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'raf', measured: 33.3, budget: 20.83, late: Number.NaN } }], last, seconds: 5 }),
+      lines({ from: 'medium', to: 'low', moves: [{ to: 'low', atS: 4.1, read: { source: 'raf', measured: 33.3, budget: 20.83, late: Number.NaN } }], last, room: NO_ROOM, seconds: 5 }),
     ).toEqual(['  - Went to Low on: frames 33.30 ms apart on average, limit 20.83 ms']);
+  });
+
+  it('says, where auto stayed on Medium, how near it came to High and what broke it off (#372)', () => {
+    const last = { source: 'gpu', measured: 7.41, budget: 10, late: 0 } as const;
+    const why = (room: Partial<AutoResult['room']>, source: 'gpu' | 'raf' = 'gpu', to: 'low' | 'medium' = 'medium') =>
+      formatReport({ ...REPORT, auto: { from: 'medium', to, moves: to === 'low' ? [{ to, atS: 5, read: last }] : [], last: { ...last, source }, room: { ...NO_ROOM, ...room }, seconds: 40 } })
+        .split('\n')
+        .filter((line) => line.includes('Why not High'));
+    const text = (had: string) => `  - Why not High: at best it had counted ${had} of the 10 s it takes with the GPU timer's p90 under 10.00 ms and the frames in time (time over the limit takes 1.5 times as much off)`;
+    expect(why({ bestMs: 7390, overMs: 12.4 })).toEqual([`${text('7.3')}; then the p90 read up to 12.40 ms`]);
+    expect(why({ bestMs: 4000, late: true })).toEqual([`${text('4.0')}; then frames came late`]);
+    expect(why({ overMs: 14, late: true })).toEqual([`${text('0.0')}; then the p90 read up to 14.00 ms, and frames came late`]);
+    // Still counting as the ride ended.
+    expect(why({ ms: 6000, bestMs: 6000 })).toEqual([`${text('6.0')}; nothing had taken from that by the end`]);
+    // No question of it after a move, or without the timer.
+    expect([...why({}, 'gpu', 'low'), ...why({}, 'raf')]).toEqual([]);
   });
 
   it('is Markdown: every table has a blank line before it and as many cells in every row', () => {

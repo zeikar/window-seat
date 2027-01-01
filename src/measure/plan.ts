@@ -88,21 +88,21 @@ const NEAR_LIMIT = 1.25;
 
 /**
  * Whether auto's ride is watched on after `elapsedMs`, with its last switch at `movedMs` (null for none): after one, long
- * enough to see it switch back, or stay; without one, while auto is about to decide something, or may still go up. Its p90
- * can lie over the limit for a moment, or for the first seconds, and that alone is no end.
+ * enough to see it switch back, or stay; without one, while auto is about to decide something, or may still go up: it has
+ * had room for it, or the p90 is near the limit. That can lie over it for a moment, or for the first seconds.
  */
 export function watchesAuto(
   { settleMs, ms, afterMs }: NonNullable<MeasurePlan['auto']>,
   elapsedMs: number,
   movedMs: number | null,
-  auto: Pick<AutoQualityStatus, 'preset' | 'phase' | 'source' | 'measured' | 'late'>,
+  auto: Pick<AutoQualityStatus, 'preset' | 'phase' | 'source' | 'measured' | 'late' | 'room'>,
 ): boolean {
   if (movedMs !== null) return elapsedMs < movedMs + afterMs;
   if (elapsedMs < settleMs) return true;
   if (elapsedMs >= ms) return false;
   const next = QUALITY_PRESET_NAMES[QUALITY_PRESET_NAMES.indexOf(auto.preset) + 1];
   const limit = (AUTO_QUALITY_STEP_UP_MS as Partial<Record<QualityPreset, number>>)[next ?? 'low'] ?? 0;
-  const mayGoUp = auto.source === 'gpu' && auto.measured < NEAR_LIMIT * limit && !(auto.late > AUTO_QUALITY_LATE_SHARE);
+  const mayGoUp = auto.source === 'gpu' && (auto.room.bestMs > 0 || auto.measured < NEAR_LIMIT * limit) && !(auto.late > AUTO_QUALITY_LATE_SHARE);
   return auto.phase !== 'measuring' || mayGoUp;
 }
 

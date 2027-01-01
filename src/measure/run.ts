@@ -3,6 +3,7 @@ import { lookAtInterior } from '../render/Carriage';
 import type { Engine } from '../render/Engine';
 import type { SkyLight } from '../render/light/ibl';
 import type { Sun } from '../render/light/Sun';
+import type { AutoQualityStatus } from '../render/autoQuality';
 import { AUTO_PRESET, PRESETS, Quality, type QualityPreset } from '../render/quality';
 import type { World } from '../render/World';
 import { REFERENCE_VIEWS, type ReferenceView, type ReferenceViewName } from '../referenceViews';
@@ -320,7 +321,7 @@ class Run {
       measure: (sink) => engine.measureFrames(sink),
     });
     engine.resume();
-    let last: AutoReading;
+    let last: AutoQualityStatus;
     try {
       const movedMs = (): number | null => (moves.length > 0 ? moves[moves.length - 1]!.atS * 1000 : null);
       while (watchesAuto(plan, now() - start, movedMs(), quality.auto)) await this.wait(RIDE_POLL_MS);
@@ -329,7 +330,7 @@ class Run {
       engine.measureFrames(null);
       engine.pause();
     }
-    return { from: AUTO_PRESET, to: quality.preset, moves, last, seconds: (now() - start) / 1000 };
+    return { from: AUTO_PRESET, to: quality.preset, moves, last, room: last.room, seconds: (now() - start) / 1000 };
   }
 
   /** Let the ride run for `ms`, or until the tab is hidden. */
