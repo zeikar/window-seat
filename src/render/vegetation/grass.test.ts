@@ -4,6 +4,8 @@ import { InstancedBufferGeometry, Matrix4, Mesh, type ShaderMaterial, Vector2, V
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CHUNK_LENGTH, GRASS, GRASS_CREEP_M, LEVEE_WIDTH_M, MIDDLE_BAND_MIN, QUALITY_PRESETS, RICE, TRACK_RUTS, WIND } from '../../config';
 import { ACTIVE_PALETTE } from '../../palette';
+import { REFERENCE_VIEWS } from '../../referenceViews';
+import { SEASONS, type Season } from '../../sim/season';
 import { generateChunk, type ChunkDescription } from '../../world/generate';
 import { footprints } from '../../world/gauge';
 import { nextFeature } from '../../world/line';
@@ -12,6 +14,7 @@ import { getBakedTextures, mapBakeCount } from '../bake';
 import { MIDDLE_LAYERS } from '../layers';
 import { QUALITY_PRESET_NAMES } from '../quality';
 import { creep } from '../relief';
+import { applySeason } from '../seasonLook';
 import { createLook } from '../surface';
 import { dryCrop } from '../../world/crops';
 import { riceAlong, riceAlongLean, riceGrowth, riceOffset, rowCrop } from './riceRows';
@@ -41,10 +44,10 @@ const MEDIUM: GrassSettings = QUALITY_PRESETS.medium.grass;
 const LOW: GrassSettings = QUALITY_PRESETS.low.grass;
 
 /** Every clump a table draws, with its index. */
-function clumps(table: GrassTable, settings: GrassSettings): (Clump & { i: number })[] {
+function clumps(table: GrassTable, settings: GrassSettings, season: Season = 'summer'): (Clump & { i: number })[] {
   const out: (Clump & { i: number })[] = [];
   for (let i = 0; i < table.clumps; i++) {
-    const c = clumpAt(table, i, settings);
+    const c = clumpAt(table, i, settings, season);
     if (c) out.push({ ...c, i });
   }
   return out;
@@ -396,8 +399,32 @@ describe('the grass table and placement', () => {
   });
 });
 
+describe('the blades by season (#362)', () => {
+  it('stand where they do in summer, but for the crops out of season, and not at all in winter', () => {
+    for (const chunk of CHUNKS.slice(0, 8)) {
+      const table = grassTable(chunk, MEDIUM);
+      const of = (season: Season): (Clump & { i: number })[] => clumps(table, MEDIUM, season);
+      const grown = of('summer').filter((c) => c.kind !== GRASS_KIND.beans);
+      expect(of('winter')).toEqual([]);
+      for (const season of ['autumn', 'spring'] as const) {
+        const now = of(season);
+        expect(now.some((c) => c.kind === GRASS_KIND.beans)).toBe(false);
+        // All but the rice, which stands closer in to its row or farther from it as it grows, are the same ones.
+        const rest = (list: readonly Clump[]): Clump[] => list.filter((c) => c.kind !== GRASS_KIND.rice);
+        expect(rest(now)).toEqual(rest(grown));
+      }
+    }
+  });
+});
+
 describe('the grass shader', () => {
   const source = readFileSync(fileURLToPath(new URL('./grass.ts', import.meta.url)), 'utf8');
+
+  it('draws no crop out of its season, as the table’s twin has none, and keeps the ripe rice’s gold alone (#362)', () => {
+    expect(source).toContain('growth = beans ? BEANS_GROWTH * uFieldSeason.w : riceGrowth(field);');
+    expect(source).toContain('if (keep <= 0.0 || (rice && growth <= 0.0)) {');
+    expect(source).toMatch(/if \(rice && !beans && uFieldSeason\.y > 0\.0\) light = mix\(light, vec3\(dot\(light, [^)]*\)\)\), RIPE_HOLD\);/);
+  });
 
   it('hashes as the CPU mirror does (PCG’s constants and output permutation)', () => {
     // PCG's reference values for the permutation of 0, 1 and 0xdeadbeef.
@@ -474,6 +501,32 @@ describe('the grass layer', () => {
       expect(built.length, preset).toBeGreaterThan(0);
       for (const m of built) expect(m.visible, preset).toBe((m.geometry as InstancedBufferGeometry).instanceCount > 0);
       expect(built.some((m) => m.visible), preset).toBe(true);
+    }
+  });
+
+  it('has no more triangles in any season than in summer at the reference views, none in winter, and bows the ripe ears (#362)', () => {
+    for (const preset of ['medium', 'high', 'ultra'] as const) {
+      setGrassQuality(look, preset);
+      for (const view of Object.values(REFERENCE_VIEWS)) {
+        const world = new World(look, textures, { seed: 7, layers: { near: [], middle: [grassLayer], far: [] } });
+        worlds.push(world);
+        world.prime(view.freeze);
+        const drawn = (): number => grassMeshes(world).reduce((n, m) => n + (m.visible && m.parent?.parent?.visible ? (m.geometry as InstancedBufferGeometry).instanceCount * CLUMP_TRIANGLES : 0), 0);
+        const summer = drawn();
+        const shape = (): unknown => JSON.stringify(['uBladeShape', 'uBladeLean'].map((name) => (grassMeshes(world)[0]!.material as ShaderMaterial).uniforms[name]!.value));
+        const upright = shape();
+        for (const season of SEASONS) {
+          applySeason(look, season);
+          world.renew();
+          if (season === 'winter') expect(drawn(), `${preset} ${view.freeze}`).toBe(0);
+          else expect(drawn(), `${preset} ${view.freeze} ${season}`).toBeLessThanOrEqual(summer);
+          expect(shape() === upright, season).toBe(season !== 'autumn');
+        }
+        applySeason(look, 'summer');
+        world.renew();
+        expect([drawn(), shape()]).toEqual([summer, upright]);
+        worlds.pop()!.dispose();
+      }
     }
   });
 

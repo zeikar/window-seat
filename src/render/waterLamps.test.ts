@@ -37,6 +37,20 @@ describe('the water a lamp stands over (#305)', () => {
     }
   });
 
+  it('is every paddy in spring, and only the rivers in autumn and winter (#362)', () => {
+    for (const [seed, from, to] of [[71, 16_000, 20_000], [42, 12_000, 14_000]] as const) {
+      const rivers = watersIn(seed, from, to).filter((w) => w.level !== 0 || w.far !== 0);
+      for (const season of ['autumn', 'winter'] as const) expect(watersIn(seed, from, to, season), season).toEqual(rivers);
+      const spring = watersIn(seed, from, to, 'spring');
+      for (const p of landUseIn(seed, from, to).parcels) {
+        if (p.kind !== 'paddy') continue;
+        const [x, lateral] = [(p.x0 + p.x1) / 2, (p.lateral0 + p.lateral1) / 2];
+        expect(spring.filter((w) => w.x0 < x && x < w.x1 && w.lateral0 < lateral && lateral < w.lateral1)).toHaveLength(1);
+      }
+    }
+    expect(watersIn(42, 12_000, 14_000, 'winter').length).toBeGreaterThan(0);
+  });
+
   it('is a river between its banks, as high at both ends of each row as its water is drawn', () => {
     let weirs = 0;
     for (const [seed, from, to] of [[42, 12_600, 13_000], [42, 26_000, 26_300], [7, 19_700, 20_000]] as const) {
