@@ -35,7 +35,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, seasonHours, type DayHours, type Skies } from './render/hours';
+import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, seasonHours, type DayHours, type Hour, type Skies } from './render/hours';
 import { LiveHour } from './render/LiveHour';
 import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
@@ -96,8 +96,8 @@ const SUMMER_HOURS: DayHours = {
   night: { clear: NIGHT, rainy: RAINY_NIGHT },
 };
 // The season (#360): `?season=`, else the rider's stored choice, else summer: one of those that are ready, or by the address of an e2e or dev build any.
-// A frozen view has only what its address names, and `?measure` summer.
-const seasonChoice = measuring ? 'summer' : resolveSeason(from, timeStands ? null : readStoredSeason(storage), testable ? SEASONS : SEASONS_READY);
+// A frozen or a measured view is summer unless its address names another, whatever the rider has chosen.
+const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage), testable ? SEASONS : SEASONS_READY);
 const startSeason = seasonChoice === 'passing' ? 'summer' : seasonChoice;
 const startHours = seasonHours(SUMMER_HOURS, startSeason);
 const dayHours = DAY_STATIONS.map((station) => startHours[station.hour]);
@@ -124,8 +124,11 @@ const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), dis
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-const hourAt = (t: number): Skies => mixSkiesInto(startHours.golden, startHours.day, t, createSkies(startHours.golden));
-const firstHour = share === null ? dayHours[startHour]! : hourAt(share);
+const hourAt = (t: number, hours: readonly Hour[] = day.hours): Skies => {
+  const golden = hours[stationOf('golden')]!;
+  return mixSkiesInto(golden, hours[stationOf('day')]!, t, createSkies(golden));
+};
+const firstHour = share === null ? dayHours[startHour]! : hourAt(share, dayHours);
 const look = createLook(closeOverInto(firstHour, weather.overcast, createHour(firstHour.clear)), startSeason);
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();

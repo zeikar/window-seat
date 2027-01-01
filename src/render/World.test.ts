@@ -658,37 +658,38 @@ describe('World', () => {
     expect(log.slice(-3)).toEqual(['dispose kit near-test', 'dispose kit middle-test', 'dispose kit far-test']);
   });
 
-  it('has what was built write the season again from the chunk it holds, the kind first and then its slots, and no empty slot', () => {
+  it('has what was built in every band write the season again from the chunk it holds, each kind first and then the slots, and no empty one', () => {
     const log: string[] = [];
-    const built = new Map<FeatureLayer<ChunkDescription>, ChunkDescription>();
-    const kind: LayerKind<ChunkDescription> = {
-      name: 'seasonal',
+    const seasonal = <C>(name: string): LayerKind<C> => ({
+      name,
       setup: () => ({
         create: () => {
-          const layer: FeatureLayer<ChunkDescription> = {
+          let built: C | null = null;
+          return {
             object: new Group(),
-            build: (chunk) => void built.set(layer, chunk),
+            build: (chunk) => void (built = chunk),
             renew: (chunk) => {
-              expect(built.get(layer)).toBe(chunk);
-              log.push('slot');
+              expect(chunk).toBe(built);
+              log.push(name);
             },
             dispose: () => {},
           };
-          return layer;
         },
-        renew: () => log.push('kind'),
+        renew: () => log.push(`kind ${name}`),
         dispose: () => {},
       }),
-    };
+    });
     // A kind that has nothing of the season in its buffers need not know of it.
     const plain: LayerKind<FarChunk> = { name: 'plain', setup: () => ({ create: () => ({ object: new Group(), build: () => {}, dispose: () => {} }), dispose: () => {} }) };
-    const world = new World(look, textures, { seed: 5, layers: { near: [], middle: [kind], far: [plain] } });
+    const world = new World(look, textures, { seed: 5, layers: { near: [seasonal('near')], middle: [seasonal('middle')], far: [plain, seasonal('far')] } });
+    const kinds = ['kind near', 'kind middle', 'kind far'];
     world.renew();
-    expect(log).toEqual(['kind']);
+    expect(log).toEqual(kinds);
     world.prime(4000);
     log.length = 0;
     world.renew();
-    expect(log).toEqual(['kind', ...new Array<string>(world.stats.active.middle).fill('slot')]);
+    const { active } = world.stats;
+    expect(log).toEqual([...kinds, ...(['near', 'middle', 'far'] as const).flatMap((band) => new Array<string>(active[band]).fill(band))]);
     world.dispose();
   });
 

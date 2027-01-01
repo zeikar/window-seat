@@ -210,9 +210,10 @@ describe('the hours in a season', () => {
   });
 
   it('have what the season’s table says, and the rest as in summer', () => {
-    const autumn = seasonHours(HOURS, 'autumn', { ...SEASON_COLOURS, autumn: { hours: { day: { clear: { stars: 0.5 } } } } });
+    const autumn = seasonHours(HOURS, 'autumn', { ...SEASON_COLOURS, autumn: { hours: { day: { clear: { stars: 0.5 } }, dusk: { rainy: { stars: 0.25 } } } } });
     expect(autumn.day).toEqual({ clear: { ...SUMMER_DAY, stars: 0.5 }, rainy: RAINY_DAY });
-    expect([autumn.golden, autumn.dusk, autumn.night]).toEqual([HOURS.golden, HOURS.dusk, HOURS.night]);
+    expect(autumn.dusk).toEqual({ clear: DUSK, rainy: { ...RAINY_DUSK, stars: 0.25 } });
+    expect(autumn.golden).toBe(HOURS.golden);
     expect(autumn.night).toBe(HOURS.night);
     expect(SUMMER_DAY.stars).not.toBe(0.5);
   });

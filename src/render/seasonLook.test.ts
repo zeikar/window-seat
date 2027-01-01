@@ -37,8 +37,11 @@ describe('the season in the look', () => {
     expect(hexes(look.uniforms.uForest.value)).toEqual(FOREST.floor);
     expect(uLeafTurn.value[0]).toEqual(new Vector4(1, 0, 0, 1));
     expect([uVergeTint.value[0], uLeafTurn.value[3]].every((v, i) => v === held[i])).toBe(true);
-    applySeason(look, 'summer', TRIAL);
-    expect(seasonal(look)).toBe(before);
+    for (const season of ['autumn', 'winter', 'spring'] as const) {
+      applySeason(look, season, TRIAL);
+      applySeason(look, 'summer', TRIAL);
+      expect(seasonal(look), season).toBe(before);
+    }
   });
 
   it('is set out with as it is put in force later', () => {

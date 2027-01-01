@@ -262,13 +262,14 @@ describe('the hour guard', () => {
 
 describe('the seasons’ tables', () => {
   const colour = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff;
+  const all = (v: unknown): unknown[] => (typeof v === 'object' && v ? Object.values(v).flatMap(all) : [v]);
 
   it('leave summer all that stands for it already', () => {
     expect(SEASON_COLOURS.summer).toEqual({});
   });
 
   it('have only what there is of an hour, each of its own kind, nothing that the day’s way or the weather rests on, and valid colours of the land', () => {
-    for (const [season, { hours = {}, ground = {}, leaves = [] }] of Object.entries(SEASON_COLOURS)) {
+    for (const [season, { hours = {}, ...land }] of Object.entries(SEASON_COLOURS)) {
       for (const [hour, skies] of Object.entries(hours)) {
         for (const [sky, over] of Object.entries(skies)) {
           for (const [field, value] of Object.entries(over as object)) {
@@ -281,7 +282,7 @@ describe('the seasons’ tables', () => {
           }
         }
       }
-      for (const c of [...Object.values(ground).flat(), ...leaves]) expect(colour(c), `${season} ${c}`).toBe(true);
+      for (const c of all(land)) expect(colour(c), `${season} ${c}`).toBe(true);
     }
   });
 });

@@ -108,6 +108,7 @@ test('?quality=low: every season put in force while riding leaves summer as it w
     expect(await bytes(page), `summer after ${season}`).toEqual(summer);
     if (season !== 'autumn') continue;
     await open(page, `quality=low&time=day&season=${season}`);
+    expect(await page.evaluate(() => window.__windowSeat!.season)).toBe(season);
     expect(await bytes(page), season).toEqual(late);
     await put('summer');
     expect(await bytes(page), `summer on a page loaded in ${season}`).toEqual(summer);
