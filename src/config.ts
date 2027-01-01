@@ -1483,6 +1483,13 @@ export const OPENING_CROSSING_MAX_M = 600;
 export const OPENING_VILLAGE_MAX_M = 800;
 export const OPENING_TUNNEL_MAX_M = 500;
 
+/**
+ * A line the page picks by itself comes to the sea within this of where the ride begins (m), at cruise speed and with the
+ * stops some ten minutes at most (#344). About every second seed's does; this many are drawn at most, and then the one whose sea is nearest stands.
+ */
+export const FIRST_COAST_MAX_M = 8000;
+export const SEED_DRAWS_MAX = 20;
+
 // River valleys and bridges (world/river.ts)
 //
 // Every bridge (world/line.ts) carries the line over a river valley. The rail stays level; the

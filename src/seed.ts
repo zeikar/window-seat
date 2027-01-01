@@ -1,4 +1,6 @@
+import { FIRST_COAST_MAX_M, SEED_DRAWS_MAX } from './config';
 import { isSeed, seedFromString } from './sim/random';
+import { firstCoast } from './world/line';
 
 /** The URL parameter that holds the line's seed. */
 export const SEED_PARAM = 'seed';
@@ -33,16 +35,31 @@ function cryptoUint32(): number {
 }
 
 /**
+ * A random seed for a new ride, whose line comes to the sea early on (#344): drawn again until its first coast lies within
+ * FIRST_COAST_MAX_M, and after SEED_DRAWS_MAX draws the one that came nearest to it.
+ */
+export function drawSeed(random?: () => number): number {
+  let best = randomSeed(random);
+  let nearest = firstCoast(best);
+  for (let draws = 1; nearest > FIRST_COAST_MAX_M && draws < SEED_DRAWS_MAX; draws++) {
+    const seed = randomSeed(random);
+    const coast = firstCoast(seed);
+    if (coast < nearest) [best, nearest] = [seed, coast];
+  }
+  return best;
+}
+
+/**
  * The seed of this ride. With `?seed=` in the URL, the seed for its value (`seedFromString`:
  * a canonical uint32 is itself, anything else is hashed). Without one, or with an empty
- * value, a new random seed, written into the URL with `history.replaceState` (keeping every
+ * value, a new one from `random` ({@link drawSeed}), written into the URL with `history.replaceState` (keeping every
  * other parameter and the hash), so the link replays the same line.
  */
 export function resolveSeed(location: SeedLocation, history: SeedHistory, random?: () => number): number {
   const url = new URL(location.href);
   const value = url.searchParams.get(SEED_PARAM);
   if (value !== null && value !== '') return seedFromString(value);
-  const seed = randomSeed(random);
+  const seed = drawSeed(random);
   url.searchParams.set(SEED_PARAM, String(seed));
   history.replaceState(history.state, '', url);
   return seed;
