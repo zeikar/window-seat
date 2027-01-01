@@ -998,7 +998,9 @@ void main() {
     float bumps = abs(sin(3.14159 * vRows.x)) * 0.3 / vWoods.z;
     float crest = vSpur.x + bumps > vHeight ? vSpur.x : vSpur.y;
     vec2 rows = vRows + vec2(0.0, (crest - vSpur.y) * vWoods.y);
-    float mass = woodedMass(crest - vHeight, crest);
+    // A line of trees has no spur to tell from it: its light goes down it whole, and its foot is dark.
+    float from = mix(vSpur.y, crest, smoothstep(${WOODED_FORM.hillM.map((v) => v.toFixed(1)).join(', ')}, vSpur.y));
+    float mass = woodedMass(from - vHeight, from);
     lean += ${WOODED_FORM.lean.toFixed(3)} * (mass - 0.5) + ${WOODED_FORM.slope.toFixed(3)} * vSlope * ALONG * uSunFlat.x;
     color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
   }
