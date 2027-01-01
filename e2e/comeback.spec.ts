@@ -27,13 +27,9 @@ async function reloads(page: Page, button: string): Promise<number> {
 }
 
 test('“Reload for sound” in mid-ride goes on at the same place, hour, weather and speed, once, and changes no choice', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('window-seat.time', 'day');
-    localStorage.setItem('window-seat.weather', 'clear');
-  });
   await page.route(/RideSound/, (route) => route.fulfill({ status: 404 }));
   // Opened from a link, which a reload would go back to.
-  await page.goto('./?seed=7&at=5230&time=auto&hour=golden&weather=rain');
+  await page.goto('./?seed=7&at=5230&hour=golden');
   await drawn(page);
   await page.evaluate(() => {
     const h = window.__windowSeat!;
@@ -42,6 +38,13 @@ test('“Reload for sound” in mid-ride goes on at the same place, hour, weathe
     h.day.restIn(3);
   });
   await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('w');
+  await page.keyboard.press('w');
+  // Another tab has chosen otherwise since: that is for an ordinary load.
+  await page.evaluate(() => {
+    localStorage.setItem('window-seat.time', 'day');
+    localStorage.setItem('window-seat.weather', 'clear');
+  });
   await page.keyboard.press('m');
   await expect(page.locator('#sound-reload')).toHaveJSProperty('hidden', false, RENDER_WAIT);
   const before = { ...(await ride(page)), ...(await kept(page)) };
@@ -63,7 +66,7 @@ test('“Reload for sound” in mid-ride goes on at the same place, hour, weathe
   await page.reload();
   await drawn(page);
   const ordinary = await ride(page);
-  expect(ordinary.left).toMatchObject({ auto: true, hour: 1, weather: 'rain' });
+  expect(ordinary.left).toMatchObject({ auto: false, hour: 0, weather: 'clear' });
   expect(ordinary.left.targetSpeed).toBeGreaterThan(before.left.targetSpeed);
   expect(ordinary.distance - 5230).toBeLessThan(1 + ordinary.frames * MAX_DT_S * ordinary.left.targetSpeed);
   await stopLoop(page);
@@ -73,6 +76,9 @@ test('“Try again” brings the paused ride back, by way of a page whose ride n
   const problems = watchProblems(page);
   let broken = false;
   await page.route(/\/assets\/index-.*\.js$/, (route) => (broken ? route.fulfill({ status: 404 }) : route.fallback()));
+  // The picture of a paused ride waits for none of the fonts.
+  let fontless = false;
+  await page.route(/\.woff2$/, (route) => (fontless ? undefined : route.fallback()));
   await page.goto('./?seed=7');
   await drawn(page);
   await page.evaluate(() => {
@@ -91,6 +97,7 @@ test('“Try again” brings the paused ride back, by way of a page whose ride n
   await reloads(page, '#first button');
   await expect(first).toHaveAttribute('data-says', 'start', RENDER_WAIT);
   broken = false;
+  fontless = true;
   await reloads(page, '#first button');
   await drawn(page);
   const after = await ride(page);
@@ -98,6 +105,8 @@ test('“Try again” brings the paused ride back, by way of a page whose ride n
   // Paused, it has not moved: the link's whole metre.
   expect(after.distance).toBe(Math.round(before.distance));
   await expect(page.locator('#pause-button')).toHaveAttribute('aria-label', 'Resume');
+  // Used up: were this start to fail yet, the next would be afresh.
+  expect(await page.evaluate(() => window.comeback!.taken)).toBeNull();
   expect(problems.filter((said) => !/Context Lost|404/.test(said))).toEqual([]);
   await stopLoop(page);
 });
