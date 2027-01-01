@@ -1,5 +1,5 @@
 import { cuttingsIn, groundAt } from './cutting';
-import { GROVE_MANTLE, MIXED_WOOD, TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_EDGES, WOOD_ENDS, WOOD_MANTLE, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
+import { FOREST_TREE_PITCH_M, GROVE_MANTLE, MIXED_WOOD, TREE_SHAPES, UNDERGROWTH, WOOD_CARDS, WOOD_EDGES, WOOD_ENDS, WOOD_MANTLE, WOOD_ODDS, WOOD_RANKS, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
 import { hash01 } from '../sim/random';
 import { biomeWeights } from './biomes';
 import { CARD_HALF_M, isWall, type Tree, TREE_MARGIN_M, type WoodCard, woodsPresent } from './forests';
@@ -36,6 +36,8 @@ interface WoodRank {
   readonly from: number;
   readonly to: number;
   readonly heightM?: readonly [number, number];
+  /** The share of it that is there for a preset to leave out (Tree.rank). */
+  readonly spare?: number;
 }
 
 const SALT_CELL = 0x8701;
@@ -114,6 +116,8 @@ export interface MixedStand {
   stand?(x: number, lateral: number, kind: 'cedar' | 'broadleaf', r: number): MixedTree | null;
   /** Whether what stands at a place may be seen, no wall before it. */
   seen(x: number, lateral: number): boolean;
+  /** The share of a wood's undergrowth there is at a place along the line, about a cell with its middle there. */
+  mounds(x: number): number;
 }
 
 /** The bright mixed wood's on the near parcel `p`: in clumps, each of one height and mostly of one kind, and none behind its wall but by its ends. */
@@ -139,7 +143,7 @@ export function mixedStand(seed: number, p: LandParcel, cedars: boolean, feature
     if (clearing && r > 0.45) return null;
     return { kind: of, x: at, height: Math.max(between([low, high], r) * (clearing ? 0.72 : grown), low * 0.7), ...(card ? { card } : {}) };
   };
-  return { stand, seen };
+  return { stand, seen, mounds: () => MIXED_WOOD.mounds };
 }
 
 /** Where a farther row's mixed wood on parcel `p` is seen past the walls of those before it (world m): all of it where none stands there. */
@@ -149,7 +153,12 @@ export function seenPastWalls(seed: number, p: LandParcel, parcels: readonly Lan
     .filter((q) => q.kind === 'forest' && parcelRow(q) === 0 && q.lateral1 <= p.lateral0 + 1e-6 && q.x1 > p.x0 - WOOD_SEEN_M && q.x0 < p.x1 + WOOD_SEEN_M && woodAt(seed, (q.x0 + q.x1) / 2) === 'mixed')
     .map((q) => wallOf(seed, q, 'mixed', features))
     .filter((q) => q.x1 - q.x0 > 2 * inset);
-  return { seen: (x) => !before.some((q) => x > q.x0 + WOOD_SEEN_M && x < q.x1 - WOOD_SEEN_M) };
+  // Beside such a wall its brush hides what is low. No farther off than any chunk with a tree of that cell has the parcel before it, or they would not agree.
+  const besideM = WOOD_SEEN_M - 2 * FOREST_TREE_PITCH_M;
+  return {
+    seen: (x) => !before.some((q) => x > q.x0 + WOOD_SEEN_M && x < q.x1 - WOOD_SEEN_M),
+    mounds: (x) => (before.some((q) => x > q.x0 - besideM && x < q.x1 + besideM) ? MIXED_WOOD.mounds : 1),
+  };
 }
 
 /** Plant wood `kind` on parcel `p`, of which this chunk owns the trees whose foot is in [start, end). */
@@ -165,7 +174,7 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
   const lowest = (x: number, at: number, crown: number): number => (cuttings.length > 0 ? Math.min(...[-0.6, 0, 0.6].map((u) => groundAt(cuttings, x + u * crown, at))) : 0);
   const wallFoot = (x: number, at: number, crown: number): number => Math.max(lowest(x, at, crown) - WOOD_WALLS.sugi.hill.sunkM, 0);
   const caneFoot = (x: number, at: number): number => Math.max(groundAt(cuttings, x, at) - WOOD_WALLS.bamboo.sunkM, 0);
-  const put = (plant: WoodCard | 'under' | 'broadleaf' | 'cedar', x: number, lateral: number, r: (n: number) => number, heightM?: readonly [number, number]): void => {
+  const put = (plant: WoodCard | 'under' | 'broadleaf' | 'cedar', x: number, lateral: number, r: (n: number) => number, heightM?: readonly [number, number], spare = 0): void => {
     if (x < start || x >= end) return;
     const card = plant === 'under' || plant === 'broadleaf' || plant === 'cedar' ? undefined : plant;
     const [low, high] = UNDERGROWTH.heightM;
@@ -179,7 +188,7 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
     if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M || at - deep < p.lateral0 + TREE_MARGIN_M) return;
     if (!clearOfFeatures(features, x - crown, x + crown, at - deep, at + deep) || !woodsPresent(seed, x)) return;
     const ground = card === 'sugiWall' || card === 'mixedWall' ? wallFoot(x, at, crown) : card === 'caneWall' ? caneFoot(x, at) : card === 'boles' ? lowest(x, at, crown) : groundAt(cuttings, x, at);
-    trees.push({ ...(ground > 0 || sunk > 0 ? { ground: ground - (ground > 0 && !isWall(card) ? 0.2 : 0) - sunk * height } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : plant === 'cedar' ? 'cedar' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(card === 'boles' ? { wallM: wallAt - at } : {}), ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
+    trees.push({ ...(ground > 0 || sunk > 0 ? { ground: ground - (ground > 0 && !isWall(card) ? 0.2 : 0) - sunk * height } : {}), kind: card ? cardKind[card] : plant === 'under' ? 'bush' : plant === 'cedar' ? 'cedar' : 'broadleaf', x: x - start, lateral: at, height, crown, rotation: r(5) * Math.PI * 2, ...(spare > 0 ? { rank: Math.max(1 - (1 - r(7)) / spare, 0) } : {}), ...(card === 'boles' ? { wallM: wallAt - at } : {}), ...(card ? { card } : plant === 'under' ? { under: true } : {}) });
   };
   const stream = (rank: number, k: number) => (n: number): number => hash01(seed, p.id, SALT_RANK(8 * rank + n) + k);
 
@@ -192,7 +201,7 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
       const x = p.x0 + (k + 0.5 + (r(1) * 2 - 1) * rank.stray) * pitch;
       if (r(0) >= rank.share || !seen(x)) continue;
       const inM = between([rank.from, rank.to], r(2));
-      if (!hill || rank.from < hill.fromM) put(rank.plant, x, p.lateral0 + inM, r, rank.heightM);
+      if (!hill || rank.from < hill.fromM) put(rank.plant, x, p.lateral0 + inM, r, rank.heightM, rank.spare);
       else {
         // Its crest hides the wall's foot, and what is low before it.
         const plant = rank.plant !== 'ferns' ? rank.plant : r(6) < hill.young.share ? 'cedar' : 'under';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cuttingsIn, groundAt } from './cutting';
-import { CUTTING, GROVE_MANTLE, MIXED_WOOD, WOOD_CARDS, WOOD_MANTLE, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
+import { CUTTING, GROVE_MANTLE, MIXED_WOOD, QUALITY_PRESETS, WOOD_CARDS, WOOD_MANTLE, WOOD_SEEN_M, WOOD_WALLS, WOODS } from '../config';
 import { biomeWeights } from './biomes';
 import { generateForest, isWall, type Tree, woodOf } from './forests';
 import { chunkStart, generateChunk } from './generate';
@@ -77,9 +77,12 @@ describe('the woods (#197)', () => {
       });
   });
 
-  it('bright and mixed have brush in layers at their feet, so that their floor shows in gaps alone (#351)', () => {
+  it('bright and mixed have brush in layers at their feet, so that their floor shows in gaps alone, on Low as well, which leaves some of it out (#351)', () => {
     let woods = 0;
     let open = 0;
+    let openLow = 0;
+    let brushes = 0;
+    let brushesLow = 0;
     let all = 0;
     for (const { seed, p, trees } of mixed) {
       if (cuttingsIn(seed, p.x0, p.x1).length > 0 || clearRun(featuresIn(seed, p.x0 - 30, p.x1 + 30), p.x0, p.x1, p.lateral0, p.lateral1).some((x, i) => x !== [p.x0, p.x1][i])) continue;
@@ -91,15 +94,24 @@ describe('the woods (#197)', () => {
       const low = trees.filter((t) => t.card === 'brush' || t.card === 'ferns' || t.card === 'sapling' || t.under);
       for (let x = 3; x < p.x1 - p.x0 - 3; x += 1) {
         all++;
-        if (low.filter((t) => Math.abs(t.x - x) < 0.9 * t.crown).length < 2) open++;
+        const here = low.filter((t) => Math.abs(t.x - x) < 0.9 * t.crown);
+        if (here.length < 2) open++;
+        if (here.filter((t) => (t.rank ?? 0) < QUALITY_PRESETS.low.trees.banks).length < 2) openLow++;
       }
+      brushes += brush.length;
+      brushesLow += brush.filter((t) => (t.rank ?? 0) < QUALITY_PRESETS.low.trees.banks).length;
+      // The front layer is there on every preset.
+      for (const t of brush) if (t.lateral < p.lateral0 + 4) expect(t.rank ?? 0).toBe(0);
     }
     expect(woods).toBeGreaterThan(20);
-    expect(open / all).toBeLessThan(0.12);
+    expect(open / all).toBeLessThan(0.02);
+    expect(openLow / all).toBeLessThan(0.04);
+    expect(brushesLow / brushes).toBeLessThan(0.87);
   });
 
   it('bright and mixed stand in clumps of uneven height, and not behind their wall or where another’s hides them (#351)', () => {
     let clumps = 0;
+    let uneven = 0;
     for (const { seed, p, trees, behind } of mixed) {
       const walls = trees.filter((t) => t.card === 'mixedWall');
       const tall = trees.filter((t) => t.card === 'oak' || (!t.card && !t.under));
@@ -108,24 +120,34 @@ describe('the woods (#197)', () => {
       if (walls.length < 4) continue;
       const before = tall.filter((t) => t.x > x0 + 10 && t.x < x1 - 10).sort((a, b) => a.x - b.x);
       if (before.length < 6) continue;
-      // As many trees spread evenly would stand about as far apart everywhere; drawn together, the widest gap is a good deal more than most.
-      const gaps = before.slice(1).map((t, i) => t.x - before[i]!.x).sort((a, b) => a - b);
-      if (gaps.at(-1)! > 2.5 * gaps[gaps.length >> 1]!) clumps++;
+      // How uneven the gaps between them are, as the mean of their squares to the square of their mean: 1.7 with each tree in its own cell.
+      const gaps = before.slice(1).map((t, i) => t.x - before[i]!.x);
+      const mean = gaps.reduce((sum, g) => sum + g, 0) / gaps.length;
+      uneven += gaps.reduce((sum, g) => sum + g * g, 0) / gaps.length / mean ** 2;
+      clumps++;
       const far = WOOD_SEEN_M + 1;
       expect(behind.filter((t) => t.lateral < p.lateral1 + 30 && t.x > x0 + far && t.x < x1 - far && woodAt(seed, p.x0 + t.x) === 'mixed' && !t.fruit && landUseIn(seed, p.x0 + t.x, p.x0 + t.x + 1).parcels.some((q) => parcelRow(q) === 1 && q.kind === 'forest' && woodOf(seed, q) === 'mixed' && q.x0 < p.x0 + t.x && q.x1 > p.x0 + t.x && q.lateral1 > t.lateral)), `${seed} ${p.x0}`).toEqual([]);
     }
     expect(clumps).toBeGreaterThan(20);
+    expect(uneven / clumps).toBeGreaterThan(2);
   });
 
   it('bright and mixed are planted alike whichever part of them is asked for (#351)', () => {
     let asked = 0;
     for (const { seed, p } of mixed.filter((_, i) => i % 3 === 0)) {
-      const at = (from: number, to: number): string[] => generateForest(seed, from, to).map((t) => `${(t.x + from).toFixed(6)} ${t.lateral} ${t.height} ${t.ground?.toFixed(6)} ${t.card}`);
-      const cuts = [p.x0, p.x0 + 14, p.x0 + 31, (p.x0 + p.x1) / 2, p.x1 - 17, p.x1].sort((a, b) => a - b);
-      expect(cuts.slice(1).flatMap((to, i) => at(cuts[i]!, to)).sort()).toEqual(at(p.x0, p.x1).sort());
+      const at = (from: number, to: number): string[] => generateForest(seed, from, to).map((t) => `${(t.x + from).toFixed(6)} ${t.lateral} ${t.height} ${t.ground?.toFixed(6)} ${t.card} ${t.rank}`);
+      const cuts = [p.x0 - 60, p.x0 - 27, p.x0 - 11, p.x0, p.x0 + 14, p.x0 + 31, (p.x0 + p.x1) / 2, p.x1 - 17, p.x1, p.x1 + 24, p.x1 + 60].sort((a, b) => a - b);
+      expect(cuts.slice(1).flatMap((to, i) => at(cuts[i]!, to)).sort()).toEqual(at(p.x0 - 60, p.x1 + 60).sort());
       asked++;
     }
     expect(asked).toBeGreaterThan(8);
+  });
+
+  it('are planted chunk by chunk as they are from end to end (#351)', () => {
+    for (const seed of [13, 31337]) {
+      const at = (from: number, to: number): string[] => generateForest(seed, from, to).map((t) => `${(t.x + from).toFixed(5)} ${t.lateral} ${t.height} ${t.card} ${t.rank}`);
+      expect(Array.from({ length: 15 }, (_, i) => at(chunkStart(i), chunkStart(i + 1))).flat().sort()).toEqual(at(chunkStart(0), chunkStart(15)).sort());
+    }
   });
 
   /** The plantations by the line, whole, with what stands on each. */

@@ -66,7 +66,7 @@ export const CAMERA_FAR_M = 8000;
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
  *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
- *   cutting's slope (`banks`).
+ *   cutting's slope, and of the brush farther in under a bright mixed wood (`banks`; WOOD_RANKS, `spare`).
  * - `posters`: how wide (texels) each advertisement in the carriage is printed: a little over what it covers of
  *   a 1920 px window at the preset's `dprCap`.
  */
@@ -3338,7 +3338,8 @@ export const WOOD_CARDS = {
  * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
  * in from the parcel's near edge they stand (m). Behind the last of them is the wall (WOOD_WALLS), beyond which nothing is
  * planted but the parcel's ends, where one looks in from beside it (WOOD_ENDS, WOOD_MANTLE). These are the nearest row's; the rows farther out
- * have WOOD_EDGES. A mixed wood's brush stands in layers, the higher the farther in.
+ * have WOOD_EDGES. A mixed wood's brush stands in layers, the higher the farther in; of a layer's this share (`spare`)
+ * a preset draws as it does the small plants of a bank (QUALITY_PRESETS, `banks`).
  */
 export const WOOD_RANKS = {
   sugi: [
@@ -3361,10 +3362,10 @@ export const WOOD_RANKS = {
     { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6 },
     { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3 },
     { plant: 'brush', pitchM: 2.3, stray: 0.45, share: 0.9, from: 1, to: 4, heightM: [1, 2] },
-    { plant: 'brush', pitchM: 2.9, stray: 0.45, share: 0.85, from: 5.5, to: 9, heightM: [1.2, 2.3] },
-    { plant: 'brush', pitchM: 3.1, stray: 0.45, share: 0.85, from: 11, to: 15, heightM: [1.3, 2.6] },
-    { plant: 'brush', pitchM: 3.2, stray: 0.45, share: 0.95, from: 17, to: 21, heightM: [1.5, 2.9] },
-    { plant: 'brush', pitchM: 3.4, stray: 0.45, share: 0.8, from: 8, to: 12.5, heightM: [1.1, 2] },
+    { plant: 'brush', pitchM: 2.9, stray: 0.45, share: 0.85, from: 5.5, to: 9, heightM: [1.2, 2.3], spare: 0.15 },
+    { plant: 'brush', pitchM: 3.1, stray: 0.45, share: 0.85, from: 11, to: 15, heightM: [1.3, 2.6], spare: 0.3 },
+    { plant: 'brush', pitchM: 3.2, stray: 0.45, share: 0.95, from: 17, to: 21, heightM: [1.5, 2.9], spare: 0.4 },
+    { plant: 'brush', pitchM: 3.4, stray: 0.45, share: 0.8, from: 8, to: 12.5, heightM: [1.1, 2], spare: 0.5 },
     { plant: 'sapling', pitchM: 9, stray: 0.45, share: 0.75, from: 2, to: 6, heightM: [2.8, 4.6] },
     { plant: 'sapling', pitchM: 7.5, stray: 0.45, share: 0.8, from: 9, to: 18, heightM: [3.8, 7] },
   ],
@@ -3402,8 +3403,9 @@ export const WOOD_WALLS = {
  * trees' own, the lower the farther from its middle) and mostly of one kind: of cedar in the share `cedar` of them, in a cedar parcel and in a
  * broadleaved one. An `open` share of them is an opening instead, with only low trees in it. Within `edgeM` of its near edge its broadleaves are the tall ones (WOOD_CARDS, oak).
  * The sun's shadow falls on those as it does `clearM` from them (m), past their neighbours', and at a low sun on the brush and young trees at their feet `underM` farther off than elsewhere. Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
+ * Among its brush, and behind it, trees have `mounds` of the undergrowth at their feet that others have (UNDERGROWTH).
  */
-export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, underM: 16, endsM: 15, wallInM: 2.2 } as const;
+export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, underM: 16, endsM: 15, wallInM: 2.2, mounds: 0.35 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
 /**

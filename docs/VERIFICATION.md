@@ -128,7 +128,7 @@ The guard reads the table below, so keep to this format:
     and the ridges read as wooded hillsides, not hedges.
   - **Rivers and woods (#197).** Unit tests hold the woods bright over more than half their
     length and never closed twice running, a wall to stand in place of the trees behind it,
-    the bright mixed wood by the line with brush in layers at its feet, its trees in clumps and its
+    the bright mixed wood by the line with brush in layers at its feet, on Low as well, its trees in clumps and its
     own wall behind them (#351), each wood the same whichever part of it is asked for
     (src/world/woods.test.ts), a cutting whole in the woods and clear of the line's features,
     low where it ends and its plants with it (src/world/cutting.test.ts), each river its own

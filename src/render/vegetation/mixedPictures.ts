@@ -183,6 +183,14 @@ export function oak(variant: number, rng: Random): TreePlan {
     if (y > 0.5) clumps.push({ x: clamp(x * 0.84 + rng.range(-0.03, 0.03), -half + r * 1.3, half - r * 1.3), y: y - 0.05, z: -0.6 + 0.01 * i, rx: r * 0.95, ry: r * 0.6, deep: 1, leaf: r * 0.08, hang: 0, tone: 0, turn: [0.3, 0.3] });
   });
   spots.forEach(([x, y, r], i) => mass(clumps, strokes, x + rng.range(-0.02, 0.02), y + rng.range(-0.01, 0.01), r * rng.range(0.94, 1.05), 0.05 * i, half, rng, { deep: y > 0.5 ? 0.1 : 0.2 }));
+  // A fork goes out of sight among leaves, a few low on it and more towards its end: cut off by the flat dark under a bough it would look sawn off.
+  for (const [x0, y0, x1, y1, , , bow] of lines.slice(1)) {
+    for (let i = 0; i < 9; i++) {
+      const t = mix(0.82, 0.46, ((i + rng.range(0.1, 0.9)) / 9) ** 1.4);
+      const side = (i % 3) - 1;
+      whorl(strokes, mix(x0, x1, t) + bow * Math.sin(t * Math.PI) + side * rng.range(0.006, 0.016), mix(y0, y1, t) + rng.range(-0.008, 0.008), rng.range(0.018, 0.028), 4 + (i % 2), rng.range(0.26, 0.42), 0.6, half, rng, 0.9);
+    }
+  }
   return { clumps, limbs, strokes, crown: { x: 0, y: 0.68, rx: half, ry: 0.36 } };
 }
 

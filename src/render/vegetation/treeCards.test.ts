@@ -283,6 +283,14 @@ describe('the painted trees (#136)', () => {
   });
 });
 
+describe('a tree’s rim (#351)', () => {
+  it('is told from bark by the paint that is there, however little of it covers the texel', () => {
+    const { fragmentShader } = createTreeCardMaterials(createLook(GOLDEN_HOUR), { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 }).card;
+    expect(fragmentShader).toContain('float paint = t.b / max(t.a, 0.05);');
+    expect(fragmentShader).toMatch(/float wood = [^;]*, paint - /);
+  });
+});
+
 describe('the ridges\' crowns (#136)', () => {
   const painter = new TreePainter();
   painter.set(treePictures(PRESETS.high.trees), 2048);

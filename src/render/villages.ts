@@ -293,8 +293,9 @@ export class VendingWriter {
   }
 }
 
-/** The shade a wood's floor has under bamboo (render/worldMaterials.ts reads it): under cedars that close it is 1, elsewhere 0.5. */
+/** The shade a wood's floor has under bamboo (render/worldMaterials.ts reads it): under cedars that close it is 1, elsewhere that of a bright wood. */
 export const GROVE_FLOOR = 0.75;
+export const BRIGHT_FLOOR = 0.5;
 
 /**
  * A ground mesh for the strips of some covers: a fixed-size pool of flat quads (normal up,
@@ -352,7 +353,7 @@ export class CoverGround {
         nor[v * 3 + 2] = 0;
         uv[v * 2] = x / FIELD_TILE_M;
         uv[v * 2 + 1] = l / FIELD_TILE_M;
-        shade[v] = s.grove ? GROVE_FLOOR : s.dark ? 1 : 0.5;
+        shade[v] = s.grove ? GROVE_FLOOR : s.dark ? 1 : BRIGHT_FLOOR;
       }
       q++;
     }

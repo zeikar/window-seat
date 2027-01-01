@@ -289,6 +289,7 @@ function plantParcel(
   const last = Math.min(along - 1, Math.ceil((end - p.x0 - TREE_MARGIN_M) / cellLength) + stray - 1);
   for (let a = first; a <= last; a++) {
     const cx = p.x0 + TREE_MARGIN_M + (a + 0.5) * cellLength;
+    const undergrowth = plan.undergrowth * (plan.mounds?.(cx) ?? 1);
     for (let c = 0; c < across; c++) {
       const id = a * CELL_STRIDE + c;
       const r = (salt: number): number => hash01(seed, p.id, salt + id);
@@ -327,12 +328,12 @@ function plantParcel(
       // lowest boughs, which hang to the ground), near the line two or three joined; a few in the
       // open.
       const near = cl < UNDERGROWTH.nearM;
-      if (r(SALT_BUSH) < plan.undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
+      if (r(SALT_BUSH) < undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
         const at = (salt: number, jitter: number): number => (r(salt) * 2 - 1) * jitter;
         const boughs = tree?.kind === 'cedar' ? tree.height * TREE_SHAPES.cedar.crown * 0.6 : 0;
         let jx = tree ? at(SALT_TREE_X, plan.jitter) + drawn + ((r(SALT_BUSH_X) * 2 - 1) * (0.9 + boughs * 0.5)) / cellLength : at(SALT_BUSH_X, BUSH_JITTER);
         const jl = tree ? at(SALT_TREE_LATERAL, plan.jitter) - (0.3 + boughs + 0.8 * r(SALT_BUSH_LATERAL)) / cellDepth : at(SALT_BUSH_LATERAL, BUSH_JITTER);
-        const more = near && r(SALT_BUSH_MORE) < plan.undergrowth * UNDERGROWTH.second ? (r(SALT_BUSH_MORE + DRIFT_IDS) < UNDERGROWTH.third ? 2 : 1) : 0;
+        const more = near && r(SALT_BUSH_MORE) < undergrowth * UNDERGROWTH.second ? (r(SALT_BUSH_MORE + DRIFT_IDS) < UNDERGROWTH.third ? 2 : 1) : 0;
         const side = r(SALT_BUSH_TURN) < 0.5 ? -1 : 1;
         let reach = 0;
         for (let k = 0; k <= more; k++) {
