@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET, WOODED_FORM } from '../../materials';
 import { BLOSSOM, RAIN_BLOOMS, VERGE, YARD_CROP } from '../../palette';
@@ -30,7 +30,7 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, palm: PALM_LOOKS, reeds: 2, ...WAYSIDE_VARIANTS, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, himawari: 2, glory: 1 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, palm: PALM_LOOKS, mixedWall: 2, oak: 2, sapling: 2, brush: 3, reeds: 2, ...WAYSIDE_VARIANTS, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, himawari: 2, glory: 1 };
 /** The verge's plants (world/verge.ts) and the gardens' crops (world/yards.ts), by the number an instance gives. */
 /** And a bush in flower far out by a village (world/farVillages.ts), in the hydrangea's picture. */
 type Plant = VergePlant | YardCrop | 'blossom';
@@ -46,7 +46,7 @@ const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = {
 const YARD_TEXELS: readonly [low: number, rest: number] = [0.25, 0.5];
 
 /** Those a wood is closed with, painted whole: whether they have the texels a near tree's crown has, where the preset has any; or else their share of a far tree's, which on Low a great tree's clumps have less of. */
-const WOOD_NEAR: Record<WoodCard, true | readonly [low: number, rest: number]> = { stand: true, boles: true, cane: true, sugiWall: true, caneWall: true, ferns: [0.5, 0.5], willow: true, bough: [0.75, 1], boughShade: [0.5, 0.75], palm: true };
+const WOOD_NEAR: Record<WoodCard, true | readonly [low: number, rest: number]> = { stand: true, boles: true, cane: true, sugiWall: true, caneWall: true, ferns: [0.5, 0.5], willow: true, bough: [0.75, 1], boughShade: [0.5, 0.75], palm: true, mixedWall: true, oak: true, sapling: [1, 1], brush: [0.5, 0.75] };
 
 /** How a preset's trees are painted: whether near ones take two cards, and the texels a tree's height takes near by and farther off. */
 export interface TreeDetail {
@@ -57,7 +57,7 @@ export interface TreeDetail {
   readonly ridgeRows: number;
   /** The share of a tunnel hill's trees that is drawn (world/hillWoods.ts), of the near ones and those farther up. */
   readonly hill: readonly [near: number, far: number];
-  /** The share of the small plants along a river and on a cutting's slope that is drawn (world/riverside.ts, world/cutting.ts). */
+  /** The share of the small plants along a river and on a cutting's slope, and of a bright wood's spare brush, that is drawn (world/riverside.ts, world/cutting.ts, world/woods.ts). */
   readonly banks: number;
   /** The share of what grows wild on the verge that is drawn (world/wayside.ts). */
   readonly wayside: number;
@@ -119,6 +119,8 @@ const CLEAR_M = 4;
 const CANE_BARE = 0.4;
 /** How much of the light a grove's leaves let through to their shaded side: how far its second green goes towards its middle one. The darkest, between its plumes, stays as dark as any wood's, or they would run into one sheet. */
 const CANE_THIN = 0.2;
+/** How far the air half way into a plantation goes over to the hue of the hour's shade (#352). */
+const WOOD_AIR = 0.7;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
 /** What the card of a tree by itself in the fields has for its kind (Tree.lone): a broadleaf's, under the 0.5 of a pine's greens. */
@@ -306,6 +308,15 @@ void main() {
       vWood[1] = mix(vWood[1], vWood[0], across * ${f(1 - WOOD_WALLS.bamboo.light.left)});
       thin = ${f(CANE_THIN)};
     }
+    // Within the bright mixed wood (#351) it is all leaves: from their shade to their light in the broadleaves' own greens, gone over to the blue of the nearest hill.
+    if (int(c.w) == MIXED_WALL) {
+      vWood[0] = ridgeWood(mix(uGreens[0], uGreens[1], 0.5), uRidge[0], 0.45);
+      vWood[1] = ridgeWood(mix(uGreens[4], uGreens[3], clamp(up / (0.5 * b.y), 0.0, 1.0)), uRidge[0], 0.62);
+    }
+    // A trunk in the wood's green shade is darker and greener than one in the open.
+    if (int(c.w) == OAK || int(c.w) == SAPLING) vWood[0] = mix(uBark[0], uGreens[0], 0.45);
+    // What grows low in it goes as dark as its floor does with the hour's light: at dusk it would lie there like frost.
+    if (int(c.w) == BRUSH || int(c.w) == SAPLING) tone *= mix(0.5, 1.0, min(2.2 * dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0)); // palette-guard: not a colour
     if (plant >= 0) {
       // In the wood's place its flowers, in the hour's own light and shade.
       // Near and low, they stand on the ground they grow from, and go as dark as it does with the hour's light.
@@ -350,6 +361,14 @@ void main() {
     }
     // Far woods have no bark to show: what is a trunk's or a rim's is their darkest green.
     if (ridge > 0.5) vWood[0] = vWood[1] = g0;
+    // And its own crowns are paler than the trees' before it.
+    if (int(c.w) == MIXED_WALL) {
+      g0 = ridgeWood(g0, uRidge[0], MIXED_PALE);
+      g1 = ridgeWood(g1, uRidge[0], MIXED_PALE);
+      g2 = ridgeWood(g2, uRidge[0], MIXED_PALE);
+      g3 = ridgeWood(g3, uRidge[0], MIXED_PALE);
+      g4 = ridgeWood(g4, uRidge[0], MIXED_PALE);
+    }
     vGreens[0] = vec4(g0, g4.r);
     vGreens[1] = vec4(g1, g4.g);
     vGreens[2] = vec4(g2, g4.b);
@@ -369,8 +388,11 @@ void main() {
     vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // How much higher its leaves end at a mound's sides than under its middle (m).
     vHeight.z = c.y < 0.5 ? c.z * b.y : 0.0;
-    // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall.
+    // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall,
+    // and a bright wood's tall trees from some way off: among themselves they would leave a low sun nothing to light.
     float past = c.y >= 1.0 && c.x > 0.0 ? c.x / max(abs(uSunDir.z), 0.2) : 1.2 + 0.55 * b.x;
+    // Nor would one ever reach the brush at their feet: it comes in under the nearest crowns, and lights it in patches.
+    if (int(c.w) == BRUSH || int(c.w) == SAPLING) past += uEdgeLight * ${f(MIXED_WOOD.underM)};
     sunShadowVertex(world.xyz + uSunDir * past, modelMatrix[1].xyz, -mv.z);
   #endif
 }`;
@@ -391,6 +413,8 @@ ${SHADOW_FRAGMENT_GLSL}
 void main() {
   float lod;
   vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
+  // Wood or leaves go by the paint that is there, not by how little of it: a picture's rim lies over clear black, and would be bark all round its leaves, a red line on a dark wood.
+  float paint = t.b / max(t.a, 0.05);
   // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
   // tree's dark rim there would be its flowers' paint all round it; round a wood's wall, whose foot is
   // the darkest, bark against the dark of the next.
@@ -422,13 +446,22 @@ void main() {
   color = mix(color, vGreens[2].rgb, smoothstep(0.18, 0.34, light));
   color = mix(color, vGreens[3].rgb, smoothstep(0.48, 0.62, light));
   color = mix(color, vec3(vGreens[0].a, vGreens[1].a, vGreens[2].a), smoothstep(0.78, 0.92, light));
-  float wood = 1.0 - smoothstep(0.0, 0.05, t.b - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)}));
+  float wood = 1.0 - smoothstep(0.0, 0.05, paint - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)}));
   bool inside = vKey.w > 0.0 && vKey.w < INSIDE_FOOT;
   if (!inside) color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), wood);
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, up));
   // Inside a wood (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
-  if (inside) color = mix(color, mix(vWood[0], vWood[1], t.r * t.r) * (0.5 + t.g), wood);
+  if (inside) {
+    float far = t.r * t.r;
+    vec3 within = mix(vWood[0], vWood[1], far);
+    // In a plantation the air thickens between the trunks: half way to its light they are as light as ever, but in the hue of the hour's shade and of their own (#352).
+    if (vKey.w < PLANTATION_FOOT) {
+      vec3 air = 0.5 * uShadowTint + 3.0 * vWood[0];
+      within = mix(within, air * dot(within, vec3(1.0)) / dot(air, vec3(1.0)), ${f(WOOD_AIR)} * 4.0 * far * (1.0 - far));
+    }
+    color = mix(color, within * (0.5 + t.g), wood);
+  }
   color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
@@ -440,7 +473,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
     uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uCaneLight: look.uniforms.uCaneLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRainBlooms: { value: RAIN_BLOOMS.map((c) => new Color(c)) }, uRidges: { value: RIDGE_CROWNS.map(({ calm, blue }, i) => new Vector4(ridgeFogDepth(i), ridgeFootHeight(i), calm, blue)) }, uRidge: { value: look.uniforms.uRidge.value.slice(0, RIDGE_CROWNS.length) } },
-    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, HYDRANGEA: PLANTS.indexOf('hydrangea'), LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), MIXED_WALL: OUTLINE_NAMES.indexOf('mixedWall'), OAK: OUTLINE_NAMES.indexOf('oak'), SAPLING: OUTLINE_NAMES.indexOf('sapling'), BRUSH: OUTLINE_NAMES.indexOf('brush'), MIXED_PALE: WOOD_WALLS.mixed.pale.toFixed(2), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1], WOOD_CARDS.mixedWall.dark[1]) + 0.01).toFixed(3), PLANTATION_FOOT: (WOOD_CARDS.sugiWall.dark[1] + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, HYDRANGEA: PLANTS.indexOf('hydrangea'), LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));
@@ -478,7 +511,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
   card.needsUpdate = true;
 }
 
-const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], palm: ['palm'], reeds: ['reeds'], ...(Object.fromEntries(WAYSIDE_KINDS.map((k) => [k, [k]])) as Record<WaysidePlant, [WaysidePlant]>), trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'] };
+const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], palm: ['palm'], mixedWall: ['mixedWall'], oak: ['oak'], sapling: ['sapling'], brush: ['brush'], reeds: ['reeds'], ...(Object.fromEntries(WAYSIDE_KINDS.map((k) => [k, [k]])) as Record<WaysidePlant, [WaysidePlant]>), trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'] };
 const SALT_TREE_CARD = 0x9d00;
 /** Added to the tone of a tree that is drawn into the shadow map alone. */
 export const SHADOW_ONLY_TONE = 2;
@@ -524,7 +557,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
   const plant = t.verge ?? t.crop;
   out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : t.lone ? LONE_KIND : 0;
-  out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
+  out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : t.card === 'oak' ? MIXED_WOOD.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
   // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
   out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : 0.62;

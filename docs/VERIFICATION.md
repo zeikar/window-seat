@@ -130,12 +130,17 @@ The guard reads the table below, so keep to this format:
     and stays one crown, crowns sway with the grass, no edge sparkles, no tree comes in unpainted,
     and the ridges read as wooded hillsides, not hedges.
   - **Rivers and woods (#197).** Unit tests hold the woods bright over more than half their
-    length and never closed twice running, a wall to stand in place of the trees behind it
+    length and never closed twice running, a wall to stand in place of the trees behind it,
+    the bright mixed wood by the line with brush in layers at its feet, on Low as well, its trees in clumps and its
+    own wall behind them (#351), each wood the same whichever part of it is asked for
     (src/world/woods.test.ts), a cutting whole in the woods and clear of the line's features,
     low where it ends and its plants with it (src/world/cutting.test.ts), each river its own
     mix, its stones and plants on the valley's ground, and the step beside a weir overgrown on Low
     too (#332, src/world/riverside.test.ts), the reeds in upright canes of differing height
-    (src/render/vegetation/treePictures.test.ts), and no sliver in the valley's mesh, which would
+    the bright wood's depth in ranks of trunks before a haze that is light in places alone (#351),
+    and a plantation's depth lit in a few openings of uneven height over uneven ground (#352,
+    src/render/vegetation/treePictures.test.ts), its light under the verge's at every hour
+    (src/palette.test.ts), and no sliver in the valley's mesh, which would
     glow (src/render/waterside.test.ts). By eye, in motion, on High and Low: near trunks pass calmly
     at 60 and 100 km/h, sky shows over a dark wood at golden hour and dusk, a cutting is wet in the
     rain and runs out into the grass at its ends with no line between them (#273), and no wall shows

@@ -559,10 +559,11 @@ export const WATER_GLINT = {
  * - `furrow`: a dry field's furrows; `levee`: the round of a levee's bank; `track`: a farm track's
  *   ruts and crown; `sand`: a beach's hummocks;
  * - `pools`: how far the low sun, coming in between the trunks, lights the forest floor's shade
- *   where it falls (0–1 of the full sun);
+ *   where it falls (0–1 of the full sun); `dapples`: the same where it comes down through a bright wood's
+ *   leaves (#351), `dappleShade` of it left between them, and whose moss is `moss` as light as the land's grass;
  * - `tone`: how much brighter (or darker) the same slope is in the sky's light, in sun or shade.
  */
-export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, furrow: 0.12, levee: 0.45, track: 0.2, sand: 0.25, pools: 0.5, tone: 0.3 } as const;
+export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, furrow: 0.12, levee: 0.45, track: 0.2, sand: 0.25, pools: 0.5, dapples: 0.9, dappleShade: 0.55, moss: 0.6, tone: 0.3 } as const;
 
 /**
  * The far ridges' relief, on the layers that have it (config.ts, RIDGE_RELIEF; nearest first): how

@@ -113,6 +113,72 @@ describe.each([['plantation', 'sugiWall', 0.25, 0.45, 1e-6], ['grove', 'caneWall
   }
 });
 
+describe('a plantation’s depth (#352)', () => {
+  const pictures = treePictures(PRESETS.high.trees).filter((p) => p.style === 'sugiWall');
+  layOut(pictures, 2048);
+
+  it('is lit in a few openings of uneven height, the air between its trunks everywhere else, and its ground rises and falls', () => {
+    expect(pictures.length).toBeGreaterThan(1);
+    for (const p of pictures) {
+      const list: number[] = [];
+      dabPicture(p, list);
+      const dabs = Array.from({ length: list.length / DAB_FLOATS }, (_, i) => list.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS))
+        .filter(([, , , , , , , tone, cell]) => cell! < 0 && tone! < WOOD_TONE);
+      const upright = (d: number[]): boolean => Math.abs(d[4]! - Math.PI / 2) < 1e-6;
+      // How high the light stands across the picture, 0 where there is none.
+      const light = dabs.filter((d) => upright(d) && d[5]! > 2 * 0.8 - 1);
+      const tops = Array.from({ length: 200 }, (_, i) => {
+        const x = p.x + (p.w * (i + 0.5)) / 200;
+        return light.filter((d) => Math.abs(d[0]! - x) < d[3]!).reduce((top, d) => Math.max(top, (d[1]! + d[2]! - p.y) / p.h), 0);
+      });
+      const lit = tops.filter((top) => top > 0).length / tops.length;
+      expect(lit).toBeGreaterThan(0.12);
+      expect(lit).toBeLessThan(0.5);
+      const openings: number[] = [];
+      tops.forEach((top, i) => {
+        if (top > 0 && !(tops[i - 1]! > 0)) openings.push(top);
+        else if (top > 0) openings[openings.length - 1] = Math.max(openings.at(-1)!, top);
+      });
+      expect(openings.length).toBeGreaterThan(1);
+      expect(openings.length).toBeLessThan(6);
+      expect(Math.max(...openings) - Math.min(...openings)).toBeGreaterThan(0.1);
+      // The trunks of one rank stand on ground that isn't level.
+      const far = dabs.filter((d) => upright(d) && d[2]! > d[3]! * 6 && Math.abs(d[5]! - (2 * 0.49 - 1)) < 0.09);
+      const feet = new Map<number, number>();
+      for (const d of far) feet.set(d[0]!, Math.min(feet.get(d[0]!) ?? Infinity, (d[1]! - d[2]! - p.y) / p.h));
+      expect(feet.size).toBeGreaterThan(6);
+      expect(Math.max(...feet.values()) - Math.min(...feet.values())).toBeGreaterThan(0.025);
+    }
+  });
+});
+
+describe('the bright mixed wood’s depth (#351)', () => {
+  it('has its trunks in ranks, the nearer thicker and darker, before a haze that is light in a few places alone', () => {
+    const pictures = treePictures(PRESETS.high.trees).filter((p) => p.style === 'mixedWall');
+    layOut(pictures, 2048);
+    expect(pictures.length).toBeGreaterThan(1);
+    for (const p of pictures) {
+      const list: number[] = [];
+      dabPicture(p, list);
+      const inside = Array.from({ length: list.length / DAB_FLOATS }, (_, i) => list.slice(i * DAB_FLOATS, (i + 1) * DAB_FLOATS)).filter(([, , , , , , , tone, cell]) => cell! < 0 && tone! < WOOD_TONE);
+      const far = (d: number[]): number => (d[5]! + 1) / 2;
+      const trunks = inside.filter(([, , along, across, turn]) => along! > across! * 4 && Math.abs(turn! - Math.PI / 2) < 0.12);
+      const wide = (of: number[][]): number => of.reduce((sum, d) => sum + d[3]!, 0) / of.length;
+      const near = trunks.filter((d) => far(d) < 0.12);
+      const last = trunks.filter((d) => far(d) > 0.28 && far(d) < 0.45 && d[3]! < 0.01 * p.h);
+      expect(near.length).toBeGreaterThan(8);
+      expect(last.length).toBeGreaterThan(near.length);
+      expect(wide(near)).toBeGreaterThan(1.6 * wide(last));
+      // The sheet behind it all, and the light in it.
+      const sheet = inside.filter(([, , , across, turn]) => across! > 0.025 * p.h && Math.abs(turn! - Math.PI / 2) < 1e-6).map(far);
+      expect(Math.max(...sheet)).toBeLessThan(0.75);
+      const light = inside.filter((d) => far(d) > 0.8).length / inside.length;
+      expect(light).toBeGreaterThan(0.01);
+      expect(light).toBeLessThan(0.15);
+    }
+  });
+});
+
 describe('the young trees within a plantation (#289)', () => {
   for (const preset of ['low', 'high'] as const) {
     it(`stand on dark feet, no paler than the boughs that hang about them, on ${preset}`, () => {
