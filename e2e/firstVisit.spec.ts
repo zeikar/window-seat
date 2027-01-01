@@ -146,8 +146,83 @@ test.describe('on a phone', () => {
   });
 });
 
+/** Holds the ride's code back until the function it gives is called, with an answer of its own or none. */
+const holdRide = async (page: Page) => {
+  let answer = (_: (route: Route) => Promise<void>): void => {};
+  const held = new Promise<(route: Route) => Promise<void>>((resolve) => (answer = resolve));
+  await page.route(/\/assets\/index-.*\.js$/, async (route) => (await held)(route));
+  return (then: (route: Route) => Promise<void> = (route) => route.continue()) => answer(then);
+};
+
+/** How the sign of departure stands: its opacity, and where its train is (px), or null where it is not there. */
+const sign = (page: Page) =>
+  page.evaluate(() => {
+    const line = document.getElementById('setting-off')!;
+    if (!line.getClientRects().length) return null;
+    return { opacity: Number(getComputedStyle(line).opacity), train: new DOMMatrix(getComputedStyle(line, '::after').transform).e, title: document.querySelector('#first h1')!.getBoundingClientRect().y };
+  });
+/** The same at a time (ms) from the page's first paint, whatever the machine takes. */
+const signAt = async (page: Page, ms: number) => {
+  await page.evaluate((at) => {
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = at;
+    }
+  }, ms);
+  return (await sign(page))!;
+};
+
 test.describe('at 640×360', () => {
   test.use({ viewport: SMALL_VIEWPORT });
+
+  test('a start that takes its time shows a sign of departure after a second, which moves, and goes with the first picture', async ({ page }) => {
+    const letRide = await holdRide(page);
+    await page.addInitScript(() => {
+      // As the picture comes, not once the words have faded.
+      new MutationObserver((_, watch) => {
+        if (!document.querySelector('#first[data-passed]')) return;
+        watch.disconnect();
+        Object.assign(window, { __signAtPicture: document.getElementById('setting-off')!.getClientRects().length });
+      }).observe(document, { attributes: true, subtree: true });
+    });
+    await page.goto(FROZEN, { waitUntil: 'commit' });
+    await page.locator('#setting-off').waitFor({ state: 'attached' });
+    // By itself.
+    await expect.poll(async () => (await sign(page))?.opacity, RENDER_WAIT).toBe(1);
+    const trains = new Set<number>();
+    await expect.poll(async () => trains.add((await sign(page))!.train).size, RENDER_WAIT).toBeGreaterThan(3);
+    // A page kept busy moves neither but by these two.
+    const moved = await page.evaluate(() => [...new Set(document.getAnimations().flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))]);
+    expect(moved.filter((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name)).sort()).toEqual(['opacity', 'transform']);
+    // A picture within the second finds none, and the words stand where they did.
+    const [before, early, later] = [await signAt(page, 990), await signAt(page, 2400), await signAt(page, 3400)];
+    expect(before.opacity).toBe(0);
+    expect([early.opacity, later.opacity]).toEqual([1, 1]);
+    expect(later.train).toBeGreaterThan(early.train + 20);
+    expect(later.title).toBe(before.title);
+
+    letRide();
+    await pictured(page);
+    await expect(page.locator('#first')).toHaveAttribute('data-passed', '', RENDER_WAIT);
+    expect(await page.evaluate(() => (window as unknown as { __signAtPicture: number }).__signAtPicture)).toBe(0);
+    expect(await sign(page)).toBeNull();
+  });
+
+  test('the sign of departure stands still under reduced motion, and is gone beside a word about a failure', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const letRide = await holdRide(page);
+    await page.goto(FROZEN, { waitUntil: 'commit' });
+    await page.locator('#setting-off').waitFor({ state: 'attached' });
+    await expect.poll(async () => (await sign(page))?.opacity, RENDER_WAIT).toBe(1);
+    // It comes all at once, and nothing of it goes on.
+    expect((await signAt(page, 990)).opacity).toBe(0);
+    expect((await signAt(page, 1010)).opacity).toBe(1);
+    expect((await signAt(page, 3000)).train).toBe(0);
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(1);
+    letRide((route) => route.fulfill({ status: 404 }));
+    await expect(words(page)).toHaveText(/couldn’t set off/, { useInnerText: true });
+    expect(await sign(page)).toBeNull();
+  });
 
   test('without WebGL2 the page says so, calmly, in the first paint', async ({ page }) => {
     await page.addInitScript(() => {
@@ -275,5 +350,7 @@ test.describe('to a crawler that runs no code', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Window Seat');
     await expect(page.locator('.about')).toBeVisible();
     await expect(page.locator('noscript p[lang="ja"]')).toBeVisible();
+    // No ride is on its way.
+    await expect(page.locator('#setting-off')).toBeHidden();
   });
 });

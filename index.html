@@ -104,6 +104,8 @@
         true,
       );
     </script>
+    <!-- Without JavaScript nothing sets off. -->
+    <noscript><style>#setting-off { display: none; }</style></noscript>
     <!-- The first paint's colours (--first-*), the theme colour and the hour come from scripts/first-paint.ts. -->
     <style>
       html,
@@ -163,6 +165,60 @@
         /* The last letter's space, so that the name stands in the middle. */
         margin-right: -0.16em;
       }
+      /* A start that takes its time: after a second a train goes along its line, over and over, until there is a picture or a
+         word. By opacity and transform alone, which go on while the ride's code keeps the page busy. It takes no room, so the words stand still. */
+      #setting-off {
+        position: relative;
+        overflow: hidden;
+        width: 128px;
+        height: 3px;
+        margin: 14px 0 -35px;
+        animation: show 1.2s 1s ease-out both;
+      }
+      #setting-off::before,
+      #setting-off::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 1px;
+        width: 100%;
+        background: currentColor;
+        opacity: 0.35;
+      }
+      #setting-off::after {
+        width: 28px;
+        height: 3px;
+        border-radius: 1.5px;
+        opacity: 0.75;
+        animation: set-off 3.2s 1s ease-in infinite both;
+      }
+      @keyframes show {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes set-off {
+        from {
+          transform: translateX(-28px);
+        }
+        to {
+          transform: translateX(128px);
+        }
+      }
+      #first[data-passed] #setting-off,
+      #first[data-says] #setting-off {
+        display: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #setting-off {
+          animation-duration: 1ms;
+        }
+        #setting-off::after {
+          left: 50px;
+          animation: none;
+        }
+      }
       #first [data-words],
       #first button,
       #first[data-says="lost"] .about {
@@ -193,6 +249,7 @@
     <main id="first">
       <h1>Window Seat</h1>
       <p class="about">A ride on a Japanese local train, through anime-style countryside. No destination, just the next station.</p>
+      <div id="setting-off" aria-hidden="true"></div>
       <noscript>
         <p>It is free and runs in your browser, which draws it as you go: for that it needs JavaScript and WebGL 2.</p>
         <p lang="ja">日本のローカル列車の窓際に座って、アニメの背景画のような田舎の景色を眺める旅。ブラウザで無料で楽しめます。</p>
