@@ -8,6 +8,8 @@ export const TIME_CHOICES = ['auto', 'day', 'golden', 'dusk', 'night'] as const;
 export type TimeChoice = (typeof TIME_CHOICES)[number];
 
 export const TIME_PARAM = 'time';
+/** The URL parameter with the hour the passing day begins in, which goes on from there (share.ts). */
+export const HOUR_PARAM = 'hour';
 export const TIME_STORAGE_KEY = 'window-seat.time';
 
 export function isTimeChoice(value: unknown): value is TimeChoice {

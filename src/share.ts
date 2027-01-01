@@ -1,7 +1,7 @@
 import { QUALITY_PARAM, QUALITY_STORAGE_KEY } from './config';
 import type { QualityStorage } from './render/quality';
 import type { TimeChoice } from './render/timeOfDay';
-import { TIME_PARAM, TIME_STORAGE_KEY } from './render/timeOfDay';
+import { HOUR_PARAM, TIME_PARAM, TIME_STORAGE_KEY } from './render/timeOfDay';
 import { WEATHER_PARAM, WEATHER_STORAGE_KEY } from './render/weatherSetting';
 import { SEED_PARAM, type SeedHistory, type SeedLocation } from './seed';
 import type { WeatherChoice } from './sim/Weather';
@@ -13,8 +13,6 @@ import type { WeatherChoice } from './sim/Weather';
 
 /** The URL parameter that holds where along the line the ride begins (m). */
 export const PLACE_PARAM = 'at';
-/** And the one with the hour the passing day begins in, which goes on from there. */
-export const HOUR_PARAM = 'hour';
 
 /** The farthest a link begins (m), either way: a hundred hours' ride. A ride opens a little before distance 0. */
 const FARTHEST_M = 1e7;
