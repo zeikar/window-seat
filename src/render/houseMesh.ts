@@ -23,6 +23,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
+import { SNOW_MARK } from './snow';
 import { EARLY, lampOnAt, lampU, washingV } from './surface';
 import { YARD_SHAPES } from './yardThings';
 
@@ -88,6 +89,11 @@ const PANE_OUT_M = 0.075;
 const FAR_OUT = 2;
 /** An eave's thickness (m), and the texels' rows of its tile ends. */
 const EAVE_M = 0.2;
+/** What a face's corners say of the snow (snow.ts): nothing; a roof's slope; and the upright edge of one, its two upper corners first; and a cap, whose sides lie under it from top to foot. */
+const UNMARKED = [1, 1, 1, 1] as const;
+const ROOF = [SNOW_MARK.roof, SNOW_MARK.roof, SNOW_MARK.roof, SNOW_MARK.roof] as const;
+const COVERED = [SNOW_MARK.top, SNOW_MARK.top, SNOW_MARK.top, SNOW_MARK.top] as const;
+const EDGE = [SNOW_MARK.top, SNOW_MARK.top, SNOW_MARK.foot, SNOW_MARK.foot] as const;
 
 /** The cells' sizes on a wall (m): width, height. */
 const CELL_M: Readonly<Record<HouseCell, P2>> = {
@@ -297,8 +303,8 @@ export class HouseWriter {
     return n[1] > 0.95 || -nx * this.sin + nz * this.cos > -0.2;
   }
 
-  /** A flat face of 3 or 4 corners in order round it, turned to `facing`. A solid one is always written, any other only if it can be seen. */
-  face(part: Part, points: readonly P3[], uv: readonly P2[], facing: P3): void {
+  /** A flat face of 3 or 4 corners in order round it, turned to `facing`. A solid one is always written, any other only if it can be seen. `marks`: what each corner says of the snow (snow.ts, SNOW_MARK), 1 for nothing. */
+  face(part: Part, points: readonly P3[], uv: readonly P2[], facing: P3, marks: readonly number[] = UNMARKED): void {
     if (part !== SOLID && !this.seen(facing)) return;
     const count = points.length;
     const tris = count - 2;
@@ -339,9 +345,10 @@ export class HouseWriter {
     nz /= len;
     for (let i = 0; i < count; i++) {
       const v = (first + i) * 3;
-      this.normal[v] = nx;
-      this.normal[v + 1] = ny;
-      this.normal[v + 2] = nz;
+      const mark = marks[i]!;
+      this.normal[v] = nx * mark;
+      this.normal[v + 1] = ny * mark;
+      this.normal[v + 2] = nz * mark;
     }
     for (let t = 0; t < tris; t++) {
       const i = this.triangles[part]!++ * 3;
@@ -353,9 +360,9 @@ export class HouseWriter {
   }
 
   /** A face of one flat colour. */
-  plain(part: Part, points: readonly P3[], paint: HousePaint, facing: P3): void {
+  plain(part: Part, points: readonly P3[], paint: HousePaint, facing: P3, marks: readonly number[] = UNMARKED): void {
     const uv = housePaint(paint);
-    this.face(part, points, [uv, uv, uv, uv], facing);
+    this.face(part, points, [uv, uv, uv, uv], facing, marks);
   }
 
   /**
@@ -469,6 +476,7 @@ export class HouseWriter {
       points,
       points.map((p) => [((p[0] - o[0]) * ex + (p[2] - o[2]) * ez) / (kawara ? KAWARA_EAVE_M : WALL_REPEAT_M), v0 + (v1 - v0) * Math.min(up(p) / long, 1)] as const),
       [out[0] * 0.5, 1, out[2] * 0.5],
+      ROOF,
     );
     if (bare) return;
     const top = points[points.length - 1]!;
@@ -477,8 +485,8 @@ export class HouseWriter {
     const thick = kawara ? EAVE_M : EAVE_M * 0.6;
     if (finish === 'ibushi') {
       const u = run / KAWARA_EAVE_M;
-      this.face(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], [[0, EAVES.v1], [u, EAVES.v1], [u, EAVES.v0], [0, EAVES.v0]], out);
-    } else this.plain(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], CAPS[finish], out);
+      this.face(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], [[0, EAVES.v1], [u, EAVES.v1], [u, EAVES.v0], [0, EAVES.v0]], out, EDGE);
+    } else this.plain(FACE, [o, q, down(q, -thick, 0), down(o, -thick, 0)], CAPS[finish], out, EDGE);
     // The underside shows only from near, or from the middle distance on the sides towards the line.
     if (this.far || (!this.near && !this.seen(out))) return;
     const r = run / RAFTERS_REPEAT_M;
@@ -497,12 +505,12 @@ export class HouseWriter {
     const low = -0.12;
     // A far one is too thin for an outline or a shadow of its own.
     const part = this.far ? FACE : SOLID;
-    for (const s of [-1, 1]) this.plain(part, [c(a, s, low), c(b, s, low), c(b, s * 0.45, height), c(a, s * 0.45, height)], paint, [sx * s, 0.4 * width, sz * s]);
-    this.plain(part, [c(a, -0.45, height), c(b, -0.45, height), c(b, 0.45, height), c(a, 0.45, height)], paint, [0, 1, 0]);
+    for (const s of [-1, 1]) this.plain(part, [c(a, s, low), c(b, s, low), c(b, s * 0.45, height), c(a, s * 0.45, height)], paint, [sx * s, 0.4 * width, sz * s], COVERED);
+    this.plain(part, [c(a, -0.45, height), c(b, -0.45, height), c(b, 0.45, height), c(a, 0.45, height)], paint, [0, 1, 0], ROOF);
     if (!level) return;
     const d: P3 = [(b[0] - a[0]) / run, 0, (b[2] - a[2]) / run];
-    this.plain(FACE, [c(a, -1, low), c(a, 1, low), c(a, 0.45, height), c(a, -0.45, height)], paint, [-d[0], 0, -d[2]]);
-    this.plain(FACE, [c(b, -1, low), c(b, 1, low), c(b, 0.45, height), c(b, -0.45, height)], paint, d);
+    this.plain(FACE, [c(a, -1, low), c(a, 1, low), c(a, 0.45, height), c(a, -0.45, height)], paint, [-d[0], 0, -d[2]], COVERED);
+    this.plain(FACE, [c(b, -1, low), c(b, 1, low), c(b, 0.45, height), c(b, -0.45, height)], paint, d, COVERED);
   }
 }
 
@@ -672,7 +680,7 @@ function gableRoof(w: HouseWriter, b: Body, r: Roof, gable: WallFinish, across =
     // The bargeboards along the verge.
     if (w.far) continue;
     for (const t of [1, -1]) {
-      w.plain(FACE, [[s * l, eave, t * d], [s * l, ridge, 0], [s * l, ridge - 0.24, 0], [s * l, eave - 0.24, t * d]], CAPS[r.finish], [s, 0, 0]);
+      w.plain(FACE, [[s * l, eave, t * d], [s * l, ridge, 0], [s * l, ridge - 0.24, 0], [s * l, eave - 0.24, t * d]], CAPS[r.finish], [s, 0, 0], EDGE);
       // The roof's underside past the gable, dark, where one looks up at it from the other side.
       w.plain(FACE, [[s * l, eave - 0.1, t * d], [s * l, ridge - 0.1, 0], [s * hw, ridge - 0.1, 0], [s * hw, eave - 0.1, t * d]], 'woodDark', [0, -1, -t * r.pitch]);
     }
@@ -707,7 +715,7 @@ function hipRoof(w: HouseWriter, b: Body, r: Roof, gablet = 0): void {
     if (gablet > 0) {
       w.slope([[-end, gy, s * gz], [end, gy, s * gz], [end, ridge, 0], [-end, ridge, 0]], r.finish, [0, 0, s], 0, true);
       w.plain(SOLID, [[s * gx, gy, gz], [s * gx, gy, -gz], [s * gx, ridge, 0]], 'white', [s, 0, 0]);
-      if (!w.far) for (const z of [1, -1]) w.plain(FACE, [[s * end, gy, z * gz], [s * end, ridge, 0], [s * end, ridge - 0.26, 0], [s * end, gy - 0.26, z * gz]], paint, [s, 0, 0]);
+      if (!w.far) for (const z of [1, -1]) w.plain(FACE, [[s * end, gy, z * gz], [s * end, ridge, 0], [s * end, ridge - 0.26, 0], [s * end, gy - 0.26, z * gz]], paint, [s, 0, 0], EDGE);
       if (w.near) w.cell(RELIEF, { x0: -gx, x1: gx, z0: -gz, z1: gz }, s > 0 ? 1 : 3, 'vent', 0, gy + 0.12, 0.05, [0.8, 0.45]);
     }
     if (!w.far) for (const z of [1, -1]) w.cap([s * gx, gy, z * gz], [s * l, eave + 0.02, z * d], r.cap[0] * 0.75, r.cap[1] * 0.6, paint);
@@ -753,8 +761,8 @@ function pent(w: HouseWriter, part: Part, b: Body, side: Side, a0: number, a1: n
     if (w.near) for (const [a, k] of [[a0, 0], [a1, 1]] as const) w.plain(FACE, [p[k]!, p[3 - k]!, onSide(b, side, a, y - drop - 0.2, 0), onSide(b, side, a, y - drop - 0.2, reach)], CAPS[finish], onNormal(side, a === a0 ? -1 : 1));
     return;
   }
-  w.plain(part, p, CAPS[finish], [n[0] * 0.5, 1, n[2] * 0.5]);
-  w.plain(part, [p[0]!, p[1]!, onSide(b, side, a1, y - drop - 0.08, reach), onSide(b, side, a0, y - drop - 0.08, reach)], CAPS[finish], n);
+  w.plain(part, p, CAPS[finish], [n[0] * 0.5, 1, n[2] * 0.5], ROOF);
+  w.plain(part, [p[0]!, p[1]!, onSide(b, side, a1, y - drop - 0.08, reach), onSide(b, side, a0, y - drop - 0.08, reach)], CAPS[finish], n, EDGE);
 }
 /** Along a side, as onSide's `a` runs. */
 const onNormal = (side: Side, s: number): P3 => (side % 2 === 0 ? [s, 0, 0] : [0, 0, s]);

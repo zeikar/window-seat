@@ -14,6 +14,7 @@ import type { FeatureLayer, LayerKind } from './ChunkBuilder';
 import { coastPartGeometry } from './coastShapes';
 import { riverPartGeometry } from './riverShapes';
 import { writeSeaWallDress } from './seaWallDress';
+import { SNOW_MARK } from './snow';
 import { createSurfaceMaterial } from './surface';
 import { propGeometry } from './props';
 import { GROVE_SHAPE_KINDS, groveShape, writeRise, type GroveShapeKind } from './groveShapes';
@@ -213,10 +214,12 @@ function writeWall(f: RunFrame, e: HamletEdge): void {
   }
   const c0 = mid - copingM / 2;
   const c1 = mid + copingM / 2;
-  f.side(s0, s1, c0, -1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
-  f.side(s0, s1, c1, 1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
-  if (starts) f.end(0, -1, c0, c1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
-  if (ends) f.end(f.length, 1, c0, c1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
+  // In winter the coping carries snow down its sides (snow.ts).
+  const lid = SNOW_MARK.edge;
+  f.side(s0, s1, c0, -lid, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
+  f.side(s0, s1, c1, lid, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
+  if (starts) f.end(0, -lid, c0, c1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
+  if (ends) f.end(f.length, lid, c0, c1, body, e.height, BLOCK_COPING_U, BLOCK_COPING_U, COPING_V, COPING_V);
   f.top(s0, s1, c0, c1, e.height, 1, BLOCK_COPING_U, COPING_V);
   // A gatepost at the entrance, as wide as the run's strip.
   const post = e.height + postRiseM;

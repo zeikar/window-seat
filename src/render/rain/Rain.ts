@@ -78,15 +78,19 @@ export class Rain {
   update(dt: number, ride: RainRide, calm: boolean, renderer: Pick<WebGLRenderer, 'domElement'>): void {
     const { weather, look, seed } = this;
     const u = look.uniforms;
-    u.uWet.value = weather.wet;
-    u.uRain.value = weather.rain;
+    // What falls in winter lies white and wets nothing (#368).
+    const snow = u.uSnow.value > 0;
+    u.uWet.value = snow ? 0 : weather.wet;
+    u.uRain.value = snow ? 0 : weather.rain;
     const { distance, speed } = ride;
     const raining = weather.rain > 0;
-    if (raining || weather.wet > 0) {
+    // The snow lies by it in all weathers.
+    if (raining || weather.wet > 0 || snow) {
       const s = shelterAt(seed, distance, this.shelter);
       // On screen the line runs to the left (World.ts), and out from it is away from the eye.
       u.uShelter.value.set(distance - s.to, distance - s.from, -(s.lateral1 + CAMERA_ACROSS_AISLE), -(s.lateral0 + CAMERA_ACROSS_AISLE));
       u.uShelterTop.value = s.top - CAMERA_HEIGHT - trackRise(seed, distance);
+      u.uDeckAt.value = s.deck;
       u.uRainAt.value = distance % RAIN.rings.wrapM;
       u.uRainTime.value = (u.uRainTime.value + dt) % RAIN.rings.wrapS;
     }

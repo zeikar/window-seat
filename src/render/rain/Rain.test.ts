@@ -1,6 +1,6 @@
 import type { ShaderMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_ACROSS_AISLE, RAIN } from '../../config';
+import { CAMERA_ACROSS_AISLE, LOOP_TRACK_SPACING_M, RAIN } from '../../config';
 import { GOLDEN_HOUR, NIGHT } from '../../palette';
 import { nextFeature, nextStop } from '../../world/line';
 import { PRESETS, QUALITY_PRESET_NAMES } from '../quality';
@@ -47,6 +47,27 @@ describe('Rain (#190)', () => {
     expect([...rain.glass.beads.x]).toEqual(before);
     expect(look.uniforms.uWet.value).toBe(1);
     rain.dispose();
+  });
+
+  it('wets nothing in winter, and tells the snow in all weathers where a roof or a tunnel keeps it off (#368)', () => {
+    for (const weather of [{ rain: 0, wet: 0 }, { rain: 0.85, wet: 1 }]) {
+      const { rain, look } = rainAt(weather);
+      look.uniforms.uSnow.value = 1;
+      const t = nextFeature(SEED, 'tunnel', 0)!;
+      rain.update(1 / 60, { distance: (t.start + t.end) / 2, speed: 0 }, false, SIZE);
+      expect([look.uniforms.uWet.value, look.uniforms.uRain.value]).toEqual([0, 0]);
+      const inside = look.uniforms.uShelter.value;
+      expect([inside.x < -20, inside.y > 20, look.uniforms.uShelterTop.value > 20]).toEqual([true, true, true]);
+      const { doors, stop } = nextStop(SEED, 0);
+      rain.update(1 / 60, { distance: stop, speed: 0 }, false, SIZE);
+      expect(look.uniforms.uDeckAt.value).toBe(doors === 'left' ? LOOP_TRACK_SPACING_M : 0);
+      // Before the seat, over the platform, lies the roof.
+      const roof = look.uniforms.uShelter.value;
+      expect([roof.x < 0, roof.y > 0, roof.w < 0]).toEqual([true, true, true]);
+      rain.update(1 / 60, OPEN, false, SIZE);
+      expect(look.uniforms.uShelter.value.x).toBe(look.uniforms.uShelter.value.y);
+      rain.dispose();
+    }
   });
 
   it('falls no more in a tunnel: no streaks, no new drops, and those there dry', () => {

@@ -25,6 +25,7 @@ import { CLUMPS, type ClumpName } from './fronts/plants';
 import { bandCell, frontCell, paintCell, panelCell, plantCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES, wagonBody, wagonFittings } from './stationMakes';
 import { HOUSE_LAMPS } from './houseMesh';
+import { SNOW_EDGE_U } from './snow';
 import { LAND } from './surface';
 import { litCell, MAX_RAFTERS, MAX_STATION_QUADS, STATION_LAMP_KIND, STATION_LAMPS, TrimWriter, writeStation } from './stationMesh';
 
@@ -236,6 +237,34 @@ describe('the station mesh', () => {
       expect(undersides.length).toBe(MAX_RAFTERS);
     }
     expect(roofs).toBeGreaterThan(2);
+  });
+
+  it('lays a white lip along a waiting hut’s eaves in winter, and leaves its roof’s seams under the snow (#368)', () => {
+    const hut = built.flat().flatMap(({ chunk }) => chunk.near.stations).find((p): p is StationHutProp => p.kind === 'hut')!;
+    const draw = (planted: TrimWriter['planted']): { edges: number; deepest: number; quads: number } => {
+      const was = writer.planted;
+      Object.assign(writer, { planted, count: 0, across: 0 });
+      hutFrame(writer, hut);
+      const frame = writer.count;
+      hutFittings(writer, hut);
+      let [edges, deepest] = [0, 0];
+      for (let i = 0; i < writer.count; i++) {
+        // What the surfaces' shader takes for snow.
+        if (!(writer.uv[i * 8]! > SNOW_EDGE_U / 2 && writer.uv[i * 8]! < 2 * SNOW_EDGE_U)) continue;
+        edges++;
+        const ys = [0, 1, 2, 3].map((c) => writer.position[(i * 4 + c) * 3 + 1]!);
+        expect(Math.min(...ys)).toBeGreaterThan(hut.bottom + 1.8);
+        deepest = Math.max(deepest, Math.max(...ys) - Math.min(...ys));
+      }
+      const quads = writer.count - frame;
+      Object.assign(writer, { planted: was });
+      return { edges, deepest, quads };
+    };
+    const [summer, winter] = [draw('summers'), draw('bare')];
+    expect(summer.edges).toBe(0);
+    expect(winter.edges).toBeGreaterThan(3);
+    expect(winter.deepest).toBeGreaterThan(0.1);
+    expect(winter.quads).toBeLessThan(summer.quads);
   });
 
   it('draws a waiting hut inside its box, in the paint of its roof, however it is built', () => {

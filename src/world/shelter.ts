@@ -17,6 +17,8 @@ export interface Shelter {
   lateral0: number;
   lateral1: number;
   top: number;
+  /** How far out from its place beside the line the platform it is over stands (m): across a passing loop, or none near. */
+  deck: number;
 }
 
 /** How far along the line a shelter is still looked for (m): the middle distance of the window's view. */
@@ -24,11 +26,12 @@ const REACH_M = 60;
 /** Out and up to here a tunnel's hill keeps it off (m). */
 const HILL_M = 1000;
 
-export const createShelter = (): Shelter => ({ from: 0, to: 0, lateral0: 0, lateral1: 0, top: 0 });
+export const createShelter = (): Shelter => ({ from: 0, to: 0, lateral0: 0, lateral1: 0, top: 0, deck: HILL_M });
 
 /** The shelter before the window at a distance along a seed's line, written into `out`; one with no length where there is none, as at a station open to the sky. Allocates nothing on a warm layout cache. */
 export function shelterAt(seed: number, distance: number, out: Shelter): Shelter {
   out.from = out.to = 0;
+  out.deck = HILL_M;
   let nearest = REACH_M;
   const k = segmentIndexAt(seed, distance);
   for (let s = Math.max(k - 1, 0); s <= k + 1; s++) {
@@ -38,8 +41,11 @@ export function shelterAt(seed: number, distance: number, out: Shelter): Shelter
       const away = Math.max(f.start - distance, distance - f.end, 0);
       if (away > nearest || (f.kind !== 'tunnel' && f.kind !== 'station')) continue;
       nearest = away;
-      if (f.kind === 'station') roofOf(seed, f, out);
-      else {
+      if (f.kind === 'station') {
+        roofOf(seed, f, out);
+        out.deck = f.doors === 'left' ? LOOP_TRACK_SPACING_M : 0;
+      } else {
+        out.deck = HILL_M;
         out.from = f.start;
         out.to = f.end;
         out.lateral0 = -HILL_M;

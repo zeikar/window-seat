@@ -71,6 +71,7 @@ import { VEHICLE_LOOKS, vehicleSize, type VehicleLook } from '../world/vehicles'
 import type { FeatureLayer, LayerFactory, LayerFrame, LayerKind } from './ChunkBuilder';
 import { box, merge, paint, solid, turned } from './parts';
 import { vehicleGeometry } from './vehicleMesh';
+import { SNOW_MARK } from './snow';
 import { createLightColors, createOutline, createOutlineMaterial, createSurfaceMaterial, surfaceEnvSpecular } from './surface';
 
 /*
@@ -507,9 +508,10 @@ export const crossingSignals: LayerKind<ChunkDescription> = {
 
 /**
  * A strip across the line following the road's profile (crossingRoadHeight) from `lateral0` to
- * `lateral1`, `lift` above it, one metre long from x = 0 (instances scale it to their width).
+ * `lateral1`, `lift` above it, one metre long from x = 0 (instances scale it to their width). `sides`: what
+ * the lengths of its normals say at either side, for the wheel tracks in the snow (snow.ts).
  */
-function roadGeometry(lateral0: number, lateral1: number, lift: number): BufferGeometry {
+function roadGeometry(lateral0: number, lateral1: number, lift: number, sides: readonly [number, number] = [1, 1]): BufferGeometry {
   const crest = EMBANKMENT_CREST_HALF_WIDTH;
   const breaks = [lateral0, crest, crest + CROSSING_RAMP_RUN_M, lateral1].filter((l) => l >= lateral0 && l <= lateral1);
   const position: number[] = [];
@@ -527,7 +529,7 @@ function roadGeometry(lateral0: number, lateral1: number, lift: number): BufferG
     const v = position.length / 3;
     // Corners counter-clockwise seen from above: (0, l0), (1, l0), (1, l1), (0, l1).
     position.push(0, h0, -l0, 1, h0, -l0, 1, h1, -l1, 0, h1, -l1);
-    for (let k = 0; k < 4; k++) normal.push(0, ny, nz);
+    for (const mark of [sides[0], sides[1], sides[1], sides[0]]) normal.push(0, ny * mark, nz * mark);
     index.push(v, v + 1, v + 2, v, v + 2, v + 3);
   }
   const g = new BufferGeometry();
@@ -603,7 +605,7 @@ export const crossingRoads: LayerKind<ChunkDescription> = {
     const asphalt = createSurfaceMaterial(look, 'asphalt', { color: CROSSING.asphalt });
     const paintMaterial = createSurfaceMaterial(look, 'roadPaint', { color: CROSSING.roadLine });
     const kit: RoadKit = {
-      road: roadGeometry(CROSSING_ROAD_INNER, LANE_INNER, 0),
+      road: roadGeometry(CROSSING_ROAD_INNER, LANE_INNER, 0, [SNOW_MARK.roadFrom, SNOW_MARK.roadTo]),
       line: roadGeometry(EMBANKMENT_CREST_HALF_WIDTH, CROSSING_EDGE_LINE_OUTER_M, 0.012),
       asphalt,
       paint: paintMaterial,

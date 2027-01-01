@@ -646,7 +646,7 @@ function outOfLamps(w: TrimWriter, kind: 'land' | 'beyond' | 'beside', write: ()
 
 /** A tuft of weeds in a joint of a kept platform: pairs of blades, each a narrow V out of one root. An older one has grass there (wearMesh.ts). */
 function weeds(w: TrimWriter, chunk: ChunkDescription, p: StationProp): void {
-  if (p.style.age > 0) return;
+  if (p.style.age > 0 || w.planted === 'bare') return;
   const rng = createRandom(hash(chunk.seed, Math.round((chunk.start + mid(p)) * 10), PLANT_SALT));
   const width = p.x1 - p.x0;
   for (let i = 0; i < 4; i++) {

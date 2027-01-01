@@ -15,6 +15,7 @@ import {
   CABIN,
   ORM_OCCLUSION_SCALE,
   ORM_VARIATION,
+  SNOW_LIES,
   SURFACE_MAPS,
   STEPPED_HIGHLIGHT,
   SURFACES,
@@ -37,6 +38,7 @@ import { setWaterEnvMap } from './water/waterShading';
 import { PRESETS, type QualityPreset } from './quality';
 import { AERIAL_GLSL } from './atmosphere/aerial';
 import { WET_GLSL } from './rain/wet';
+import { SNOW_COVER_GLSL, SNOW_DEEP_M, SNOW_EDGE_U, SNOW_GLSL, SNOW_MARK_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL } from './snow';
 import { LOOK_UNIFORMS_GLSL, NORMAL_GLSL, type LightColorUniforms, type Look } from './toon';
 import { SKY_COLOR_GLSL, skyColorUniforms } from './worldMaterials';
 
@@ -366,6 +368,7 @@ uniform vec3 uPaneSky;
 uniform vec3 uFilmLamp;
 flat varying vec2 vGlow;
 flat varying vec3 vPane;
+${SNOW_MARK_GLSL}
 ${CABIN_VERTEX_GLSL}
 ${NORMAL_GLSL}
 ${SHADOW_VERTEX_GLSL}
@@ -381,6 +384,12 @@ void main() {
   #endif
   vec4 world = modelMatrix * local;
   vNormalW = normalize(transformNormal(mat3(modelMatrix), n));
+  // Snow (render/snow.ts) lies thick on a roof, over its slopes and the tops of their edges.
+  vSnow = 0.0;
+  if (uSnow > 0.0 && uEnvSky > 0.5) {
+    vSnow = snowMark(normal);
+    if (abs(vSnow + 1.0) < 0.5 || (vSnow > 1.5 && vSnow < 2.5)) world.y += ${SNOW_DEEP_M.toFixed(3)};
+  }
   vWorld = world.xyz;
   #ifdef SURFACE_CABIN
     vCabinOpen = cabinOpen;
@@ -654,6 +663,11 @@ ${SURFACE_MAPS_GLSL}
 ${SURFACE_SHADOW_GLSL}
 ${SURFACE_HOOKS_GLSL}
 ${WET_GLSL}
+${SNOW_GLSL}
+varying float vSnow;
+${SNOW_TRACKS_GLSL}
+${SNOW_OPEN_GLSL}
+${SNOW_COVER_GLSL}
 ${LEAF_LIGHT_GLSL}
 uniform vec4 uLeafAt;
 uniform float uLeafShare;
@@ -690,6 +704,22 @@ void main() {
   }
   // Occlusion (of the sky's light), roughness and metalness: the baked ORM map's, or the row's.
   vec3 orm = surfaceOrm();
+  // Snow lies on it in winter (render/snow.ts), over its colour and its relief alike.
+  float white = 0.0;
+  float hollow = 0.0;
+  #ifndef SURFACE_CABIN
+  if (uSnow > 0.0 && uEnvSky > 0.5) {
+    white = snowCover(turn, vWorld, vSnow, uMapped > 0.5, bend, hollow);
+    if (vUv.x > ${SNOW_EDGE_U / 2}.0 && vUv.x < ${NO_INK_U / 2}.0) white = snowOpen(vWorld);
+    // Leaves drawn on an upright face are lit from above: it lies on the lighter of them.
+    if (uMapped > 0.5 && turn.y - abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y) > 0.3) white *= smoothstep(${SNOW_LIES.hedge.map((v) => v.toFixed(2)).join(', ')}, texel.g) * step(1.1 * texel.r, texel.g);
+    if (white > 0.0 && vSnow < 0.5 && hollow <= 0.0) hollow = snowSlope(turn, linePlace(vWorld), vWorld.y + 1.0);
+    hollow *= white;
+    base = mix(base, snowWhite(hollow), white);
+    n = normalize(mix(n, turn, white));
+    orm = mix(orm, vec3(1.0, 0.9, 0.0), white); // palette-guard: not a colour
+  }
+  #endif
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
@@ -708,6 +738,7 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
+  if (white > 0.0) level = mix(level, snowLit(level, hollow), white);
   // Under a great tree the sun lies in patches, whose soft edges the ramp's steps would harden: they take from the light itself.
   if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {
     float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
@@ -716,6 +747,8 @@ void main() {
     shadow *= leaves;
   }
   vec3 sky = surfaceSkyLight(n);
+  // White land all about throws the light back: on a roof the snow is not much darker than on the ground, which has all of it.
+  if (white > 0.0) sky = mix(sky, vec3(1.0), ${SNOW_LIES.thrown.toFixed(2)} * white); // palette-guard: not a colour
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
   vec3 sunLight = uSunColor * sunOcclusion + tint * max(orm.r - sunOcclusion, 0.0);
@@ -1205,6 +1238,9 @@ uniform vec3 uWireWood;
 uniform float uOutlineSun;
 ${AERIAL_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
+${WET_GLSL}
+${SNOW_GLSL}
+${SNOW_OPEN_GLSL}
 
 void main() {
   // Computed here from the shared shadow tint, so a palette change reaches outlines too.
@@ -1216,6 +1252,8 @@ void main() {
   float gold = uEdgeLight * uOutlineSun * step(1e-4, dot(fwidth(vNormalW), vec3(1.0)));
   if (gold > 0.0) gold *= smoothstep(${EDGE_LIGHT.hull.map((v) => v.toFixed(2)).join(', ')}, dot(normalize(vNormalW), uSunDir));
   if (gold > 0.0) color = mix(color, uSunColor, gold * sunShadow());
+  // Along the top of what carries snow it is a line of the snow's own shade: ink there would cut the white from the sky, and come and go far off.
+  if (uSnow * uOutlineSun > 0.0 && uWirePixel <= 0.0 && vNormalW.y > 0.1) color = mix(color, ${SNOW_LIES.ink.toFixed(2)} * snowIn(0.0, 1.0, vec3(1.0)), smoothstep(0.1, 0.4, normalize(vNormalW).y) * snowOpen(vWorld)); // palette-guard: not a colour
   float alpha = 1.0;
   if (uWirePixel > 0.0) {
     // In pixels of the target, whatever its scale: the wire at least one wide, its edges soft
