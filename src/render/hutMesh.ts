@@ -59,7 +59,9 @@ function shape(p: StationHutProp) {
   };
 }
 
-/** A flat paint of what carries snow in winter though it stands upright: a roof's thin edges and its seams (snow.ts). */
+/** How much thicker than its sheets, and how far out over them, the snow of winter lies on a roof's edges (m). */
+const SNOWED = { deepM: 0.1, outM: 0.04 } as const;
+/** A flat paint of what carries snow in winter though it stands upright: a roof's edges (snow.ts). */
 const snowy = (w: TrimWriter, cell: AtlasCell): AtlasCell => (w.planted === 'bare' ? { ...cell, u0: cell.u0 + SNOW_EDGE_U, u1: cell.u1 + SNOW_EDGE_U } : cell);
 /** One paint, flat: a cell's middle on every corner. */
 const flat = (cell: AtlasCell): AtlasCell => {
@@ -193,9 +195,10 @@ export function hutFrame(w: TrimWriter, p: StationHutProp): void {
   slope(p.lateral0, 1);
   slope(p.lateral1, -1);
   // The eaves: the sheets' edge over a fascia board; and the ridge's cap.
-  w.box(x0, x1, eaves, eaves + ROOF_M, p.lateral0 - 0.02, p.lateral0 + 0.02, snowy(w, flat(roof)), SIDES);
+  const [deep, over] = w.planted === 'bare' ? [SNOWED.deepM, SNOWED.outM] : [0, 0];
+  w.box(x0 - over, x1 + over, eaves, eaves + ROOF_M + deep, p.lateral0 - 0.02 - over, p.lateral0 + 0.02, snowy(w, flat(roof)), SIDES);
   w.box(x0 + 0.02, x1 - 0.02, eaves - FASCIA_M + 0.04, eaves, p.lateral0 + 0.015, p.lateral0 + 0.05, trim, SIDES);
-  w.box(x0 - 0.02, x1 + 0.02, ridge - 0.03, ridge + 0.03, ridgeAt - 0.08, ridgeAt + 0.08, snowy(w, flat(roof)), STANDING);
+  w.box(x0 - 0.02, x1 + 0.02, ridge - 0.03, ridge + 0.03 + 0.6 * deep, ridgeAt - 0.08, ridgeAt + 0.08, snowy(w, flat(roof)), STANDING);
   // Bargeboards up the gables, and the boarding in them.
   for (const [x, out, face] of [[x0, -1, 'left'], [x1, 1, 'right']] as const) {
     for (const [l, to] of [[p.lateral0, 1], [p.lateral1, -1]] as const) {
@@ -269,9 +272,9 @@ export function hutFittings(w: TrimWriter, p: StationHutProp): void {
     const [s0, s1] = p.look.side > 0 ? [middle + 0.05, b - 0.1] : [a + 0.1, middle - 0.05];
     bars(w, p, 'x', front + 0.01, s0, s1, 4, trim);
   }
-  // The roof's standing seams.
-  const roof = snowy(w, flat(paintCell(paints.roof)));
-  for (let i = 0; i <= BAYS; i++) {
+  // The roof's standing seams, which snow covers.
+  const roof = flat(paintCell(paints.roof));
+  for (let i = 0; w.planted !== 'bare' && i <= BAYS; i++) {
     const x = p.x0 + 0.02 + ((p.x1 - p.x0 - 0.04) * i) / BAYS;
     w.beam([x, (eaves + ROOF_M + ridge) / 2 + 0.012, -(p.lateral0 + ridgeAt) / 2], [0.016, 0, 0], [0, 0.022, 0], [0, (eaves + ROOF_M - ridge) / 2, (ridgeAt - p.lateral0) / 2], roof, ['left', 'right', 'top']);
   }

@@ -1,7 +1,7 @@
 import { Color } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, CROSSING_RAMP_RUN_M, CROSSING_ROAD_WIDTH_M, EMBANKMENT_CREST_HALF_WIDTH, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, PLATFORM_WIDTH_M, RAIN } from '../config';
 import { SNOW_LIES } from '../materials';
-import { SNOW } from '../palette';
+import { SNOW, SNOW_BY_NIGHT, SNOW_HOLLOW } from '../palette';
 
 /*
  * The snow that lies on the land in winter (#368), for the materials that lie in the open (render/surface.ts, worldMaterials.ts,
@@ -32,13 +32,19 @@ const { strokes, eave, swept } = SNOW_LIES;
 const DECK_M = 0.04;
 /** Nothing farther out than this has a roof over it that is not its own, or is in a tunnel (m). */
 const SHELTERED_M = 20;
+/** How many of the tufts' places there are along the line before they come round. */
+const TUFTS_ROUND = RAIN.rings.wrapM / SNOW_LIES.tufts.everyM;
 
 /**
  * - `snowOn(up)`: how much lies (0–1) on what is turned up so far (its normal's y): a step, a pixel wide or more.
  * - `snowStrokes(p)`: its soft hollows (0–1) at a place along the line and out from it (m), a painter's long strokes, larger the farther
- *   out they are: a point's distance out never changes as the train runs, so they stay with the ground.
- * - `snowWhite()`: its own colour. By night it is a good deal darker than the light makes it, or the train's windows and the lamps would burn it out.
- * - `snowIn(level, hollow, sky)`: its colour in the light: the sun's share of it (the ramp's, 0–1), less in a hollow, and the sky's light.
+ *   out they are: a point's distance out never changes as the train runs, so they stay with the ground. Each is pale with a deeper heart, and
+ *   the lower the sun the more of the land lies in them.
+ * - `snowSlope(turn, p, high)`: the same on a roof, whose height (m) tells its rows as its depth does; and blue all over where it is turned
+ *   farther from the sun than the level ground is.
+ * - `snowWhite(hollow)`: its own colour, bluer in a hollow, so that it is drawn under a closed sky too. By night it is lighter than the light makes it: it is what one sees the land by.
+ * - `snowLit(level, hollow)`: how much of the sun's light it takes of the ramp's (0–1), less in a hollow, and less of the moon's.
+ * - `snowIn(level, hollow, sky)`: its colour in the light: the sun's share of it ({@link snowLit}), and the sky's light.
  */
 export const SNOW_GLSL = /* glsl */ `
 #ifndef SNOW_LIES
@@ -52,15 +58,26 @@ float snowStrokes(vec2 p) {
   float out0 = ${f(strokes.rows)} * log2(1.0 + max(p.y, 0.0) * ${f(1 / strokes.nearM)});
   float n = sin(6.28319 * out0 + 1.9 * sin(${round(1 / strokes.longM)} * p.x + 1.7 * out0) + 1.1 * sin(${round(2.3 / strokes.longM)} * p.x - 0.6 * out0));
   float here = sin(${round(0.41 / strokes.longM)} * p.x + 2.4 * out0) + 0.6 * sin(${round(1.13 / strokes.longM)} * p.x - 1.3 * out0);
-  return smoothstep(${strokes.step.map(f).join(', ')}, n * (0.5 + 0.5 * smoothstep(-0.6, 1.0, here)));
+  n *= 0.5 + 0.5 * smoothstep(-0.9, 0.7, here);
+  float from = mix(${f(strokes.from[0])}, ${f(strokes.from[1])}, clamp(${f(1 / strokes.highSun)} * uSunDir.y, 0.0, 1.0));
+  return ${f(strokes.pale)} * smoothstep(from, from + ${f(strokes.soft)}, n) + ${f(1 - strokes.pale)} * smoothstep(from + ${f(strokes.heart)}, from + ${f(strokes.heart + strokes.soft)}, n);
 }
-vec3 snowWhite() {
-  float day = dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)); // palette-guard: not a colour
-  return ${linear(SNOW)} * ${f(SNOW_LIES.bright)} * mix(${f(SNOW_LIES.night)}, 1.0, min(2.2 * day, 1.0));
+float snowSlope(vec3 turn, vec2 p, float high) {
+  float away = smoothstep(-0.02, 0.02, ${f(SNOW_LIES.away)} * uSunDir.y - dot(turn, uSunDir));
+  return max(${f(strokes.roof)} * snowStrokes(vec2(p.x, p.y + 3.0 * max(high, 0.0))), 0.8 * away);
+}
+float snowDay() {
+  return min(2.2 * dot(uSunColor + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0); // palette-guard: not a colour
+}
+vec3 snowWhite(float hollow) {
+  return mix(${linear(SNOW)}, ${linear(SNOW_HOLLOW)}, hollow) * ${f(SNOW_LIES.bright)} * mix(${linear(SNOW_BY_NIGHT)} * ${f(SNOW_LIES.night)}, vec3(1.0), snowDay());
+}
+float snowLit(float level, float hollow) {
+  return level * (1.0 - ${f(SNOW_LIES.hollow)} * hollow) * mix(${f(SNOW_LIES.moon)}, 1.0, snowDay());
 }
 vec3 snowIn(float level, float hollow, vec3 sky) {
-  level *= 1.0 - ${f(SNOW_LIES.hollow)} * hollow;
-  return snowWhite() * (mix(uShadowTint * sky, uSunColor, level) + uAmbient * sky) + (1.0 - level) * uShadowLift * uShadowTint * sky;
+  level = snowLit(level, hollow);
+  return snowWhite(hollow) * (mix(uShadowTint * sky, uSunColor, level) + uAmbient * sky) + (1.0 - level) * uShadowLift * uShadowTint * sky;
 }
 #endif
 `;
@@ -139,6 +156,19 @@ float snowTracks(float across, float along) {
 `;
 
 /**
+ * `snowTuft(cell)`: a place's lot (0–1) among the verge's, by its number along the line and out from it: a tuft of dead grass stands out of the snow
+ * there if it is under their share, and 1 where none may: they stand in companies. Along the line they come round where the place there does.
+ */
+export const SNOW_TUFT_GLSL = /* glsl */ `
+float snowTuft(vec2 cell) {
+  float along = mod(cell.x, ${f(TUFTS_ROUND)});
+  float roll = fract(sin(12.9898 * along + 78.233 * cell.y) * 43758.5453);
+  float company = sin(${(14 * Math.PI / TUFTS_ROUND).toFixed(6)} * along + 1.9 * cell.y) + 0.5 * sin(${(34 * Math.PI / TUFTS_ROUND).toFixed(6)} * along - 0.7 * cell.y);
+  return roll < ${f(SNOW_LIES.tufts.share)} * smoothstep(-0.1, 0.6, company) ? roll : 1.0;
+}
+`;
+
+/**
  * For the trees' pictures (vegetation/treeCards.ts, worldMaterials.ts): `snowOnLeaves(color, up, tone, light)`, the colour of leaves whose
  * painted mass is turned up so far (−1…1) and lies so high in its picture's tones, in that light (0–1). Needs the look's uniforms.
  */
@@ -147,7 +177,10 @@ ${SNOW_GLSL}
 #ifndef SNOW_LEAVES
 #define SNOW_LEAVES
 vec3 snowOnLeaves(vec3 color, float up, float tone, float light) {
-  float lies = smoothstep(${SNOW_LIES.leaves.turn.map(f).join(', ')}, up + 0.5 * (tone - 0.5));
+  // Far off, where its dabs are finer than a pixel, its edge is wider, or it would come and go.
+  float at = up + 0.5 * (tone - 0.5);
+  float w = clamp(0.4 * fwidth(at), ${f((SNOW_LIES.leaves.turn[1] - SNOW_LIES.leaves.turn[0]) / 2)}, 0.45);
+  float lies = smoothstep(${f((SNOW_LIES.leaves.turn[0] + SNOW_LIES.leaves.turn[1]) / 2)} - w, ${f((SNOW_LIES.leaves.turn[0] + SNOW_LIES.leaves.turn[1]) / 2)} + w, at);
   return mix(color, snowIn(smoothstep(0.38, 0.56, light), 0.0, vec3(1.0)), lies); // palette-guard: not a colour
 }
 #endif

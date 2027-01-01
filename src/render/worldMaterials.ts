@@ -51,7 +51,7 @@ import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
-import { SNOW_GLSL, SNOW_LEAVES_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL } from './snow';
+import { SNOW_GLSL, SNOW_LEAVES_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL, SNOW_TUFT_GLSL } from './snow';
 import { ROAD_DRY_SHADE } from './roads';
 import { DRY_ROWS_GLSL, RICE_ROWS_GLSL, RICE_TUFTS, RICE_TUFTS_GLSL, riceRange, RIPE_TUFTS } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
@@ -194,6 +194,7 @@ ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
 ${SNOW_GLSL}
 ${SNOW_TRACKS_GLSL}
+${SNOW_TUFT_GLSL}
 ${SNOW_OPEN_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
@@ -728,7 +729,7 @@ void main() {
   if (uSnow > 0.0 && !ditch) {
     float open = snowOn(n.y) * snowOpen(vWorld);
     vec2 at = linePlace(vWorld);
-    float hollow = vKind > 7.5 && vKind < 9.5 ? 0.0 : SNOW_STROKES * snowStrokes(at);
+    float hollow = vKind > 8.5 && vKind < 9.5 && vShade < 0.0 ? 0.0 : SNOW_STROKES * snowStrokes(at);
     // How much of it lies there: what is bare of it is the ground's own colour.
     float lies = 1.0;
     // It lies smooth over what the ground's relief was.
@@ -753,16 +754,16 @@ void main() {
       lies = 1.0 - snowTracks(vLocal.x - 0.5 * vSize.x, vLocal.y);
     } else if (vKind < 3.5) {
       float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
-      lies = 1.0 - 0.9 * trackEarth(across, vLocal.y, 0.36);
+      lies = 1.0 - 0.72 * trackEarth(across, vLocal.y, 0.36);
       hollow = max(hollow, SNOW_PACKED * band(across, TRACK_RUT + 0.1));
     } else if (vKind > 5.5 && vKind < 6.5 && vShade > 1.0) {
       // The verge runs by close: here and there a tuft of dead grass stands out of it, a fan of blades drawn out from the eye as it would stand,
       // in a hollow of its own. Farther out their places are wider apart, by the distance.
       vec2 cells = vec2(at.x * ${(1 / SNOW_LIES.tufts.everyM).toFixed(6)}, SNOW_TUFT_ROWS * log2(max(at.y, 1.0)));
       vec2 cell = floor(cells);
-      float roll = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      float roll = snowTuft(cell);
       if (roll < SNOW_TUFT_SHARE) {
-        float wide = 0.13 + 0.12 * fract(7.0 * roll / SNOW_TUFT_SHARE);
+        float wide = 0.08 + 0.2 * fract(7.0 * roll / SNOW_TUFT_SHARE);
         // Along the line (m), leaning with the eye's own ray, and up from its foot, in its own height's.
         vec2 to = cells - cell - vec2(0.3 + 0.4 * fract(13.0 * roll / SNOW_TUFT_SHARE), 0.12 + 0.3 * fract(5.0 * roll / SNOW_TUFT_SHARE));
         to = vec2((to.x * ${SNOW_LIES.tufts.everyM.toFixed(2)} - ray.x / min(ray.z, -1.0) * at.y * (1.0 - exp2(-to.y / SNOW_TUFT_ROWS))) / wide, 2.0 * to.y);
@@ -774,7 +775,7 @@ void main() {
         float off = abs(3.0 * fan - blade);
         float drawn = (1.0 - smoothstep(thin, thin + 0.16 + 2.0 * px, off)) * step(0.0, to.y) * step(to.y, tall) * step(abs(blade), 2.5) * (1.0 - smoothstep(0.35, 0.9, px));
         float foot = length(to * vec2(0.62, 3.2));
-        hollow = max(hollow, 0.9 * (1.0 - smoothstep(0.8, 0.9 + 2.0 * px, foot)));
+        hollow = max(hollow, 0.55 * (1.0 - smoothstep(0.7, 0.9 + 2.0 * px, foot)));
         color = mix(color, uStubble * (0.75 + 0.35 * fract(blade * 0.37 + roll)) * light + lift, drawn);
         lies = 1.0 - drawn;
       }
@@ -794,7 +795,7 @@ void main() {
         float bed = smoothstep(0.05, 0.15, min(in0.x, in0.y));
         hollow = 0.9 * bed * near * smoothstep(0.66 - 2.0 * rw, 0.66 + 2.0 * rw, off);
         lies = 1.0 - 0.9 * bed * near * stands0 * smoothstep(0.16 - rw, 0.16 + rw, off);
-      } else hollow = 0.0;
+      }
     } else if (vKind > 7.5 && vShade < 0.0) {
       // The way to the door, trodden down.
       float across = abs(vLocal.x / vSize.x - 0.5) * 2.0 + 0.1 * sin(5.0 * vLocal.y);
@@ -1192,6 +1193,26 @@ ${CLOUD_SHADOW_GLSL}
 ${TREETOPS_GLSL}
 ${WOODED_FORM_GLSL}
 uniform vec3 uMountain[3];
+// A white mountain's blue side: spurs run down it from its crest, apart as the crest falls, and each is in its own shade on the side away from the sun, from a clean edge along
+// its back to a ragged one in the gully; smaller ones between them. As wide as they are seen, however far off it is.
+float mountainShade() {
+  float side = ALONG * sign(uSunFlat.x);
+  float down = vBelow / max(vHeight + vBelow, 1.0);
+  float wide = ${SNOW_LIES.mountain.wide.toFixed(4)} * -vWorld.z;
+  float at = -side * (vAlong + RIDGE_SPLAY * vSlope * vBelow) / wide;
+  float shade = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float p = at + 0.9 * sin(0.37 * at + 1.3) + 0.3 * sin(1.1 * at) + 0.12 * sin(5.0 * down + 2.1 * floor(at)) + 1.5 * down * sqrt(down);
+    float cell = floor(p);
+    float roll = fract(sin(cell * 12.9898 + float(i) * 7.3) * 43758.5453);
+    float share = clamp((mix(0.25, 0.65, roll) - 0.3 * vSlope * side) * smoothstep(0.0, 0.25, down - 0.25 * fract(7.0 * roll)) + 0.06 * sin(13.0 * down + 9.0 * roll) * smoothstep(0.1, 0.4, down), 0.0, 0.85);
+    float w = clamp(fwidth(p), 0.01, 0.5);
+    float x = p - cell;
+    shade = max(shade, smoothstep(0.0, w, x) * (1.0 - smoothstep(share - w, share + w, x)) * (i == 0 ? 1.0 : 0.4));
+    at = at * 2.7 + 0.37;
+  }
+  return shade;
+}
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
   // Medium up; config.ts, RIDGE_RELIEF): the crest's own slope, falling away in spurs that splay
@@ -1202,8 +1223,11 @@ void main() {
   sunward *= sunward * sunward;
   // How far it is a mountain's head, clear of the haze at its foot and in colours of its own (config.ts, RIDGE_CLEAR).
   float head = vRaised * smoothstep(vClear.x, vClear.y, vHeight);
+  // Under snow every bare ridge is one.
+  if (uSnow > 0.0 && vWoods.x <= 0.0) head = max(head, smoothstep(0.1, 0.6, vHeight / max(vHeight + vBelow, 1.0)));
   vec3 color = mix(mix(vShaded, vSunward, sunward), mix(uMountain[0], uMountain[1], sunward), head);
   float lean = 0.0;
+  if (uSnow > 0.0 && head > 0.0) color = mix(color, mix(uMountain[2], color, mountainShade()), head);
   #ifdef SURFACE_ENV_MAP
     float tall = vRelief.z * vTall;
     if (tall > 0.0) {
@@ -1211,7 +1235,7 @@ void main() {
       vec4 tile = texture(uWaves, vec3(at, RELIEF_LAYER)) * 2.0 - 1.0;
       vec2 slope = vec2(vSlope * FORM_CREST, 0.0) + mix(tile.zw, tile.xy, vRelief.w) * vRelief.z;
       float lit = vTall * smoothstep(FORM_DARK, FORM_LIT, dot(slope, vec2(ALONG, 1.0) * uSunFlat));
-      color = mix(color, mix(vLit, uMountain[2], head), lit);
+      color = mix(color, mix(vLit, uMountain[2], head), uSnow > 0.0 ? lit * (1.0 - head) : lit);
       lean = 0.3 * lit - 0.15 * vTall;
     }
     lean -= 0.45 * (1.0 - cloudLight(vWorld.xz));

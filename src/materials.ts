@@ -942,28 +942,38 @@ export const WET = {
 
 /**
  * The snow that lies on the land in winter (#368; render/snow.ts).
- * - `bright`: how much lighter than its paint (palette.ts, SNOW) it is drawn, which the grade would leave a grey, and how much of that by night;
- * - `hollow`: how much of the sun's light a hollow is out of;
+ * - `bright`: how much lighter than its paint (palette.ts, SNOW) it is drawn, which the grade would leave a grey, and how many times that by `night`, when it is what one sees the land by; `moon`: how much of the moon's light it takes then, which would burn out on it;
+ * - `hollow`: how much of the sun's light a hollow is out of; `away`: a roof lies in one all over where it takes less of the sun than this much of what level ground does;
+ * - `thrown`: on a roof, how much of the sky's light is the land's own, thrown back at it;
+ * - `ink`: how light the outline is along the top of what carries it, of its shade;
+ * - `lamps`: how much of a lamp's pool it takes, as light as it is by itself, and half so of the train's windows;
  * - `turn`: it lies on what is turned up by more than this (a normal's y; the step is at their middle); `thin`: not on what bends faster than this (1/m), a wire or a pipe;
- * - `strokes`: its hollows, a painter's strokes: `longM` along the line, `rows` of them to each doubling of the distance out from `nearM`, drawn where their waves pass `step`; `tone`: how blue;
+ * - `strokes`: its hollows, a painter's strokes: `longM` along the line, `rows` of them to each doubling of the distance out from `nearM`, drawn where their waves pass `from`, under a sun on the horizon and under one `highSun` high (its direction's y), by an edge so `soft`; as `pale` there, and whole in their `heart`, which begins so much farther in; `tone`: how blue, and on a `roof`;
  * - `eave`: how deep it lies on a roof (m), from how far up an edge (0–1, its foot to the snow's top) it covers it, below where it is round and blue, and how much its lip goes up and down;
  * - `tracks`: a lane's two wheel tracks, their middles from the lane's and half as wide (m), how blue the trodden snow beside them is;
  * - `swept`: a platform is clear as far back as this (m from its edge), by a border that goes in and out so much;
  * - `stubble`: how plainly the straw of a cut field stands out of it; `tufts`: the verge's tufts of dead grass stand one to a `share` of its places, `everyM` along the line (a whole number to RAIN.rings.wrapM) and `rows` of them to a doubling of the distance out;
- * - `leaves`: on a tree, what of its painted masses is turned up by this much; `hedge`: on leaves drawn on an upright face, those whose green is lighter than this (and no cat).
+ * - `leaves`: on a tree, what of its painted masses is turned up by this much; `hedge`: on leaves drawn on an upright face, those whose green is lighter than this (and no cat);
+ * - `mountain`: how far apart a far mountain's spurs stand, by its distance.
  */
 export const SNOW_LIES = {
   bright: 1.08,
-  night: 0.44,
-  hollow: 0.42,
+  night: 3.2,
+  moon: 0.3,
+  hollow: 0.62,
   turn: [0.3, 0.46],
   thin: [9, 14],
-  strokes: { longM: 26, rows: 2.6, nearM: 6, step: [0.8, 0.92], tone: 0.55 },
+  strokes: { longM: 26, rows: 2.6, nearM: 6, from: [-0.05, 0.3], highSun: 0.5, heart: 0.45, soft: 0.1, pale: 0.4, tone: 0.8, roof: 0.7 },
+  away: 0.9,
+  ink: 0.62,
+  lamps: 0.2,
+  thrown: 0.65,
   eave: { deepM: 0.13, foot: 0.3, round: 0.56, wave: 0.045 },
   tracks: { atM: 0.78, halfM: 0.2, packed: 0.35 },
   swept: { fromM: 3.5, wave: 0.28 },
   stubble: 0.8,
-  tufts: { everyM: 2.56, rows: 3.5, share: 0.3 },
+  tufts: { everyM: 2.56, rows: 3.5, share: 0.36 },
   leaves: { turn: [0.12, 0.3] },
   hedge: [0.24, 0.32],
+  mountain: { wide: 0.062 },
 } as const;

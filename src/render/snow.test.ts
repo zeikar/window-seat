@@ -6,7 +6,7 @@ import { generateChunk } from '../world/generate';
 import { VEHICLE_LOOKS } from '../world/vehicles';
 import { placedShapes } from './hamletEdges';
 import { HOUSE_PARTS } from './houseMesh';
-import { SNOW_COVER_GLSL, SNOW_GLSL, SNOW_MARK, SNOW_MARK_GLSL, SNOW_TRACKS_GLSL, snowCover } from './snow';
+import { SNOW_COVER_GLSL, SNOW_GLSL, SNOW_MARK, SNOW_MARK_GLSL, SNOW_TRACKS_GLSL, SNOW_TUFT_GLSL, snowCover } from './snow';
 import { vehicleGeometry } from './vehicleMesh';
 import { createHouseGeometry, fillHouses } from './villages';
 
@@ -20,6 +20,9 @@ const BUILT_IN = {
   clamp: (x: number, a: number, b: number): number => Math.min(Math.max(x, a), b),
   fwidth: () => 0,
   vec2: (x: number, y: number) => ({ x, y }),
+  mix: (a: number, b: number, t: number): number => a + (b - a) * t,
+  fract: (x: number): number => x - Math.floor(x),
+  mod: (x: number, y: number): number => x - y * Math.floor(x / y),
   sin: Math.sin, abs: Math.abs, min: Math.min, max: Math.max, log2: Math.log2, length: (v: Vector3) => v.length(),
 };
 /** A GLSL function of numbers, as JavaScript: the shader's own text is what is tried here. */
@@ -35,7 +38,8 @@ function run<F>(glsl: string, name: string, args: readonly string[], scope: Reco
 }
 
 const snowOn = run<(up: number) => number>(SNOW_GLSL, 'snowOn', ['up']);
-const strokes = run<(p: { x: number; y: number }) => number>(SNOW_GLSL, 'snowStrokes', ['p']);
+const strokesAt = (sun: number) => run<(p: { x: number; y: number }) => number>(SNOW_GLSL, 'snowStrokes', ['p'], { uSunDir: { y: sun } });
+const tuft = run<(cell: { x: number; y: number }) => number>(SNOW_TUFT_GLSL, 'snowTuft', ['cell']);
 const tracks = run<(across: number, along: number) => number>(SNOW_TRACKS_GLSL, 'snowTracks', ['across', 'along']);
 const markOf = run<(n: Vector3) => number>(SNOW_MARK_GLSL, 'snowMark', ['n']);
 const cover = (open: number, deck = 0): ((turn: Vector3, world: Vector3, mark: number, mapped: boolean, bend: number, hollow: number) => number) =>
@@ -87,7 +91,40 @@ describe('the snow that lies (#368)', () => {
       for (const s of [-1, 1]) expect(tracks(s * SNOW_LIES.tracks.atM, z)).toBeGreaterThan(0.9);
       for (const across of [0, 1.5, -1.5]) expect(tracks(across, z)).toBe(0);
     }
+    const strokes = strokesAt(0.6);
     for (let x = 0; x < 300; x += 1.7) for (const y of [7, 19, 60, 140]) expect(strokes({ x: x + RAIN.rings.wrapM, y })).toBeCloseTo(strokes({ x, y }), 2);
+    const tufts = RAIN.rings.wrapM / SNOW_LIES.tufts.everyM;
+    expect(tufts).toBe(Math.round(tufts));
+    let stand = 0;
+    for (let x = 0; x < tufts; x++) {
+      for (let y = 8; y < 14; y++) {
+        expect(tuft({ x: x - tufts, y })).toBe(tuft({ x, y }));
+        if (tuft({ x, y }) < SNOW_LIES.tufts.share) stand++;
+      }
+    }
+    expect(stand / (6 * tufts)).toBeGreaterThan(0.05);
+    expect(stand / (6 * tufts)).toBeLessThan(0.25);
+  });
+
+  it('has more of its hollows the lower the sun, and never all of the land in them or none', () => {
+    const share = (sun: number): number => {
+      const strokes = strokesAt(sun);
+      let all = 0;
+      for (let x = 0; x < 600; x += 3) for (let y = 7; y < 120; y *= 1.05) all += strokes({ x, y }) > 0.2 ? 1 : 0;
+      return all / (200 * Math.ceil(Math.log(120 / 7) / Math.log(1.05)));
+    };
+    const [low, high] = [share(0.1), share(0.6)];
+    expect(low).toBeGreaterThan(high + 0.08);
+    expect(high).toBeGreaterThan(0.15);
+    expect(low).toBeLessThan(0.6);
+  });
+
+  it('takes the sun whole by day, less of it in a hollow, and little of the moon', () => {
+    const lit = (day: number) => run<(level: number, hollow: number) => number>(SNOW_GLSL, 'snowLit', ['level', 'hollow'], { snowDay: () => day });
+    expect(lit(1)(1, 0)).toBe(1);
+    expect(lit(1)(1, 1)).toBeCloseTo(1 - SNOW_LIES.hollow, 4);
+    expect(lit(0)(1, 0)).toBeCloseTo(SNOW_LIES.moon, 4);
+    expect(lit(1)(0, 0)).toBe(0);
   });
 
   it('reads the marks of a normal’s length, and nothing of a unit one', () => {

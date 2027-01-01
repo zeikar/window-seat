@@ -1,5 +1,6 @@
 import { AddEquation, CustomBlending, DstColorFactor, OneFactor, PlaneGeometry, ShaderMaterial, ZeroFactor, type IUniform } from 'three';
 import { CAMERA_HEIGHT } from '../config';
+import { SNOW_LIES } from '../materials';
 import { FIREWORK_LIGHTS, LAMP_LIGHTS, type FireworkLight, type LampLight } from '../palette';
 import { Color } from 'three';
 import { surfaceEnvSpecular, type Look } from './surface';
@@ -112,6 +113,7 @@ uniform vec3 uLampLights[${COLOURS.length}];
 uniform float uLampsOn;
 uniform float uLampPool;
 uniform float uWet;
+uniform float uSnow;
 // For light that brings up what it falls on (1): over the light that lies there already.
 uniform float uLampOver;
 uniform vec3 uShadowTint;
@@ -150,6 +152,8 @@ void main() {
     size *= 1.0 + ${f(NIGHT_POOL.wider)} * night;
   }
   if (shape > 5.5 && shape < 6.5) power *= uWet;
+  // Snow is light already where it lies: as much again over it would burn it out.
+  if (uSnow > 0.0 && (shape < 1.5 || (shape > 4.5 && shape < 5.5))) power *= shape < 1.5 ? ${f(SNOW_LIES.lamps)} : ${f(0.5 * SNOW_LIES.lamps)};
   vec3 at = instanceMatrix[3].xyz;
   // The eye, in the slot's frame (which mirrors the line: World.ts).
   vec3 eye = (cameraPosition - modelMatrix[3].xyz) / vec3(modelMatrix[0].x, modelMatrix[1].y, modelMatrix[2].z);
@@ -368,10 +372,10 @@ const lights = COLOURS.map((name) => new Color(LIGHTS[name]));
 
 /** A material of the glow's one program: `over` multiplies what it falls on, else the light is added. */
 export function createGlowMaterial(look: Look, color: number, blending: Partial<ShaderMaterial>, over = false): ShaderMaterial {
-  const { uWet, uLampsOn, uLampPool, uShadowTint, uAmbient } = look.uniforms;
+  const { uWet, uSnow, uLampsOn, uLampPool, uShadowTint, uAmbient } = look.uniforms;
   return new ShaderMaterial({
     name: 'tunnel-lamp-glow',
-    uniforms: { uColor: { value: new Color(color) }, uLampLights: { value: lights }, uWet, uLampsOn, uLampPool, uShadowTint, uAmbient, uLampOver: { value: over ? 1 : 0 }, uLampCap: { value: 0 } } as Record<string, IUniform>,
+    uniforms: { uColor: { value: new Color(color) }, uLampLights: { value: lights }, uWet, uSnow, uLampsOn, uLampPool, uShadowTint, uAmbient, uLampOver: { value: over ? 1 : 0 }, uLampCap: { value: 0 } } as Record<string, IUniform>,
     vertexShader: GLOW_VERTEX,
     fragmentShader: GLOW_FRAGMENT,
     transparent: true,

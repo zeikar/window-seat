@@ -201,6 +201,12 @@ describe('surface shading (the CPU mirror)', () => {
     expect(glsl).toContain(normaliseGlsl('mix(color, uSunColor, gold * sunShadow())'));
   });
 
+  it('draws the outline along the top of what carries snow in the snow’s shade, and keeps the ink indoors, on wires and down the sides (#368)', () => {
+    const glsl = normaliseGlsl(createOutlineMaterial(createLook(GOLDEN_HOUR), ALBEDO.concrete[0]).fragmentShader);
+    expect(glsl).toContain(normaliseGlsl('if (uSnow * uOutlineSun > 0.0 && uWirePixel <= 0.0 && vNormalW.y > 0.1) color = mix(color,'));
+    expect(glsl).toContain(normaliseGlsl('smoothstep(0.1, 0.4, normalize(vNormalW).y) * snowOpen(vWorld));'));
+  });
+
   it('draws a band of the low sun down the side of what is round: in the golden hour alone, never in a cast shadow, and never over a flat face (#303)', () => {
     const grey = SAMPLE_BASES.grey!;
     const side = new Vector3(1, 0, 0);
@@ -804,13 +810,15 @@ void main() {
   }
   vec3 orm = surfaceOrm();                            // options.occlusion, roughness, metalness
   // Snow of winter (render/snow.ts, snowCover): a term of its own the mirrors leave out, no other season's.
+  float white = 0.0;
   float hollow = 0.0;
   if (uSnow > 0.0 && uEnvSky > 0.5) {
-    float white = snowCover(turn, vWorld, vSnow, uMapped > 0.5, bend, hollow);
+    white = snowCover(turn, vWorld, vSnow, uMapped > 0.5, bend, hollow);
     if (vUv.x > 128.0 && vUv.x < 512.0) white = snowOpen(vWorld);
     if (uMapped > 0.5 && turn.y - abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y) > 0.3) white *= smoothstep(0.24, 0.32, texel.g) * step(1.1 * texel.r, texel.g);
+    if (vSnow < 0.5 && hollow <= 0.0) hollow = snowSlope(turn, linePlace(vWorld), vWorld.y + 1.0);
     hollow *= white;
-    base = mix(base, snowWhite(), white);
+    base = mix(base, snowWhite(hollow), white);
     n = normalize(mix(n, turn, white));
     orm = mix(orm, vec3(1.0, 0.9, 0.0), white);
   }
@@ -828,7 +836,7 @@ void main() {
   #ifdef SURFACE_SHADOWS
     level = min(level, surfaceRamp(ndl, uRampSoftness));
   #endif
-  if (hollow > 0.0) level *= 1.0 - 0.420 * hollow;    // the snow's own blue hollows
+  if (white > 0.0) level = mix(level, snowLit(level, hollow), white); // the snow's own blue hollows
   if (uLeafAt.y > 0.0 && uEnvSky > 0.5) {             // a great tree's leaves (#300, light/leafLight.ts), else all 1
     float leaves = leafLight(vWorld.x, vWorld.y + ${CAMERA_HEIGHT.toFixed(3)}, vWorld.z + ${CAMERA_ACROSS_AISLE.toFixed(3)}, l, uLeafAt, 1.0);
     leaves = 1.0 - uLeafShare * (1.0 - leaves);      // less of it on a name board's face
@@ -836,6 +844,7 @@ void main() {
     shadow *= leaves;
   }
   vec3 sky = surfaceSkyLight(n);
+  if (white > 0.0) sky = mix(sky, vec3(1.0), 0.65 * white); // the white land's own light
   vec3 tint = uShadowTint * sky;
   float sunOcclusion = 1.0 - SURFACE_SUN_OCCLUSION * (1.0 - orm.r);
   vec3 sunLight = uSunColor * sunOcclusion + tint * max(orm.r - sunOcclusion, 0.0);
