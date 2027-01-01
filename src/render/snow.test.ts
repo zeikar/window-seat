@@ -6,7 +6,8 @@ import { generateChunk } from '../world/generate';
 import { VEHICLE_LOOKS } from '../world/vehicles';
 import { placedShapes } from './hamletEdges';
 import { HOUSE_PARTS } from './houseMesh';
-import { SNOW_COVER_GLSL, SNOW_GLSL, SNOW_MARK, SNOW_MARK_GLSL, SNOW_TRACKS_GLSL, SNOW_TUFT_GLSL, snowCover } from './snow';
+import { WET_GLSL } from './rain/wet';
+import { SNOW_COVER_GLSL, SNOW_GLSL, SNOW_MARK, SNOW_MARK_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL, SNOW_TUFT_GLSL, snowCover } from './snow';
 import { vehicleGeometry } from './vehicleMesh';
 import { createHouseGeometry, fillHouses } from './villages';
 
@@ -32,7 +33,7 @@ function run<F>(glsl: string, name: string, args: readonly string[], scope: Reco
   let to = from;
   do depth += glsl[to] === '{' ? 1 : glsl[to] === '}' ? -1 : 0;
   while (depth > 0 && ++to);
-  const body = glsl.slice(from + 1, to).replace(/\b(float|vec2) (\w+) =/g, 'let $2 =');
+  const body = glsl.slice(from + 1, to).replace(/\b(float|vec2|vec4) (\w+) =/g, 'let $2 =');
   const given = { ...BUILT_IN, ...scope };
   return new Function(...Object.keys(given), `return (${args.join(', ')}) => {${body}}`)(...Object.values(given)) as F;
 }
@@ -65,6 +66,23 @@ describe('the snow that lies (#368)', () => {
     for (const up of [0.46, 0.7, 1]) expect(snowCover({ up }), `${up}`).toBe(1);
     expect(snowCover({ up: 1, bend: SNOW_LIES.thin[1] })).toBe(0);
     for (const mark of [0, -1, 1, 1.5, 2, 3.5]) expect(snowCover({ up: 1, mark, open: 0 })).toBe(0);
+  });
+
+  it('keeps out of a tunnel and from under a roof near the line, by the rain’s own shelter, and lies on all the land farther out', () => {
+    // Inside from 10 m behind to 10 m before, out to 12 m from the eye and up to 2 m over it.
+    const rainOn = run<(world: Vector3) => number>(WET_GLSL, 'rainOn', ['world'], {
+      uShelter: { x: -10, y: 10, z: -12, w: 0 },
+      uShelterTop: 2,
+      vec4: (x: number, y: number, z: number, w: number) => ({ x, y, z, w }),
+    });
+    const open = run<(world: Vector3) => number>(SNOW_OPEN_GLSL, 'snowOpen', ['world'], { rainOn });
+    expect(open(new Vector3(0, 0, -6))).toBe(0);
+    expect(open(new Vector3(0, 2.5, -6))).toBe(1);
+    expect(open(new Vector3(14, 0, -6))).toBe(1);
+    expect(open(new Vector3(0, 0, -14))).toBe(1);
+    // What is told of near by is not asked of the land beyond.
+    const beyond = run<(world: Vector3) => number>(SNOW_OPEN_GLSL, 'snowOpen', ['world'], { rainOn: () => 0 });
+    expect(beyond(new Vector3(0, 0, -60))).toBe(1);
   });
 
   it('is swept from a platform but for a strip along its back, by the track and across a passing loop', () => {
