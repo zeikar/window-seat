@@ -15,7 +15,7 @@ import {
 } from '../config';
 import { hash01 } from '../sim/random';
 import type { HedgeCard, Tree } from './forests';
-import { bedRow, type BedRow, FLOWERS, gardenBeds, type YardGround, yardWay } from './gardens';
+import { bedRow, type BedRow, FLOWERS, gardenBeds, isFlower, type YardGround, yardWay } from './gardens';
 import type { FootprintSource } from './gauge';
 import { hedgeLook, type HamletEdge } from './hamletEdges';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot } from './hamlets';
@@ -31,7 +31,7 @@ import { houseBox, lotContent, spotBox, vendingBox, type House, type VillageCont
  *
  * - A hedge (world/hamletEdges.ts) has its leaves on painted cards that face the line, as the trees have:
  *   side by side where it runs along the line, one behind another where it runs across.
- * - A kitchen garden's crops, all of midsummer, stand in its beds (world/gardens.ts), a row to a bed towards its back.
+ * - A kitchen garden's crops, all of midsummer, stand in its beds (world/gardens.ts): a low one in ranks over all of a bed, on a card that leans back over it, a tall one in a row towards its back.
  * - In a yard stand a kei truck or a van, a storage shed, a bicycle, a water butt, drying poles where the
  *   house has no washing out, a trained pine, clipped shrubs, and morning glory by the door: a few to a
  *   house, by its lot's hash, each in the first of its usual places that is free. Then, where there is room left, a
@@ -74,7 +74,10 @@ const SALT_FOOT = 0x35281;
 
 /** What a card is wide against the crown it is drawn with (render/vegetation/treeCards.ts). */
 const CARD_WIDE = 2.12;
-/** Half the depth a crop's row or a pot takes (m). */
+/** How much wider than its place in the bed a flowering bush is. */
+const FLOWERS_OVERLAP = 1.16;
+/** Half the depth one of a low crop's ranks or a pot takes (m). */
+const RANK_HALF_M = 0.2;
 const POT_HALF_M = 0.25;
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
@@ -94,7 +97,8 @@ const depthOf = (t: Tree): number => (t.crop === 'glory' || t.crop === 'potted' 
 
 /** The box round a plant of a garden or a yard. */
 export function yardPlantBox(t: Tree): LandBox {
-  const half = t.crop ? (t.crown * CARD_WIDE) / 2 : t.crown;
+  const half = t.crop ? (t.crown * CARD_WIDE) / 2 / (isFlower(t.crop) ? FLOWERS_OVERLAP : 1) : t.crown;
+  if (t.deep) return { x0: t.x - half, x1: t.x + half, lateral0: t.lateral - RANK_HALF_M, lateral1: t.lateral + t.deep + RANK_HALF_M };
   return { x0: t.x - half, x1: t.x + half, lateral0: t.lateral - depthOf(t), lateral1: t.lateral + depthOf(t) };
 }
 
@@ -116,7 +120,7 @@ export function lotYard(seed: number, p: LandParcel, lot: HamletLot, own: Villag
   out.yardGround.push(...beds);
   for (const b of beds) {
     const row = bedRow(b);
-    if (row) sow(seed, p, row, b.tone, taken, out);
+    if (row && !sow(seed, p, row, b.tone, taken, out)) b.painted = true;
   }
   return out;
 }
@@ -277,9 +281,16 @@ function flowers(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: L
       out.yardGround.push({ kind: 'bed', ...bed, crop: null, tone });
       if (p.lateral0 < KITCHEN_GARDEN.farM) {
         const { wide, heightM } = YARD_CROPS[crop];
-        const n = Math.max(1, Math.round((bed.x1 - bed.x0) / (heightM[0] * wide * 0.85)));
-        const step = (bed.x1 - bed.x0) / n;
-        for (let i = 0; i < n; i++) grow(crop, bed.x0 + (i + 0.5) * step, (bed.lateral0 + bed.lateral1) / 2, between(heightM, r(SALT_FLOWERS + 8 + i)), step / CARD_WIDE, i);
+        const n = Math.max(1, Math.round((bed.x1 - bed.x0) / (heightM[0] * wide * 1.15)));
+        // No two as broad or as tall, each grown a little way into the next, and a little before or behind it.
+        const share = Array.from({ length: n }, (_, i) => 0.75 + 0.5 * r(SALT_FLOWERS + 8 + i));
+        const unit = (bed.x1 - bed.x0) / share.reduce((t, s) => t + s, 0);
+        let at = bed.x0;
+        for (const [i, s] of share.entries()) {
+          const half = (s * unit) / 2;
+          grow(crop, at + half, (bed.lateral0 + bed.lateral1) / 2 + (i % 2 ? 0.05 : -0.05), between(heightM, 0.75 * ((s - 0.75) / 0.5) + 0.25 * r(SALT_FLOWERS + 24 + i)), (2 * half * FLOWERS_OVERLAP) / CARD_WIDE, i);
+          at += 2 * half;
+        }
       }
     }
   }
@@ -309,8 +320,9 @@ function flowers(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: L
   if (way) out.yardGround.push(way);
 }
 
-/** A row of one crop (world/gardens.ts): as many plants' cards as fill it, each where there is room. */
-function sow(seed: number, p: LandParcel, { crop, lateral, x0, x1 }: BedRow, tone: number, taken: readonly LandBox[], out: YardContent): void {
+/** A row of one crop (world/gardens.ts): as many plants' cards as fill it, each where there is room; whether there was for any. */
+function sow(seed: number, p: LandParcel, { crop, lateral, deep, x0, x1 }: BedRow, tone: number, taken: readonly LandBox[], out: YardContent): boolean {
+  const before = out.yardPlants.length;
   const r = (k: number): number => hash01(seed, p.id, SALT_ROWS + Math.round((x0 - p.x0) * 8) + Math.round(lateral * 16) * 1024 + k);
   const { wide, heightM } = YARD_CROPS[crop];
   const tall = between(heightM, r(0));
@@ -318,9 +330,10 @@ function sow(seed: number, p: LandParcel, { crop, lateral, x0, x1 }: BedRow, ton
   const step = (x1 - x0) / n;
   for (let i = 0; i < n; i++) {
     const height = tall * (0.93 + 0.12 * r(0x40000 + i));
-    const t: Tree = { kind: 'bush', x: x0 + (i + 0.5) * step, lateral, height, crown: step / CARD_WIDE, rotation: 0, crop, tone: Math.min(Math.max(0.5 * tone + 0.5 * r(0x40100), 0), 1) };
+    const t: Tree = { kind: 'bush', x: x0 + (i + 0.5) * step, lateral, ...(deep && { deep }), height, crown: step / CARD_WIDE, rotation: 0, crop, tone: Math.min(Math.max(0.5 * tone + 0.5 * r(0x40100), 0), 1) };
     if (clearOf(taken, yardPlantBox(t), 0.05)) out.yardPlants.push(t);
   }
+  return out.yardPlants.length > before;
 }
 
 /** The leaves of the hedges among `edges` (chunk-local) that belong to the chunk [0, length). */
@@ -369,7 +382,8 @@ export function hedgeLeaves(seed: number, edges: readonly HamletEdge[], length: 
  */
 export function wallGrass(seed: number, edges: readonly HamletEdge[], length: number): Tree[] {
   const out: Tree[] = [];
-  const { pitchM, share, heightM, farM } = YARD_GROUND.foot;
+  const { pitchM, share, farM } = YARD_GROUND.foot;
+  const { heightM } = YARD_CROPS.tuft;
   for (const e of edges) {
     if (e.kind !== 'wall' || e.axis !== 'along' || e.lateral0 > farM) continue;
     const r = (i: number): number => hash01(seed, e.lot, SALT_FOOT + e.run * 0x1000 + i);
@@ -377,10 +391,10 @@ export function wallGrass(seed: number, edges: readonly HamletEdge[], length: nu
     for (let i = 0; i < n; i++) {
       if (r(i * 4) >= share) continue;
       const height = between(heightM, r(i * 4 + 1) ** 1.6);
-      const half = Math.min(height * (1.1 + 1.1 * r(i * 4 + 2)), 0.45 * pitchM);
+      const half = Math.min(height * (0.75 + 0.7 * r(i * 4 + 2)), 0.45 * pitchM);
       const x = Math.min(Math.max(e.x0 + (i + 0.25 + 0.5 * r(i * 4 + 3)) * pitchM, e.x0 + half), e.x1 - half);
       if (x < 0 || x >= length) continue;
-      out.push({ kind: 'bush', x, lateral: e.lateral0 + 0.03, height, crown: (2 * half) / CARD_WIDE, rotation: 0, verge: r(i * 4 + 2) < 0.75 ? 'grasses' : 'broadleaves', rank: 1 - r(i * 4) / share });
+      out.push({ kind: 'bush', x, lateral: e.lateral0 + 0.03, height, crown: (2 * half) / CARD_WIDE, rotation: 0, crop: 'tuft', rank: 1 - r(i * 4) / share });
     }
   }
   return out;

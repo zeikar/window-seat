@@ -495,6 +495,8 @@ void main() {
     float swell = vergeSwell(vUv * (FIELD_TILE / GROUND_TILE) * 1.3);
     vec2 inside = min(vLocal, vSize - vLocal);
     float edge = min(inside.x, inside.y);
+    // What is trodden between a garden's beds: the yard's earth and the soil carried out on it.
+    vec3 ground = mix(uYard[0], uGardenSoil, 0.16) * (0.9 + 0.2 * grain);
     vec3 body;
     if (vKind < 8.5) {
       bool way = vShade < 0.0;
@@ -524,9 +526,8 @@ void main() {
         }
       }
     } else {
-      // What is trodden between the beds: the yard's earth and the soil carried out on it, with grass where nobody walks.
-      vec3 ground = mix(uYard[0], uGardenSoil, 0.16) * (0.9 + 0.2 * grain);
-      body = mix(ground, verge, 0.8 * smoothstep(0.03, 0.2, swell - 1.02 + 0.6 * (grain - 0.42)) * step(0.0, vShade));
+      // Between the beds a little grass, where nobody walks.
+      body = mix(ground, verge, 0.55 * smoothstep(0.0, 0.3, swell - 1.16 + 0.35 * (grain - 0.42)) * step(0.0, vShade));
       if (vShade < 0.0) {
         bool bare = vShade < -2.5;
         float rows = gardenRow();
@@ -534,7 +535,7 @@ void main() {
         float seenRow = 1.0 - smoothstep(0.35, 0.8, fw);
         // 0 down the middle of a row, 1 between two.
         float off = abs(fract(rows) - 0.5) * 2.0;
-        vec3 soil = uGardenSoil * (0.66 + 0.45 * grain) * mix(1.0, 1.2 - 0.48 * smoothstep(0.45, 0.95, off), seenRow);
+        vec3 soil = uGardenSoil * (0.78 + 0.36 * grain) * mix(1.0, 1.2 - 0.48 * smoothstep(0.45, 0.95, off), seenRow);
         // Plant by plant along the row, each round, with the earth between them.
         float plant = vLocal.x / 0.62;
         float gap = abs(fract(plant + 0.37 * floor(rows)) - 0.5) * 2.0;
@@ -550,8 +551,8 @@ void main() {
       }
     }
     // The grass along the walls: a hand's breadth here, a step there.
-    float fringe = vShade < 0.0 ? 0.0 : 1.0 - smoothstep(-0.1, 0.16, edge - 0.02 - 1.9 * clamp(swell - 0.9, 0.0, 0.5) + 0.9 * (grain - 0.42));
-    color = mix(body, verge, 0.9 * fringe) * light + lift;
+    float fringe = vShade < 0.0 ? 0.0 : 1.0 - smoothstep(-0.1, 0.16, edge - 0.02 - 1.7 * clamp(swell - 0.9, 0.0, 0.5) + 0.6 * (grain - 0.42));
+    color = mix(body, mix(verge, ground, 0.22), 0.88 * fringe) * light + lift;
   } else if (vKind > 5.5 && vShade > 1.0) {
     // The railway's verge (vergeGround), and along the line's side of it a shoulder of ballast that
     // the grass has crept back over in tongues. vLocal has how much of that, and how dry the stretch is.

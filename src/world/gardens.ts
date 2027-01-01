@@ -23,6 +23,8 @@ export interface GardenBed extends LandBox {
   crop: YardCrop | null;
   /** Its greens (0–1), dark to light. */
   tone: number;
+  /** Nothing of it stands: its greens are the ground's alone. */
+  painted?: true;
 }
 export interface YardWay {
   kind: 'way';
@@ -37,10 +39,11 @@ export interface YardWay {
   /** The yard's own shade (GroundStrip.shade), that they are of one earth. */
   shade: number;
 }
-/** A row of one crop, from `x0` to `x1`. */
+/** A row of one crop, from `x0` to `x1`; or, `deep` (m), ranks of it from there back. */
 export interface BedRow {
   crop: YardCrop;
   lateral: number;
+  deep?: number;
   x0: number;
   x1: number;
 }
@@ -130,20 +133,28 @@ export function gardenBeds(seed: number, p: LandParcel, lot: HamletLot, taken: r
   return out;
 }
 
-const ON_GROUND: ReadonlySet<YardCrop> = new Set(LOW);
-/** Whether a bed's plants stand on it one by one, or only green its ground: the low ones far out. */
-export const standsIn = (b: GardenBed): boolean => b.crop !== null && b.lateral1 < (ON_GROUND.has(b.crop) ? KITCHEN_GARDEN.lowM : KITCHEN_GARDEN.farM);
+const isLow = (c: YardCrop): c is (typeof LOW)[number] => (LOW as readonly YardCrop[]).includes(c);
+/** Whether a bed's plants stand on it one by one, or only green its ground: the low ones far out, and where there is no room under a tree. */
+export const standsIn = (b: GardenBed): boolean => b.crop !== null && !b.painted && b.lateral1 < (isLow(b.crop) ? KITCHEN_GARDEN.lowM : KITCHEN_GARDEN.farM);
 
-/** The row a bed is planted in, towards its back, or null where none stands. */
+/** What a bed is planted in, or null where nothing stands: a low crop in ranks over all of it, a tall one in a row towards its back. */
 export function bedRow(b: GardenBed): BedRow | null {
   if (!b.crop || !standsIn(b)) return null;
   const deep = b.lateral1 - b.lateral0;
+  const along = { crop: b.crop, x0: b.x0 + 0.12, x1: b.x1 - 0.12 };
+  const [front, back] = GARDEN_BEDS.earthM;
+  if (isLow(b.crop)) {
+    const room = deep - front - back;
+    const lies = room * GARDEN_BEDS.lies[b.crop];
+    return { ...along, lateral: b.lateral0 + front + 0.45 * (room - lies), deep: lies };
+  }
   const at = Math.max(Math.min(GARDEN_BEDS.rowAt * deep, deep - KITCHEN_GARDEN.halfM - 0.02), deep / 2);
-  return { crop: b.crop, lateral: b.lateral0 + at, x0: b.x0 + 0.12, x1: b.x1 - 0.12 };
+  return { ...along, lateral: b.lateral0 + at };
 }
 
 /** The flowers by a house's wall, one of them to a bed. */
 export const FLOWERS = ['ajisai', 'ajisai', 'hana'] as const satisfies readonly YardCrop[];
+export const isFlower = (c: YardCrop): boolean => (FLOWERS as readonly YardCrop[]).includes(c);
 
 /** The way worn from a lot's gate to its house's door, or null where the door is at it. */
 export function yardWay(lot: HamletLot, door: { x: number; lateral: number }, r: number, shade: number): YardWay | null {

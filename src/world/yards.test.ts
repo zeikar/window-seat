@@ -49,7 +49,7 @@ describe('the yards of a hamlet (#222)', () => {
       const { seed, start, length, middle } = chunk;
       const own = [
         ...middle.yardThings.map((t) => ({ what: t.kind as string, box: yardThingBox(t) })),
-        ...middle.yardPlants.filter((t) => !t.hedge && !t.verge).map((t) => ({ what: `plant ${t.crop ?? t.kind}`, box: yardPlantBox(t) })),
+        ...middle.yardPlants.filter((t) => !t.hedge && t.crop !== 'tuft').map((t) => ({ what: `plant ${t.crop ?? t.kind}`, box: yardPlantBox(t) })),
       ];
       if (own.length === 0) continue;
       things += middle.yardThings.length;
@@ -70,7 +70,7 @@ describe('the yards of a hamlet (#222)', () => {
           ...m.hamletEdges.map((e) => ({ what: e.kind, box: e })),
         ].map((o) => ({ ...o, box: shift(o.box, by) }));
       });
-      const beyond = near.flatMap(({ middle: m }, i) => (i === 1 ? [] : [...m.yardThings.map(yardThingBox), ...m.yardPlants.filter((t) => !t.hedge && !t.verge).map(yardPlantBox)].map((b) => shift(b, (i - 1) * CHUNK_LENGTH))));
+      const beyond = near.flatMap(({ middle: m }, i) => (i === 1 ? [] : [...m.yardThings.map(yardThingBox), ...m.yardPlants.filter((t) => !t.hedge && t.crop !== 'tuft').map(yardPlantBox)].map((b) => shift(b, (i - 1) * CHUNK_LENGTH))));
       own.forEach(({ what, box }, i) => {
         const at = `seed ${seed} chunk ${chunk.index}: ${what} at ${((box.x0 + box.x1) / 2).toFixed(1)}, ${((box.lateral0 + box.lateral1) / 2).toFixed(1)}`;
         const world = shift(box, start);

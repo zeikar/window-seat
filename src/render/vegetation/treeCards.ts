@@ -34,7 +34,7 @@ const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit:
 /** The verge's plants (world/verge.ts) and the gardens' crops (world/yards.ts), by the number an instance gives. */
 /** And a bush in flower far out by a village (world/farVillages.ts), in the hydrangea's picture. */
 type Plant = VergePlant | YardCrop | 'blossom';
-const PLANTS: readonly Plant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds', ...WAYSIDE_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory', 'greens', 'negi', 'imo', 'potted', 'ajisai', 'hana', 'blossom'];
+const PLANTS: readonly Plant[] = ['susuki', 'weeds', 'kudzu', 'hydrangea', 'daylilies', 'reeds', ...WAYSIDE_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory', 'greens', 'negi', 'imo', 'potted', 'ajisai', 'hana', 'tuft', 'blossom'];
 /** The number by which such a bush's card asks for its paint: a verge plant's kind (putCard). */
 export const BLOSSOM_KIND = -(PLANTS.indexOf('blossom') + 1);
 const PLANT_PAINT: Record<Plant, { readonly leaves: number; readonly bloom: readonly number[] }> = { ...VERGE, ...YARD_CROP, blossom: BLOSSOM };
@@ -197,6 +197,7 @@ void main() {
   // Foot, tone; width, height, mirror, kind (a verge plant's: below 0); bulge, its middle's height and half-height, outline; the picture's place.
   // A wood's flat card has, in the place of its middle: how high its dark reaches (m, 1 and up), and how much light the foot keeps;
   // and of a bulge: how far beyond it the shadow is read (m; 0: as any tree's).
+  // A garden's bed of ranks (Tree.deep) has there how far its top lies behind its foot (m, below 0), and for its middle 1.
   // A mound (its middle under 0.5) has in their place how steeply its ground rises along the line, and how round it is below.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
@@ -255,6 +256,8 @@ void main() {
       if (c.x < 0.01) vNeck = uEdgeLight * clamp(-a.z / ${f(LONE_SHADOW.wholeM)}, ${f(LONE_SHADOW.least)}, 1.0);
     }
   #endif
+  // A garden's bed of ranks leans back over the ground they grow on.
+  if (plant >= 0 && c.y > 0.9) local.z += c.x * at.y;
   if (plant >= 0) local.x += dir.x * PLANT_BOW[plant] * (uWindLean + uWindGust * gust.x) * at.y * at.y;
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
@@ -357,7 +360,7 @@ void main() {
     vAir = hazed[0];
     // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
     vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
-    vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
+    vHeight.x = up / (plant >= 0 ? (c.y > 0.9 ? 0.16 : 0.4) * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // How much higher its leaves end at a mound's sides than under its middle (m).
     vHeight.z = c.y < 0.5 ? c.z * b.y : 0.0;
     // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall.
@@ -471,7 +474,7 @@ export function setTreeCardQuality(card: ShaderMaterial, { msaa, gusts }: { read
 
 const STYLES: Record<Tree['kind'] | 'fruit' | 'under' | 'pine' | VergePlant | WoodCard | HedgeCard | YardCrop, readonly TreeStyle[]> = { broadleaf: ['round', 'round', 'wide', 'tall'], cedar: ['sugi', 'sugi', 'hinoki'], bamboo: ['bamboo'], bush: ['bush'], fruit: ['fruit'], under: ['under'], pine: ['pine'], susuki: ['susuki'], weeds: ['weeds'], kudzu: ['kudzu'], hydrangea: ['hydrangea'], daylilies: ['daylilies'], stand: ['stand'], boles: ['boles'], cane: ['cane'], sugiWall: ['sugiWall'], caneWall: ['caneWall'], ferns: ['ferns'], willow: ['willow'], bough: ['bough'], boughShade: ['boughShade'], palm: ['palm'], reeds: ['reeds'], ...(Object.fromEntries(WAYSIDE_KINDS.map((k) => [k, [k]])) as Record<WaysidePlant, [WaysidePlant]>), trim: ['trim'], trimEnd: ['trimEnd'], grown: ['grown'], grownEnd: ['grownEnd'], corn: ['corn'], cucumber: ['cucumber'], tomato: ['tomato'], aubergine: ['aubergine'], taro: ['taro'], himawari: ['himawari'], glory: ['glory'], greens: ['greens'], negi: ['negi'], imo: ['imo'], potted: ['potted'],
   // The verge's picture, in a paint of its own.
-  ajisai: ['ajisai'], hana: ['daisies'] };
+  ajisai: ['ajisai'], hana: ['daisies'], tuft: ['grasses'] };
 const SALT_TREE_CARD = 0x9d00;
 /** Added to the tone of a tree that is drawn into the shadow map alone. */
 export const SHADOW_ONLY_TONE = 2;
@@ -517,10 +520,11 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
   const plant = t.verge ?? t.crop;
   out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : t.lone ? LONE_KIND : 0;
-  out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
+  // A bed of ranks leans back: how far, below 0, and its middle at 1 (VERTEX).
+  out[o + 8] = t.deep ? -t.deep : t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
   // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
-  out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : 0.62;
+  out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : t.deep ? 1 : 0.62;
   out[o + 10] = dark ? dark[1] : bush ? (t.slope === undefined ? 0 : HILL_WOODS.round) : 0.42;
   out[o + 11] = OUTLINE_NAMES.indexOf(outlineOf(p));
   out[o + 12] = p.x / atlas.width;

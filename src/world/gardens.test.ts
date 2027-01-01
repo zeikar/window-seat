@@ -53,8 +53,14 @@ describe('the gardens of a hamlet (#350)', () => {
           expect(b.crop === null || b.lateral1 >= KITCHEN_GARDEN.lowM).toBe(true);
           continue;
         }
-        expect(row.lateral).toBeGreaterThan((b.lateral0 + b.lateral1) / 2 - EPS);
-        expect(row.lateral).toBeLessThan(b.lateral1 - 0.3);
+        // A tall crop's row stands towards the back; a low one's ranks lie over most of the bed, its earth seen before and behind them.
+        if (row.deep === undefined) expect(row.lateral).toBeGreaterThan((b.lateral0 + b.lateral1) / 2 - EPS);
+        else {
+          expect(row.lateral).toBeGreaterThan(b.lateral0 + GARDEN_BEDS.earthM[0] - EPS);
+          expect(row.lateral).toBeLessThan((b.lateral0 + b.lateral1) / 2);
+          expect(row.deep).toBeGreaterThan(0.15);
+        }
+        expect(row.lateral + (row.deep ?? 0)).toBeLessThan(b.lateral1 - 0.3);
         expect(row.x0).toBeGreaterThan(b.x0);
         expect(row.x1).toBeLessThan(b.x1);
         expect(YARD_CROPS[row.crop].heightM[0]).toBeGreaterThan(0);

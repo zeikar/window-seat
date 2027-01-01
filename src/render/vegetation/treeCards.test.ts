@@ -100,13 +100,13 @@ describe('the painted trees (#136)', () => {
         if (t.hedge || t.crop) {
           expect(pick.stem).toBe(-1);
           expect(part).toBe('all');
-          // The zinnias by a house are the verge's daisies, in paints of their own (#350).
-          expect(style).toBe(t.crop === 'hana' ? 'daisies' : (t.crop ?? t.hedge));
+          // The zinnias by a house are the verge's daisies, and the tufts at a wall its grasses, in paints of their own (#350).
+          expect(style).toBe(t.crop === 'hana' ? 'daisies' : t.crop === 'tuft' ? 'grasses' : (t.crop ?? t.hedge));
           styles.add(style);
         }
       }
     }
-    expect(styles.size).toBe(17);
+    expect(styles.size).toBe(18);
   });
 
   it('stand on the tree, as tall and as wide as its description', () => {
@@ -127,6 +127,24 @@ describe('the painted trees (#136)', () => {
     expect(out[1]).toBeCloseTo(11, 0);
     // The leaves before the wood.
     expect(out[2]).toBeGreaterThan(out[18]!);
+  });
+
+  it('lean back over a garden’s bed where they hold a low crop’s ranks, and stand upright for a tall crop (#350)', () => {
+    const crops = SAMPLE.flatMap((chunk) => drawnOf(chunk).filter((t) => t.crop));
+    const of = (tree: Tree): [lean: number, middle: number] => {
+      const out = new Float32Array(16);
+      const pick = pickTree(tree, 7, 400, pictures, newPick());
+      putCard(tree, pick, pictures[pick.leaves]!, atlas, 0, 0, out, 0);
+      return [out[8]!, out[9]!];
+    };
+    const ranks = crops.find((t) => t.crop === 'greens' && t.deep)!;
+    expect(ranks).toBeDefined();
+    expect(of(ranks)[0]).toBeCloseTo(-ranks.deep!, 5);
+    // Over 0.9 the vertex shader takes the first for how far its top lies back.
+    expect(of(ranks)[1]).toBeGreaterThan(0.9);
+    const tall = crops.find((t) => t.crop === 'tomato')!;
+    expect(tall.deep).toBeUndefined();
+    expect(of(tall)[1]).toBeLessThan(0.9);
   });
 
   it('cast a lone tree’s shadow as wide as its crown and from its foot at a low sun, and as painted at any other hour (#313)', () => {
