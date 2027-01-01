@@ -306,6 +306,8 @@ describe('the seasons’ tables', () => {
       }
       expect(light(own.stubble), where).toBeGreaterThan(1.5 * light(own.fieldSoil));
       for (const k of [0, 1, 2] as const) expect(hue(own.grassBlade[k]), where).toBeLessThan(hue(summer[hour][i]!.grassBlade[k]));
+      // What grows by the line has the broadleaves' greens: in the rain too they are straw and not young leaves.
+      for (const k of [2, 3] as const) expect(hue(own.treeBroad[k]!), where).toBeLessThan(sky === 'rainy' && hour !== 'night' ? 54 : hue(summer[hour][i]!.treeBroad[k]!));
     }
   });
 });

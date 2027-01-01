@@ -76,7 +76,7 @@ export const SEASON_PLANTS: Record<Season, SeasonPlants> = {
     out: new Set(['himawari', 'corn', 'cucumber', 'tomato', 'glory', 'kudzu'] as const),
     // Where the kudzu has died back, silver grass.
     instead: { kudzu: (t) => ({ verge: 'susuki', height: t.height * 1.15, crown: t.height * 0.8 }) },
-    leaves: { cedar: EVERGREEN, willow: 3, oak: 3, fruit: BLOSSOM, kudzu: 3, foxtails: 3 },
+    leaves: { cedar: EVERGREEN, bough: EVERGREEN, boughShade: EVERGREEN, bamboo: EVERGREEN, cane: EVERGREEN, caneWall: EVERGREEN, willow: 3, oak: 3, fruit: BLOSSOM, kudzu: 3, foxtails: 3 },
     // A persimmon here and there among the gardens' trees, as in the farmyards and the orchards: its fruit has the blossom's paint.
     kept: { round: 1 },
     blossoms: (t, chunk) => t.kind === 'broadleaf' && !t.card && t.height < PERSIMMONS.toM && chunk.middle.houses.length > 0 && hash01(chunk.seed, Math.round((chunk.start + t.x) * 10), SALT_LEAF + 2) < PERSIMMONS.share,

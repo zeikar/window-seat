@@ -3653,7 +3653,7 @@ export const PERSIMMONS = { share: 0.4, toM: 7 } as const;
  */
 export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'spring', { readonly hills: readonly [number, number, number, number]; readonly woods: readonly [number, number, number] }>> = {
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
-  autumn: { hills: [0.14, 0.24, 0.24, 0], woods: [0.36, 0.3, 0.28] },
+  autumn: { hills: [0.13, 0.36, 0.3, 0], woods: [0.36, 0.3, 0.28] },
   winter: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   spring: { hills: [0.38, 0.28, 0, 0.1], woods: [0.5, 0.35, 0] },
 };

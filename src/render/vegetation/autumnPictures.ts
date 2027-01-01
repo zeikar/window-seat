@@ -29,7 +29,7 @@ function rack(variant: number, rng: Random): TreePlan {
       strokes.push({ x: side * (reach - 0.06) + lean * mix(0.13, -0.012, t), y: t * 0.87, hl: 0.085, hw: 0.017, turn: UP + lean * 0.16, nx: 0.25 * lean, ny: 0.1, tone: BLOOM, z: lean < 0 ? -0.8 : 0.35, rooted: j === 0 });
     }
   }
-  for (let i = 0; i < 12; i++) strokes.push({ x: ((i + 0.5) / 12 * 2 - 1) * (reach - 0.05), y: pole + 0.005, hl: 0.11, hw: 0.017, turn: 0, nx: 0, ny: 0.7, tone: BLOOM, z: -0.7 });
+  for (let i = 0; i < 12; i++) strokes.push({ x: ((i + 0.5) / 12 * 2 - 1) * (reach - 0.05), y: pole + 0.005, hl: 0.11, hw: 0.026, turn: 0, nx: 0, ny: 0.7, tone: BLOOM, z: -0.7 });
   const n = 17;
   // One of the two has its pole's end bare.
   for (let i = 0; i < n - 2 * variant; i++) {
@@ -40,7 +40,7 @@ function rack(variant: number, rng: Random): TreePlan {
     const own = rng.range(-0.05, 0.05);
     const low = pole - long;
     // The dark within it and under its neighbours, the body of straw, its light side.
-    strokes.push({ x, y: pole - long * 0.5, hl: long * 0.52, hw: w * 1.15, turn: UP, nx: 0, ny: -0.6, tone: 0.24, z: z - 0.01 });
+    strokes.push({ x, y: pole - long * 0.44, hl: long * 0.52, hw: w * 1.2, turn: UP, nx: 0, ny: -0.6, tone: 0.24, z: z - 0.01 });
     strokes.push({ x, y: pole - long * 0.42, hl: long * 0.47, hw: w * 0.9, turn: UP + rng.range(-0.04, 0.04), nx: 0.2, ny: -0.05, tone: 0.5 + own, z });
     strokes.push({ x: x + w * 0.3, y: pole - long * 0.32, hl: long * 0.34, hw: w * 0.42, turn: UP, nx: 0.5, ny: 0.35, tone: 0.72 + own, z: z + 0.002 });
     // Round over the pole.

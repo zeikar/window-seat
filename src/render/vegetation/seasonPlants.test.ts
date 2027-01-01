@@ -119,7 +119,21 @@ describe('autumn (#366)', () => {
     for (const chunk of LINE) {
       const { vergePlants, wayside, bankPlants } = seasonTrees(chunk, 'autumn');
       expect([...vergePlants, ...wayside, ...bankPlants].filter((t) => t.verge === 'kudzu')).toEqual([]);
+      // Silver grass stands where it grew, one for one.
+      const grew = [...chunk.near.vergePlants, ...chunk.near.wayside, ...chunk.middle.bankPlants].filter((t) => t.verge === 'kudzu');
+      const silver = new Set([...vergePlants, ...wayside, ...bankPlants].filter((t) => t.verge === 'susuki').map((t) => `${t.x} ${t.lateral}`));
+      for (const t of grew) expect(silver.has(`${t.x} ${t.lateral}`)).toBe(true);
     }
+  });
+
+  it('leaves what is green all the year green: cedars, bamboo and the camphors by the platforms', () => {
+    const seen = new Map<string, Set<number | undefined>>();
+    for (const chunk of LINE) for (const t of all(seasonTrees(chunk, 'autumn'))) {
+      const name = nameOf(t);
+      if (['cedar', 'bamboo', 'cane', 'caneWall', 'bough', 'boughShade'].includes(name)) seen.set(name, (seen.get(name) ?? new Set()).add(t.leaf));
+    }
+    expect([...seen.keys()].sort()).toEqual(['bamboo', 'bough', 'boughShade', 'cane', 'caneWall', 'cedar']);
+    for (const [name, leaves] of seen) expect([...leaves], name).toEqual([EVERGREEN]);
   });
 
   it('keeps every slot within 80% of its pools, racks and lilies and all', () => {
