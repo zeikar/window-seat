@@ -1,15 +1,25 @@
-import { SEASONS_READY, type Season, type SeasonChoice } from '../sim/season';
+// With the ending, as scripts/first-paint.ts, which the build's own config loads, reads this too.
+import { SEASONS, SEASONS_READY, type Season, type SeasonChoice } from '../sim/season.ts';
 import type { QualityStorage } from './quality';
 
 // The season setting (#360): `?season=` wins, then the rider's stored choice, then summer. Only what is offered counts as a choice,
 // so a season that is not ready yet, or no longer, falls back without a word. How one comes over is render/LiveSeason.ts.
 
 export const SEASON_PARAM = 'season';
+/** E2e and dev builds alone: what the page offers (`?seasons=summer,autumn`), in place of what is ready. */
+const SEASONS_PARAM = 'seasons';
 export const SEASON_STORAGE_KEY = 'window-seat.season';
 
 /** Whether a value is one of the choices offered: `passing` is none before something passes the year (#370). */
 export function isSeasonChoice(value: unknown, offered: readonly Season[] = SEASONS_READY): value is SeasonChoice {
   return (offered as readonly unknown[]).includes(value);
+}
+
+/** The seasons `?seasons=` names, in the ride's own order, or null where it names none. */
+export function seasonsParam(search: string): readonly Season[] | null {
+  const named = new URLSearchParams(search).get(SEASONS_PARAM)?.split(',');
+  const offered = SEASONS.filter((season) => named?.includes(season));
+  return offered.length > 0 ? offered : null;
 }
 
 /** The choice `?season=` makes, or null where it makes none. */
@@ -24,10 +34,10 @@ export function resolveSeason(search: string, stored: SeasonChoice | null, offer
 }
 
 /** The stored choice, or null when there is none, it is not offered, or storage fails. */
-export function readStoredSeason(storage: Pick<QualityStorage, 'getItem'> | null): SeasonChoice | null {
+export function readStoredSeason(storage: Pick<QualityStorage, 'getItem'> | null, offered?: readonly Season[]): SeasonChoice | null {
   try {
     const value = storage?.getItem(SEASON_STORAGE_KEY) ?? null;
-    return isSeasonChoice(value) ? value : null;
+    return isSeasonChoice(value, offered) ? value : null;
   } catch {
     return null;
   }
@@ -36,6 +46,8 @@ export function readStoredSeason(storage: Pick<QualityStorage, 'getItem'> | null
 export interface SeasonSettingOptions {
   /** The choice at load ({@link resolveSeason}); it is not stored. */
   readonly choice: SeasonChoice;
+  /** What the rider can choose from; those that are ready unless given. */
+  readonly offered?: readonly SeasonChoice[];
   readonly storage?: Pick<QualityStorage, 'setItem'> | null;
   /** Put a choice in force: called when the rider makes another. */
   readonly apply: (choice: SeasonChoice) => void;
@@ -53,6 +65,10 @@ export class SeasonSetting {
 
   get choice(): SeasonChoice {
     return this.current;
+  }
+
+  get offered(): readonly SeasonChoice[] {
+    return this.options.offered ?? SEASONS_READY;
   }
 
   /** Choose, keep the choice for the next visit, and put it in force if it is another. */

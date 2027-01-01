@@ -4,15 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { firstPaintTags } from '../scripts/first-paint';
 import { readLeft, type Comeback, type Left } from './comeback';
 import { SPEED_MAX } from './config';
+import { SEASON_STORAGE_KEY } from './render/seasonSetting';
 import { shareLink } from './share';
 
 const PAGE = 'https://example.org/window-seat/?seed=7&time=golden';
-const LEFT: Left = { search: new URL(shareLink(PAGE, { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'rain' })).search, speed: SPEED_MAX, paused: true };
+const LEFT: Left = { search: new URL(shareLink(PAGE, { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'rain', season: 'autumn' })).search, speed: SPEED_MAX, paused: true };
 
 const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8');
 /** index.html's own script for it: no other code may be there when it is needed. */
 const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((code) => code.includes('window.comeback = '))!;
-const hourScript = String(firstPaintTags().find(({ tag }) => tag === 'script')!.children);
+const hourScript = String(firstPaintTags(['summer', 'autumn']).find(({ tag }) => tag === 'script')!.children);
 
 /** A tab: what its session keeps through the loads of its pages. */
 function tab(storage?: object) {
@@ -22,14 +23,14 @@ function tab(storage?: object) {
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key),
   };
-  const load = (href = PAGE) => {
+  const load = (href = PAGE, season: string | null = null) => {
     const reload = vi.fn();
     const win: { comeback?: Comeback } = {};
     const location = { href, search: new URL(href).search, reload };
     new Function('window', 'sessionStorage', 'location', inline)(win, sessionStorage, location);
-    const dataset: { hour?: string } = {};
-    new Function('comeback', 'location', 'localStorage', 'document', hourScript)(win.comeback, location, { getItem: () => 'night' }, { documentElement: { dataset } });
-    return { comeback: win.comeback!, reload, hour: dataset.hour };
+    const dataset: { hour?: string; season?: string } = {};
+    new Function('comeback', 'location', 'localStorage', 'document', hourScript)(win.comeback, location, { getItem: (key: string) => (key === SEASON_STORAGE_KEY ? season : 'night') }, { documentElement: { dataset } });
+    return { comeback: win.comeback!, reload, hour: dataset.hour, season: dataset.season };
   };
   return { kept, load };
 }
@@ -47,11 +48,17 @@ describe('the page’s own reload (#342)', () => {
     expect(first.reload).toHaveBeenCalledOnce();
 
     const second = load();
-    expect(readLeft(second.comeback.taken)).toEqual({ search: '?seed=7&at=5230&time=auto&hour=dusk&weather=rain', speed: SPEED_MAX, paused: true });
-    // The sky before the first picture is that hour's, over the address's and the rider's own.
-    expect(second.hour).toBe('dusk');
+    expect(readLeft(second.comeback.taken)).toEqual({ search: '?seed=7&at=5230&time=auto&hour=dusk&weather=rain&season=autumn', speed: SPEED_MAX, paused: true });
+    // The sky before the first picture is that hour's and that season's, over the address's and the rider's own.
+    expect([second.hour, second.season]).toEqual(['dusk', 'autumn']);
     expect(kept.size).toBe(0);
     expect(load().comeback.taken).toBeNull();
+  });
+
+  it('has no sky of a season that is not offered: the address’s, else the rider’s own, else summer’s (#364)', () => {
+    const { load } = tab();
+    const season = (name: string, kept: string | null = null) => load(`${PAGE}&season=${name}`, kept).season;
+    expect([season('autumn'), season('winter'), season('winter', 'autumn'), season('summer', 'autumn'), season('', 'winter')]).toEqual(['autumn', undefined, 'autumn', 'summer', undefined]);
   });
 
   it('leaves it again from a page whose ride never came, and no more once the ride has taken it', () => {

@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { DAY_STATIONS } from '../src/config';
 import * as palette from '../src/palette';
 import { TIME_CHOICES } from '../src/render/timeOfDay';
-import { FIRST_SKIES, firstPaintCss, firstPaintTags, hex, SKY_AT } from './first-paint';
+import { SEASONS } from '../src/sim/season';
+import { hex, SKY_AT, skyGradient } from '../src/ui/firstSky';
+import { FIRST_SKIES, firstPaintCss, firstPaintTags, seasonSkies } from './first-paint';
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), 'utf8');
 const html = read('index.html');
@@ -34,9 +36,21 @@ describe('the first paint', () => {
     const ink = luminance(palette.UI_COLORS.ink);
     // Half way down the page.
     expect(SKY_AT[15]).toBe(50);
-    for (const [name, hour] of Object.entries(FIRST_SKIES)) {
+    const skies = SEASONS.flatMap((season) => Object.entries(seasonSkies(palette.SEASON_COLOURS[season]) ?? {}).map(([name, hour]) => [`${season}: ${name}`, hour] as const));
+    for (const [name, hour] of [...Object.entries(FIRST_SKIES), ...skies]) {
       expect((ink + 0.05) / (luminance(hour.skyAway[4]) + 0.05), name).toBeGreaterThan(4.5);
     }
+  });
+
+  it('has the skies of a season that has its own, every hour of it, and of none that is not offered (#364)', () => {
+    const { NIGHT, GOLDEN_HOUR, SEASON_COLOURS } = palette;
+    const winter = { hours: { day: { clear: { skyAway: NIGHT.skyAway } } } };
+    const css = firstPaintCss(['summer', 'autumn', 'winter'], { ...SEASON_COLOURS, autumn: { hours: { day: { clear: { stars: 1 } } } }, winter });
+    expect(css).toContain(`:root[data-season="winter"] { --first-sky: ${skyGradient(NIGHT)}; }`);
+    // Summer's golden hour, over winter's day.
+    expect(css).toContain(`:root[data-season="winter"][data-hour="golden"] { --first-sky: ${skyGradient(GOLDEN_HOUR)}; }`);
+    expect(css).not.toContain('autumn');
+    expect(firstPaintCss(['summer'], { ...SEASON_COLOURS, winter })).not.toContain('data-season');
   });
 
   it('takes every colour from the palette, the page’s own style and the icon too', () => {

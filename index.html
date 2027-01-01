@@ -106,7 +106,7 @@
     </script>
     <!-- Without JavaScript nothing sets off. -->
     <noscript><style>#setting-off { display: none; }</style></noscript>
-    <!-- The first paint's colours (--first-*), the theme colour and the hour come from scripts/first-paint.ts. -->
+    <!-- The first paint's colours (--first-*), the theme colour, the hour and the season come from scripts/first-paint.ts. -->
     <style>
       html,
       body {
@@ -150,6 +150,10 @@
       #first[data-gone] {
         opacity: 0;
         background: none;
+      }
+      /* Over the ride while another season comes (src/ui/firstPaint.ts): the sky alone. */
+      #first[data-veil] > * {
+        opacity: 0;
       }
       #first h1,
       #first p {

@@ -4,11 +4,12 @@ import type { Saved } from '../picture';
 import { uiCssVariables } from '../palette';
 import { QUALITY_CHOICES, type QualityChoice, type QualityPreset } from '../render/quality';
 import { TIME_CHOICES, type TimeChoice } from '../render/timeOfDay';
+import type { SeasonChoice } from '../sim/season';
 import { WEATHER_CHOICES, type WeatherChoice } from '../sim/Weather';
 
 // The on-screen controls: plain DOM and CSS, no framework. Pause / Resume, Speed, Sound, Settings and
 // Fullscreen buttons plus the keyboard (Space, Up / Down, M, Q, T, W, F). Settings opens a menu above
-// the bar, in sections (Time of day, Weather, Sound, Quality). The controls and the cursor
+// the bar, in sections (Time of day, Weather, Season, Sound, Quality). The controls and the cursor
 // show on mouse move, touch or key press and hide after UI_HIDE_DELAY_MS without input, but
 // never while the menu is open; the first showing lasts UI_FIRST_SHOWING_MS from the first picture. The UI calls only the small ride and quality APIs below; the
 // engine knows nothing about it.
@@ -57,6 +58,15 @@ export interface WeatherControl {
   set(choice: WeatherChoice): void;
   /** Move to the next choice, the same way. */
   cycle(): void;
+}
+
+/** The season the settings menu sets (render/seasonSetting.ts, SeasonSetting). */
+export interface SeasonControl {
+  readonly choice: SeasonChoice;
+  /** What there is to choose from. With one alone there is no choice, and the menu has no section for it. */
+  readonly offered: readonly SeasonChoice[];
+  /** Choose, putting it in force and keeping it for the next visit. */
+  set(choice: SeasonChoice): void;
 }
 
 /** The ride's sound, which the sound button and M turn on and off, and its volume (audio/SoundSetting.ts). */
@@ -311,9 +321,19 @@ export function timeStatus(choice: TimeChoice): string {
 
 const WEATHER_NAMES: Readonly<Record<WeatherChoice, string>> = { auto: 'Auto', clear: 'Clear', rain: 'Rain' };
 
+/** A weather's name: in winter (`snows`) what falls is snow. The choice and the address keep theirs. */
+const weatherName = (choice: WeatherChoice, snows: boolean): string => (snows && choice === 'rain' ? 'Snow' : WEATHER_NAMES[choice]);
+
 /** What the weather reads as, for the settings button's tooltip and screen readers. */
-export function weatherStatus(choice: WeatherChoice): string {
-  return `Weather: ${WEATHER_NAMES[choice]}`;
+export function weatherStatus(choice: WeatherChoice, snows = false): string {
+  return `Weather: ${weatherName(choice, snows)}`;
+}
+
+const SEASON_NAMES: Readonly<Record<SeasonChoice, string>> = { summer: 'Summer', autumn: 'Autumn', winter: 'Winter', spring: 'Spring', passing: 'Passing' };
+
+/** What the season reads as, for the settings button's tooltip. */
+export function seasonStatus(choice: SeasonChoice): string {
+  return `Season: ${SEASON_NAMES[choice]}`;
 }
 
 /** What the sound reads as, for screen readers when M turns it on or off. */
@@ -401,15 +421,28 @@ export function timeSection(time: TimeControl): SettingsSection<TimeChoice> {
   };
 }
 
-/** The settings menu's weather section, over a weather control. */
-export function weatherSection(weather: WeatherControl): SettingsSection<WeatherChoice> {
+/** The settings menu's weather section, over a weather control; `snows` says whether it is winter. */
+export function weatherSection(weather: WeatherControl, snows: () => boolean = () => false): SettingsSection<WeatherChoice> {
   return {
     id: 'weather',
     heading: 'Weather',
     options: WEATHER_CHOICES,
     current: () => weather.choice,
-    text: (option) => WEATHER_NAMES[option],
+    text: (option) => weatherName(option, snows()),
     select: (option) => weather.set(option),
+    across: 3,
+  };
+}
+
+/** The settings menu's season section, over a season control. */
+export function seasonSection(season: SeasonControl): SettingsSection<SeasonChoice> {
+  return {
+    id: 'season',
+    heading: 'Season',
+    options: season.offered,
+    current: () => season.choice,
+    text: (option) => SEASON_NAMES[option],
+    select: (option) => season.set(option),
     across: 3,
   };
 }
@@ -848,6 +881,39 @@ button.ws-note:focus-visible {
     border-top: 0;
     border-left: 1px solid var(--ws-ui-edge);
   }
+  /* The season lies under the hour and the weather. */
+  .ws-menu-half + .ws-menu-season {
+    grid-area: 2 / 1;
+    margin: 6px 0 0;
+    padding: 6px 0 0;
+    border-top: 1px solid var(--ws-ui-edge);
+    border-left: 0;
+  }
+  .ws-menu-season + .ws-menu-half {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+/* And where there is room beside them, there: the menu is no higher for it. */
+@media (max-height: 559px) and (min-width: 740px) {
+  .ws-menu[data-season] {
+    width: 720px;
+  }
+  .ws-menu[data-season] .ws-menu-list {
+    grid-template-columns: 1fr 172px 1fr;
+  }
+  .ws-menu-half + .ws-menu-season {
+    grid-area: 1 / 2;
+    margin: 0 0 0 6px;
+    padding: 0 0 0 6px;
+    border-top: 0;
+    border-left: 1px solid var(--ws-ui-edge);
+  }
+  .ws-menu-season .ws-menu-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ws-menu-season + .ws-menu-half {
+    grid-area: 1 / 3;
+  }
 }
 /* Small phones: the whole bar still fits. */
 @media (pointer: coarse) and (max-width: 399px) {
@@ -926,6 +992,10 @@ export interface ControlsOptions {
   readonly time?: TimeControl | null;
   /** The weather the menu sets and W cycles; null or omitted leaves both out. */
   readonly weather?: WeatherControl | null;
+  /** The season the menu sets, where more than one is offered; null or omitted leaves it out. */
+  readonly season?: SeasonControl | null;
+  /** Whether it is winter, when the weather's rain reads as snow. */
+  readonly snows?: () => boolean;
   /** The sound the sound button and M turn on and off, and the menu with its volume; null or omitted leaves them out. */
   readonly sound?: SoundControl | null;
   /** Copies a link to the view as it is now, and says whether it is on the clipboard (else it is in the address bar); omitted leaves its item out of the menu. */
@@ -1015,13 +1085,16 @@ export function installControls(options: ControlsOptions): Controls {
   const quality = options.quality ?? null;
   const time = options.time ?? null;
   const weather = options.weather ?? null;
+  const season = options.season && options.season.offered.length > 1 ? options.season : null;
+  const snows = options.snows ?? (() => false);
   const sound = options.sound ?? null;
   /** The sound was turned on once more after it could not be fetched. */
   let pressedAgain = false;
   const sections: SettingsSection[] = [];
-  // What a rider comes for first: the hour and the weather. The quality, which Auto sees to, last.
+  // What a rider comes for first: the hour, the weather and the season. The quality, which Auto sees to, last.
   if (time) sections.push(timeSection(time) as SettingsSection);
-  if (weather) sections.push(weatherSection(weather) as SettingsSection);
+  if (weather) sections.push(weatherSection(weather, snows) as SettingsSection);
+  if (season) sections.push(seasonSection(season) as SettingsSection);
   if (sound) sections.push(soundSection(sound) as SettingsSection);
   if (quality) sections.push(qualitySection(quality) as SettingsSection);
   const soundButton = button(doc, 'ws-button', 'sound-button');
@@ -1058,10 +1131,11 @@ export function installControls(options: ControlsOptions): Controls {
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Settings');
   frame.append(menu);
-  // What the ride looks like, and the rest: one under the other, or on a low screen side by side.
-  const halves = [0, 1].map(() => {
+  // What the ride looks like, and the rest: one under the other, or on a low screen side by side, the season between.
+  frame.toggleAttribute('data-season', season !== null);
+  const halves = ['', ' ws-menu-season', ''].map((name) => {
     const half = doc.createElement('div');
-    half.className = 'ws-menu-half';
+    half.className = `ws-menu-half${name}`;
     half.setAttribute('role', 'none');
     return half;
   });
@@ -1090,7 +1164,7 @@ export function installControls(options: ControlsOptions): Controls {
       items.push({ section, option, el });
       list.append(el);
     }
-    halves[section.id === 'time' || section.id === 'weather' ? 0 : 1]?.append(group);
+    halves[section.id === 'time' || section.id === 'weather' ? 0 : section.id === 'season' ? 1 : 2]?.append(group);
   }
   menu.append(...halves.filter((half) => half.childElementCount > 0));
 
@@ -1159,7 +1233,8 @@ export function installControls(options: ControlsOptions): Controls {
       'Settings',
       ...(quality ? [`${qualityStatus(quality.choice, quality.preset)} (Q)`] : []),
       ...(time ? [`${timeStatus(time.choice)} (T)`] : []),
-      ...(weather ? [`${weatherStatus(weather.choice)} (W)`] : []),
+      ...(weather ? [`${weatherStatus(weather.choice, snows())} (W)`] : []),
+      ...(season ? [seasonStatus(season.choice)] : []),
     ].join(' · ');
     for (const { section, option, el } of items) {
       el.textContent = section.text(option);
@@ -1332,7 +1407,7 @@ export function installControls(options: ControlsOptions): Controls {
       if (!weather) return;
       weather.cycle();
       render();
-      say(weatherStatus(weather.choice));
+      say(weatherStatus(weather.choice, snows()));
     },
     toggleSound() {
       if (!sound) return;

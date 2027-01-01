@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SEASONS, SEASONS_READY, type SeasonChoice } from '../sim/season';
-import { readStoredSeason, resolveSeason, SEASON_STORAGE_KEY, seasonParam, SeasonSetting } from './seasonSetting';
+import { readStoredSeason, resolveSeason, SEASON_STORAGE_KEY, seasonParam, SeasonSetting, seasonsParam } from './seasonSetting';
 
 describe('seasonParam', () => {
   it('takes a season that is offered by its name, and nothing else', () => {
@@ -12,6 +12,13 @@ describe('seasonParam', () => {
       expect(seasonParam(`?season=${season}`, SEASONS)).toBe(season);
     }
     expect(seasonParam('?season=passing', SEASONS)).toBeNull();
+  });
+});
+
+describe('seasonsParam', () => {
+  it('takes the seasons it names, in the order of the year, and is none where it names none', () => {
+    expect(seasonsParam('?seasons=winter,monsoon,summer')).toEqual(['summer', 'winter']);
+    for (const none of ['', '?seasons=', '?seasons=monsoon', '?season=winter']) expect(seasonsParam(none)).toBeNull();
   });
 });
 
@@ -35,6 +42,7 @@ describe('the season chosen', () => {
     for (const season of SEASONS) {
       expect(readStoredSeason({ getItem: (key) => (key === SEASON_STORAGE_KEY ? season : null) })).toBe(SEASONS_READY.includes(season) ? season : null);
     }
+    expect(readStoredSeason({ getItem: () => 'winter' }, ['summer', 'winter'])).toBe('winter');
     expect([readStoredSeason({ getItem: () => 'monsoon' }), readStoredSeason(null), readStoredSeason(blocked)]).toEqual([null, null, null]);
   });
 
@@ -42,7 +50,7 @@ describe('the season chosen', () => {
     const kept: string[] = [];
     const applied: SeasonChoice[] = [];
     const season = new SeasonSetting({ choice: 'summer', storage: { setItem: (key, value) => void kept.push(`${key}=${value}`) }, apply: (choice) => applied.push(choice) });
-    expect([kept, applied]).toEqual([[], []]);
+    expect([kept, applied, season.offered]).toEqual([[], [], SEASONS_READY]);
     for (const choice of ['summer', 'autumn', 'autumn'] as const) season.set(choice);
     expect(kept).toEqual(['summer', 'autumn', 'autumn'].map((c) => `${SEASON_STORAGE_KEY}=${c}`));
     expect(applied).toEqual(['autumn']);
