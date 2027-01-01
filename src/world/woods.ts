@@ -192,8 +192,6 @@ export function plantWood(seed: number, p: LandParcel, kind: WoodKind, parcels: 
       const x = p.x0 + (k + 0.5 + (r(1) * 2 - 1) * rank.stray) * pitch;
       if (r(0) >= rank.share || !seen(x)) continue;
       const inM = between([rank.from, rank.to], r(2));
-      // Over a cutting a mixed wood's wall stands nearer, and nothing behind it.
-      if (kind === 'mixed' && inM > wallAt - p.lateral0 - 1) continue;
       if (!hill || rank.from < hill.fromM) put(rank.plant, x, p.lateral0 + inM, r, rank.heightM);
       else {
         // Its crest hides the wall's foot, and what is low before it.

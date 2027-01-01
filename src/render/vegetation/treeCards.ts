@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET } from '../../materials';
 import { BLOSSOM, RAIN_BLOOMS, VERGE, YARD_CROP } from '../../palette';
@@ -375,7 +375,8 @@ void main() {
     vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // How much higher its leaves end at a mound's sides than under its middle (m).
     vHeight.z = c.y < 0.5 ? c.z * b.y : 0.0;
-    // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall.
+    // Read level with a card among those beyond, a shadow would break up along that card: one within a plantation has it from the clear ground before the wall,
+    // and a bright wood's tall trees from some way off: among themselves they would leave a low sun nothing to light.
     float past = c.y >= 1.0 && c.x > 0.0 ? c.x / max(abs(uSunDir.z), 0.2) : 1.2 + 0.55 * b.x;
     sunShadowVertex(world.xyz + uSunDir * past, modelMatrix[1].xyz, -mv.z);
   #endif
@@ -539,7 +540,7 @@ export function putCard(t: Readonly<Tree>, pick: Readonly<TreePick>, p: TreePict
   // A pine has a conifer's greens, but its crown bulges as a broadleaf's.
   const plant = t.verge ?? t.crop;
   out[o + 7] = plant ? -1 - PLANTS.indexOf(plant) : t.pine ? 0.75 : t.kind === 'cedar' ? 1 : t.lone ? LONE_KIND : 0;
-  out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
+  out[o + 8] = t.wallM ? t.wallM - WOOD_WALLS.sugi.clearM : t.card === 'oak' ? MIXED_WOOD.clearM : bush ? (t.slope ?? 0) : bulge * t.crown;
   const dark = t.hedge ? HEDGE_DARK : t.card && WOOD_CARDS[t.card].dark;
   // A young culm's is the lower; over 1.5, as a wood's tall cards all have it (VERTEX).
   out[o + 9] = dark ? (t.card === 'cane' ? Math.max(dark[0] * Math.min(t.height / WOOD_CARDS.cane.heightM[0], 1), 1.5) : dark[0]) : bush ? 0.35 : 0.62;

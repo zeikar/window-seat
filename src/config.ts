@@ -3389,20 +3389,21 @@ export const WOOD_EDGES = {
  * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`. A grove's `light` is so too, but keeps more of it; over a cutting its cards stand `sunkM` down into the hill (m).
  * Over a cutting it stands `hill.at` in (m), on the hill's level top (CUTTING.levelM) and not at the hill's far foot, `sunkM` down into it, so that from below the light is a low strip under the boughs; and what stands more than `fromM` in before
  * it stands `close` as far from it as elsewhere, but no nearer than `clearM`; there undergrowth takes the place of the ferns, and in a share of their places `young` cedars, `heightM` high.
+ * The bright mixed wood's (#351) has one in the nearest row alone, `pale` of the way over to the blue of the nearest hill; cuttings lie in the dark woods (world/cutting.ts).
  */
 export const WOOD_WALLS = {
   sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
   bamboo: { card: 'caneWall', at: [13, 7], sunkM: 1.6, strayM: 0.7, light: { outM: [48, 70], left: 0.5 } },
-  mixed: { card: 'mixedWall', at: [23.5, 23.5], hill: { at: 14.5, sunkM: 2.8 }, strayM: 1.1, pale: 0.5 },
+  mixed: { card: 'mixedWall', at: [23.5, 23.5], strayM: 1.1, pale: 0.5 },
 } as const;
 /**
  * How the bright mixed wood by the line stands (#351; world/woods.ts): its trees keep the places of their cells (FOREST_TREE_PITCH_M) but
  * draw together in clumps some `clumpM` apart, each `pull` of the way to its middle along the line, and a clump is of one height (`tall`, times its
  * trees' own, the lower the farther from its middle) and mostly of one kind: of cedar in the share `cedar` of them, in a cedar parcel and in a
  * broadleaved one. An `open` share of them is an opening instead, with only low trees in it. Within `edgeM` of its near edge its broadleaves are the tall ones (WOOD_CARDS, oak).
- * Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
+ * The sun's shadow falls on those as it does `clearM` from them (m), past their neighbours'. Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
  */
-export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, endsM: 15, wallInM: 2.2 } as const;
+export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, endsM: 15, wallInM: 2.2 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
 /**
