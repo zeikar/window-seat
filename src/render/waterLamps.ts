@@ -1,3 +1,5 @@
+import { SEASON_FIELDS } from '../config';
+import type { Season } from '../sim/season';
 import { featuresIn } from '../world/line';
 import { paddyShade } from '../world/generate';
 import { landUseIn, type LandBox } from '../world/landuse';
@@ -56,13 +58,13 @@ export const WATER_LAMP = {
 export const WAYS = { count: 24, step: 0.08 } as const;
 export const ALL_WAYS = 2 ** WAYS.count - 1;
 
-/** The flooded paddies and the rivers over [from, to) along the line (world m), paddies side by side in one piece: their levees stand above the light. */
-export function watersIn(seed: number, from: number, to: number): Water[] {
+/** The paddies that stand in water in a season and the rivers over [from, to) along the line (world m), paddies side by side in one piece: their levees stand above the light. */
+export function watersIn(seed: number, from: number, to: number, season: Season = 'summer'): Water[] {
   const out: Water[] = [];
-  const paddies = landUseIn(seed, from, to).parcels.filter((p) => p.kind === 'paddy');
+  const paddies = SEASON_FIELDS[season].wet ? landUseIn(seed, from, to).parcels.filter((p) => p.kind === 'paddy') : [];
   const last = new Map<string, number>();
   for (const p of [...paddies].sort((a, b) => a.x0 - b.x0)) {
-    const growth = riceGrowth(paddyShade(seed, p, 0));
+    const growth = riceGrowth(paddyShade(seed, p, 0), season);
     if (growth > WATER_LAMP.covered) continue;
     const share = growth > 0 ? 0.75 : 1;
     const { inM } = WATER_LAMP;

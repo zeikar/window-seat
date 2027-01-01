@@ -67,6 +67,40 @@ describe('ground material', () => {
     expect(laid).toBeGreaterThan(held);
   });
 
+  it('lays a paddy’s water, its rings and its mirrors only where the season floods it, on Low too (#362)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    expect(shader).toContain('bool dry = vKind < 0.5 && uFieldSeason.z < 0.5;');
+    // All of the water is in the one branch a dry paddy has no part in, and what stands in it upside down (the far levee, the rows' own feet, Low's tufts) in another.
+    const main = shader.indexOf('void main() {');
+    const block = (head: string): string => {
+      const at = shader.indexOf(head, main);
+      expect(at, head).toBeGreaterThan(main);
+      return shader.slice(at, shader.indexOf('\n  }', at));
+    };
+    const water = block('if ((vKind < 0.5 && !dry) || ditch) {');
+    const planted = block('} else if (vKind < 0.5) {\n    // The far levee');
+    const ground = block('if (dry) {\n    // A paddy in a season without water');
+    // Left and right of each other: a dry one never comes to the second.
+    expect(shader.indexOf(planted)).toBe(shader.indexOf(ground) + ground.length + 3);
+    const calls: [string, string][] = [['waterSlope(', water], ['waterShade(', water], ['RUFFLES', water], ['WET_RING * rainRings(', water], ['climb', planted], ['riceTufts(', planted], ['ROWS_MIRRORED', planted]];
+    for (const [call, where] of calls) {
+      expect(where, call).toContain(call);
+      expect(shader.slice(main).split(call).length, call).toBe(where.split(call).length);
+    }
+    expect(ground).toContain('riceStubble(vLocal,');
+    // Nor has it the water's pale edge at its levees; and the rain darkens it as it does any earth.
+    expect(shader).toContain('if (vKind < 0.5 && !dry) color = mix(color, 1.25 * mix(uGrassMid, uStubble, 0.45)');
+    expect(shader).toContain('if (uWet > 0.0 && (dry || vKind > 0.5)');
+  });
+
+  it('paints ripe rice on Low alone, which has no blades, and keeps its gold on every preset (#362)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    expect(shader).toMatch(/#ifndef SURFACE_ENV_MAP\n[^#]*ears = ripeRice\([^#]*#endif/);
+    // Its light is told by its strength alone, as far as it holds, and not in the summer's rice.
+    expect(shader.split('RIPE_HOLD').length).toBe(2);
+    expect(shader.indexOf('RIPE_HOLD')).toBeLessThan(shader.indexOf('// RICE_ROWS_BEGIN'));
+  });
+
   it('stands the rain in a farm track’s wheel ruts, never in patches from side to side of it (#232)', () => {
     const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
     const track = shader.slice(shader.indexOf('if (vKind > 2.5 && vKind < 3.5) {', shader.indexOf('Wet by the rain')));

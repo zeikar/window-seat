@@ -1,5 +1,6 @@
 import type { IUniform } from 'three';
-import { DRY_CROPS, RICE } from '../../config';
+import { DRY_CROPS, RICE, SEASON_FIELDS } from '../../config';
+import type { Season } from '../../sim/season';
 import { dryCrop } from '../../world/crops';
 
 // The rice's rows (#126; PLAN §6, "Vegetation"): the one rule by which both the blades (grass.ts,
@@ -25,12 +26,15 @@ const FULL = [0.75, 1] as const;
  * - `riceOffset(l, field)`: how far a field's rows have moved along the line `l` metres out;
  * - `riceAlong(field)`: whether its rows run along the line; `riceAlongLean(field)`: how far (m) they come out a metre along it;
  * - `riceTone(field)`: where its green lies between a deep field's and a lit one's (materials.ts, RICE_TONES), 0-1;
- * - `riceGrowth(field)`: how far its rice has grown, 0 (still open water) to 1 (full).
+ * - `riceGrowth(field)`: how far its rice has grown in the season there is (seasonLook.ts, uFieldSeason), 0 (open water, or cut) to 1 (full).
+ * - `riceSway(growth)`: its share of the waves the wind sends over it (wind.ts): they pale the green, and would turn a ripe field's gold to sand;
  * - `rowCrop(field)`: which crop a dry field has in the same rows (world/crops.ts, dryCrop): 1 soybeans (#223), 2 sweet potatoes (#238), else 0;
- * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0.
+ * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0. Neither is any but in summer;
+ * - `fallowField(field)`: whether its crop is out of season, and it lies dug: 1 or 0.
  * `field` is the parcel's shade.
  */
 export const RICE_ROWS_GLSL = /* glsl */ `
+uniform vec4 uFieldSeason;
 float riceOffset(float l, float field) {
   return (fract(field * 17.0) * 2.0 - 1.0) * ${f(RICE.lean)} * l + ${f(RICE.swayM)} * sin(${f(TAU / RICE.swayLengthM)} * l + ${f(TAU)} * field);
 }
@@ -46,14 +50,22 @@ float riceTone(float field) {
 float riceGrowth(float field) {
   float stage = fract(field * ${f(RICE.stages)});
   float within = fract(field * 29.0);
-  return stage < ${f(RICE.openShare)} ? 0.0 : stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within);
+  if (stage < ${f(RICE.openShare)}) return 0.0;
+  return (stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within)) * uFieldSeason.x + uFieldSeason.y;
+}
+float riceSway(float growth) {
+  return growth * (1.0 - 0.6 * uFieldSeason.y);
 }
 float rowCrop(float field) {
+  if (uFieldSeason.w < 0.5) return 0.0;
   float turn = fract(field * 13.0);
   return fract(field * 19.0) <= ${f(DRY_CROPS.beans)} ? 1.0 : turn >= ${f(DRY_CROPS.sunflowers)} && turn < ${f(DRY_CROPS.sunflowers + DRY_CROPS.potatoes)} ? 2.0 : 0.0;
 }
+float fallowField(float field) {
+  return uFieldSeason.w < 0.5 && (fract(field * 19.0) <= ${f(DRY_CROPS.beans)} || fract(field * 13.0) < ${f(DRY_CROPS.sunflowers + DRY_CROPS.potatoes)}) ? 1.0 : 0.0;
+}
 float sunflowerField(float field) {
-  return fract(field * 19.0) > ${f(DRY_CROPS.beans)} && fract(field * 13.0) < ${f(DRY_CROPS.sunflowers)} ? 1.0 : 0.0;
+  return uFieldSeason.w > 0.5 && fract(field * 19.0) > ${f(DRY_CROPS.beans)} && fract(field * 13.0) < ${f(DRY_CROPS.sunflowers)} ? 1.0 : 0.0;
 }
 `;
 
@@ -209,6 +221,98 @@ vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float g
 }
 `;
 
+/**
+ * What the harvest left (#362), on every preset: `everyM` along a row a tuft of straw, each so `tall` and `wide` to either side (m), and between two rows a weaker one. None
+ * hides more than `most` of the way to the next one's foot, so that they stay dots in a row; and where those would lie fewer pixels apart than `px` (from, to) they pass into their average.
+ */
+export const STUBBLE = { everyM: 0.74, tall: 0.26, wide: 0.16, most: 0.75, px: [2.2, 1.1] } as const;
+/**
+ * The ripe rice as Low paints it, which has no blades (#362): a closed field of bowed tufts, one line of them before the next, `deep` of its distance out apart, so
+ * that they lie as close on the screen near by as far off. Each is `wide` (m), crowded and thinned along the line as the rows along it are (`along` above), up to `off` lines
+ * behind its own and as many lines tall as between the two numbers of `tall`, of which the shader looks at `lines`. It has so many `ears`, each ending in a point, the outer ones
+ * by `bow` of its height lower. Where the ears, and then the lines, are too fine for the pixels (`earPx`, `px`: how many to one, from and to) they pass into their average, `even`.
+ */
+export const RIPE_TUFTS = { wide: 0.95, deep: 0.055, off: 0.6, tall: [1.5, 2.4], lines: 3, ears: 6, bow: 0.3, earPx: [2.6, 1.3], px: [3.2, 1.6], even: 0.55 } as const;
+
+/**
+ * What stands on a paddy's dry ground (#362), by the same rule as {@link RICE_TUFTS_GLSL}'s: drawn where it would hide the ground if it stood there, fixed to its own foot.
+ * - `riceStubble(place, eye, high, field, px)`: how much of the ground a tuft of stubble covers (0-1), and how light it is there;
+ * - `ripeRice(place, out, size, eye, high, px)`: how light a field of ripe rice is, from the shade between its stems (0) to an ear in the light (1); `out` is how far out from the line the place is.
+ */
+export const DRY_ROWS_GLSL = /* glsl */ `
+float dryHash(vec2 at) {
+  return fract(sin(dot(at, vec2(12.9898, 78.233))) * 43758.5453);
+}
+vec2 riceStubble(vec2 place, vec2 eye, float high, float field, float px) {
+  bool along = riceAlong(field);
+  // How far apart in depth one tuft is from the next that is seen behind it.
+  float deep = along ? ${f(RICE.along.rowM / 2)} : ${f(STUBBLE.everyM)};
+  float lean = along ? riceAlongLean(field) : 0.0;
+  float from = (place.y - lean * place.x) / deep;
+  float k = floor(from);
+  // How much of the way to the next one's foot it hides.
+  float reach = min(${f(STUBBLE.tall)} * eye.y / (high * deep), ${f(STUBBLE.most)});
+  float x = place.x - (from - k) * deep / eye.y * eye.x;
+  float cell = along ? ${f(STUBBLE.everyM)} : ${f(RICE.rowM / 2)};
+  float moved = along ? 0.618 * k + ${f(RICE_TUFTS.along.sway[0])} * sin(${f(RICE_TUFTS.along.sway[1])} * x + 2.4 * k) : riceOffset(k * deep, field);
+  float n = floor((x - moved) / cell);
+  float roll = dryHash(vec2(n, k));
+  // Every second row is the weaker, so that the strong ones stay as far apart as the rice's.
+  float weak = step(0.25, fract(0.5 * (along ? k : n)));
+  float wide = ${f(STUBBLE.wide)} * (1.0 - 0.3 * weak);
+  float off = abs(x - moved - (n + 0.5) * cell - 0.2 * (roll - 0.5));
+  float s = (from - k) / (reach * (0.6 + 0.4 * fract(7.0 * roll)));
+  // A little wider at its ragged top; here and there one is missing.
+  float one = clamp((wide * (0.7 + 0.5 * s) - off) / px + 0.5, 0.0, 1.0) * clamp((1.0 - s) * 4.0, 0.0, 1.0) * step(0.1 + 0.25 * weak, fract(31.0 * roll));
+  // Too close to tell apart, they are one line, and then a breath over the ground.
+  float even = 1.4 * ${f(STUBBLE.wide)} / cell * reach;
+  float line = along ? even : mix(clamp((wide - off) / px + 0.5, 0.0, 1.0) * reach * (1.0 - 0.5 * weak), even, smoothstep(0.15, 0.4, px / cell));
+  float each = smoothstep(${pair([STUBBLE.px[1], STUBBLE.px[0]])}, deep * high / (eye.y * px));
+  return vec2(mix(line, one * (1.0 - 0.35 * weak), each), mix(0.78, 0.45 + 0.65 * min(s, 1.0), each));
+}
+float ripeRice(vec2 place, float out0, vec2 size, vec2 eye, float high, float px) {
+  float line = log(out0) * ${f(1 / RIPE_TUFTS.deep)};
+  // How well its ears are seen each for itself.
+  float thick = ${f(RIPE_TUFTS.wide / RIPE_TUFTS.ears)} / px;
+  float fine = smoothstep(${pair([RIPE_TUFTS.earPx[1], RIPE_TUFTS.earPx[0]])}, thick);
+  // How many pixels high a line is.
+  float rise = ${f(RIPE_TUFTS.deep)} * high / px;
+  // Where no tuft stands before it, the shade between the stems.
+  float light = 0.24;
+  // The lines whose tufts reach up before the place, the nearest to the eye last.
+  for (int i = 0; i < ${RIPE_TUFTS.lines}; i++) {
+    float k = floor(line) - float(i);
+    float back = out0 - exp(k * ${f(RIPE_TUFTS.deep)});
+    // At the field's near side stands none before the first.
+    if (place.y - back < uLeveeWidth) continue;
+    // Crowded here and thinned out there (RICE_TUFTS.along), each a little before or behind its line.
+    float x = place.x - back / eye.y * eye.x;
+    x = (x + ${f(RICE_TUFTS.along.sway[0])} * sin(${f(RICE_TUFTS.along.sway[1])} * x + 2.4 * k)) * ${f(1 / RIPE_TUFTS.wide)} + 0.618 * k;
+    float n = floor(x);
+    float roll = dryHash(vec2(n, k));
+    float up = line - k - ${f(RIPE_TUFTS.off)} * fract(29.0 * roll);
+    if (up < 0.0) continue;
+    float tall = mix(${pair(RIPE_TUFTS.tall)}, fract(13.0 * roll));
+    float s = up / tall;
+    // Its ears spring from one foot and fall outwards, the whole of it leaning a little.
+    float u = (x - n - 0.5) * 2.0 - 0.5 * (roll - 0.5) * s;
+    float fan = u / (0.72 + 0.4 * s * s);
+    float ear = (fan * 0.5 + 0.5) * ${f(RIPE_TUFTS.ears)};
+    float own = dryHash(vec2(floor(ear), 7.0 * n + k));
+    float across = abs(fract(ear) - 0.5);
+    float top = tall * (1.0 - ${f(RIPE_TUFTS.bow)} * fan * fan - 0.4 * own * fine);
+    float tip = up / top;
+    if (abs(fan) > 1.0 || tip > 1.0) continue;
+    // Each ends in a point, its edges as soft as a pixel.
+    float ends = min((1.0 - tip) * top * rise, mix(1e3, ((1.0 - tip) * 1.25 - across) * thick + 0.5, fine));
+    // Dark at the foot, and the lighter the nearer to the ear, each ear in the light along its middle.
+    float strand = mix(0.5, 1.0 - 2.0 * across, fine);
+    light = mix(light, mix(0.24, 0.72 + 0.4 * (strand - 0.5) + 0.3 * (own - 0.5) * fine + 0.2 * (roll - 0.5), smoothstep(0.1, 0.75, tip)), clamp(ends, 0.0, 1.0));
+  }
+  return mix(${f(RIPE_TUFTS.even)}, light, smoothstep(${pair([RIPE_TUFTS.px[1], RIPE_TUFTS.px[0]])}, rise));
+}
+`;
+
 const fract = (x: number): number => x - Math.floor(x);
 
 /** `riceOffset` on the CPU. */
@@ -221,12 +325,13 @@ export const riceAlong = (field: number): boolean => fract(field * 23) < RICE.al
 /** `riceAlongLean` on the CPU. */
 export const riceAlongLean = (field: number): number => (fract(field * 37) * 2 - 1) * RICE.along.lean;
 
-/** `riceGrowth` on the CPU. */
-export function riceGrowth(field: number): number {
+/** `riceGrowth` on the CPU, in a season. */
+export function riceGrowth(field: number, season: Season = 'summer'): number {
   const stage = fract(field * RICE.stages);
   if (stage < RICE.openShare) return 0;
   const [least, most] = stage < RICE.openShare + RICE.youngShare ? YOUNG : FULL;
-  return least + (most - least) * fract(field * 29);
+  const { kept, ripe } = SEASON_FIELDS[season];
+  return (least + (most - least) * fract(field * 29)) * kept + ripe;
 }
 
 /** Whether a dry field has a crop in the rice's rows: `rowCrop` on the CPU. */

@@ -1,7 +1,8 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
-import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
+import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SEASON_FIELDS, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
+import type { Season } from '../sim/season';
 import { COAST_PART_SIZE, type CoastPartKind, harbourLights } from '../world/coastFeatures';
 import { farVillageAt, type FarVillage } from '../world/farVillages';
 import type { ChunkDescription } from '../world/generate';
@@ -183,9 +184,9 @@ function screensOf(chunk: ChunkDescription, far: FarVillage | null): Screen[] {
 }
 
 /** Draw the chunk's lamps and lit windows out in the water before them (#305). */
-function writeStrokes(chunk: ChunkDescription, halos: GlowWriter, lamps: readonly { light: LampLight; on: number; x: number; y: number; z: number; w: number }[]): void {
+function writeStrokes(chunk: ChunkDescription, halos: GlowWriter, lamps: readonly { light: LampLight; on: number; x: number; y: number; z: number; w: number }[], season: Season): void {
   const { seed, start, length } = chunk;
-  const waters = watersIn(seed, start - WATER_ASIDE_M, start + length + WATER_ASIDE_M);
+  const waters = watersIn(seed, start - WATER_ASIDE_M, start + length + WATER_ASIDE_M, season);
   if (waters.length === 0) return;
   const far = farVillageAt(seed, start) ?? farVillageAt(seed, start + length);
   // Asked for only once a lamp has water before it.
@@ -281,12 +282,14 @@ function streetPool(x: number, z: number, rows: readonly VendingRow[]): { x: num
   return { ...at, reach: rows.reduce((least, r) => Math.min(least, STREET_POOL.upTo * Math.hypot(...away(r, at.x, at.z))), STREET_POOL.reach as number) };
 }
 
-function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter): void {
+/** All the lights of a chunk, as they fall in a season: dry paddies mirror none. */
+function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter, season: Season): void {
+  const { wet: flooded } = SEASON_FIELDS[season];
   const inWater: { light: LampLight; on: number; x: number; y: number; z: number; w: number }[] = [];
   const streak = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number): void => {
     // The house's own windows are drawn out each for itself.
     if (light !== 'window' || -z > FAR_LIGHTS_M[0]) inWater.push({ light, on: moment, x, y, z, w: 0.6 * w });
-    const water = paddyBefore(chunk, x, z, y);
+    const water = flooded ? paddyBefore(chunk, x, z, y) : null;
     // The dusk's streak passes over into the night's strokes.
     if (water) halos.add(GLOW.streak, light, moment, x, y, z, w, 5 + 0.08 * -z, strength, water, 0, 0, 'dusk');
     const road = water ? null : roadBefore(chunk, x, z, y);
@@ -439,7 +442,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     }
   }
 
-  writeStrokes(chunk, halos, inWater);
+  writeStrokes(chunk, halos, inWater, season);
   for (const write of wet) write();
 
   // The train's own light on the ground beside it, wherever that is ground.
@@ -554,14 +557,19 @@ export const lampLayer: LayerKind<ChunkDescription> = {
         lamps.name = 'street-lamps';
         lamps.count = 0;
         object.add(lamps);
+        const light = (chunk: ChunkDescription): void => {
+          pools.clear();
+          halos.clear();
+          writeLights(chunk, pools, halos, look.season);
+          pools.close(wet);
+          halos.close(wet);
+        };
         return {
           object,
+          // Which paddies a lamp is mirrored in goes by the season.
+          renew: light,
           build(chunk) {
-            pools.clear();
-            halos.clear();
-            writeLights(chunk, pools, halos);
-            pools.close(wet);
-            halos.close(wet);
+            light(chunk);
             let n = 0;
             for (const l of streetLamps(chunk)) {
               if (l.lateral > LAMP_SEEN_M || n >= MAX_STREET) continue;

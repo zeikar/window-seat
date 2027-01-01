@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BLADE_SHAPES, CAMERA_HEIGHT, RICE } from '../../config';
+import { BLADE_SHAPES, CAMERA_HEIGHT, RICE, SEASON_FIELDS } from '../../config';
+import { SEASONS, type Season } from '../../sim/season';
+import { dryCrop } from '../../world/crops';
 import { generateChunk } from '../../world/generate';
 import { biomeWeights } from '../../world/biomes';
-import { RICE_TUFTS, riceAlong, riceAlongLean, riceGrowth, riceOffset } from './riceRows';
+import { WATER_LAMP } from '../waterLamps';
+import { RICE_ROWS_GLSL, RICE_TUFTS, RIPE_TUFTS, STUBBLE, riceAlong, riceAlongLean, riceGrowth, riceOffset, rowCrop } from './riceRows';
 
 describe('the rice rows', () => {
   it('stand far enough apart that a frame moves a row clearly less than half way to the next', () => {
@@ -88,5 +91,66 @@ describe('the rice rows', () => {
     }
     expect(windows).toBeGreaterThan(10);
     expect(all / windows).toBeGreaterThan(0.9);
+  });
+});
+
+describe('the fields by season (#362)', () => {
+  const fields = Array.from({ length: 4000 }, (_, i) => (i + 0.5) / 4000);
+  /** A function of the shader's own text, run as it is written there. */
+  const shader = (name: string, season: Season): ((field: number) => number) => {
+    const from = RICE_ROWS_GLSL.indexOf(`float ${name}(float field) {`);
+    const body = RICE_ROWS_GLSL.slice(RICE_ROWS_GLSL.indexOf('{', from) + 1, RICE_ROWS_GLSL.indexOf('\n}', from)).replaceAll('float ', 'let ');
+    const { kept, ripe, wet, crops } = SEASON_FIELDS[season];
+    const run = new Function('field', 'uFieldSeason', 'fract', 'mix', body) as (...args: unknown[]) => number;
+    return (field) => run(field, { x: kept, y: ripe, z: wet, w: crops }, (x: number) => x - Math.floor(x), (a: number, b: number, t: number) => a + (b - a) * t);
+  };
+
+  it('have grown as far for the lamps and the blades’ table as in the shader, in every season', () => {
+    for (const season of SEASONS) {
+      const growth = shader('riceGrowth', season);
+      for (const field of fields) expect(growth(field), `${season} ${field}`).toBeCloseTo(riceGrowth(field, season), 9);
+    }
+  });
+
+  it('are ripe or cut on dry ground in autumn, all cut in winter, and water with seedlings in spring', () => {
+    for (const field of fields) {
+      const open = riceGrowth(field) === 0;
+      expect(riceGrowth(field, 'autumn')).toBe(open ? 0 : 1);
+      expect(riceGrowth(field, 'winter')).toBe(0);
+      const spring = riceGrowth(field, 'spring');
+      if (open) expect(spring).toBe(0);
+      else expect(spring).toBeGreaterThan(0);
+      // Younger than the youngest of summer's, and so a mirror to the lamps too.
+      expect(spring).toBeLessThanOrEqual(0.1);
+      expect(spring).toBeLessThan(WATER_LAMP.covered);
+    }
+    expect(SEASONS.filter((season) => SEASON_FIELDS[season].wet)).toEqual(['summer', 'spring']);
+    expect(fields.filter((field) => riceGrowth(field, 'autumn') === 0).length / fields.length).toBeCloseTo(RICE.openShare, 1);
+  });
+
+  it('stand on dry ground no taller than the rows their shaders look at for each place', () => {
+    const { tall, off, lines, wide, ears } = RIPE_TUFTS;
+    expect(tall[1] + off).toBeLessThanOrEqual(lines);
+    // Nor does a tuft ever leave bare the line next behind it for good: each is taller than the way there.
+    expect(tall[0]).toBeGreaterThan(1);
+    // One is wider than a frame moves it at 60 km/h and 30 a second, and they stand unevenly, as the tufts of the rows along the line do.
+    expect(wide).toBeGreaterThan(60 / 3.6 / 30);
+    expect(ears).toBeGreaterThan(3);
+    // A tuft of stubble never reaches the foot of the next, so that the rows are dots and not stripes.
+    expect(STUBBLE.most).toBeLessThan(1);
+    expect(2 * STUBBLE.wide).toBeLessThan(RICE.rowM / 2 / 2);
+  });
+
+  it('have their summer crops in summer alone, and lie dug where those stood else', () => {
+    for (const season of SEASONS) {
+      const [rows, sunflowers, fallow] = ['rowCrop', 'sunflowerField', 'fallowField'].map((name) => shader(name, season)) as [(f: number) => number, (f: number) => number, (f: number) => number];
+      for (const field of fields) {
+        const crop = dryCrop(field);
+        const summer = season === 'summer';
+        expect(rows(field) > 0.5, `${season} ${field}`).toBe(summer && rowCrop(field));
+        expect(sunflowers(field)).toBe(summer && crop === 'sunflowers' ? 1 : 0);
+        expect(fallow(field)).toBe(!summer && crop !== 'grass' ? 1 : 0);
+      }
+    }
   });
 });
