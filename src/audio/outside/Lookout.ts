@@ -1,8 +1,9 @@
+import type { Season } from '../../sim/season';
 import { hire } from '../files';
 import type { Hour } from '../stop/insects';
 import type { Song } from './chorus';
 import type { Word } from './OutsideSynth';
-import { HOUR_SONGS } from './tone';
+import { songsAt, type HourSongs } from './tone';
 
 /** What the page asks of outsideWorker.ts: what stands along a stretch of the line (m), or one kind's songs. It answers with the word for the audio thread. */
 export type Job = { readonly seed: number; readonly from: number; readonly to: number } | { readonly seed: number; readonly song: Song };
@@ -19,6 +20,8 @@ export interface LookoutOptions {
   readonly seed: number;
   /** The hour outside. */
   readonly hour: () => Hour;
+  /** The season outside; summer unless given. */
+  readonly season?: () => Season;
   /** Whether it rains: by day, too, the frogs then sing. */
   readonly rains?: () => boolean;
   /** Passes word to the audio thread (../graph.ts). */
@@ -32,7 +35,7 @@ const NOTHING: Transferable[] = [];
 
 /**
  * Looks ahead of the train, so that the audio thread knows in good time what comes: what stands along the line, who sings at the
- * hour that has come, and their songs, each made when it is first wanted. All of it is found out off the page's
+ * hour and in the season that have come, and their songs, each made when it is first wanted. All of it is found out off the page's
  * thread. Where that fails there is nothing to hear outside, and the next look tries anew.
  */
 export class Lookout {
@@ -40,6 +43,8 @@ export class Lookout {
   private from = NaN;
   private to = NaN;
   private hour: Hour | null = null;
+  private season: Season = 'summer';
+  private songs: HourSongs | null = null;
   private wet = false;
   private sea = false;
   /** The songs there are, or that are being made. */
@@ -50,10 +55,13 @@ export class Lookout {
   /** A frame of the ride. Allocates only where there is something new to see. */
   frame(distance: number): void {
     const hour = this.options.hour();
-    const comes = hour !== this.hour;
+    const season = this.options.season?.() ?? 'summer';
+    const comes = hour !== this.hour || season !== this.season;
     if (comes) {
       this.hour = hour;
-      this.options.tell({ hour: HOUR_SONGS[hour] }, NOTHING);
+      this.season = season;
+      this.songs = songsAt(hour, season);
+      this.options.tell({ hour: this.songs }, NOTHING);
     }
     const looks = !(distance >= this.from && distance <= this.to - LOOKS.left);
     if (looks) {
@@ -75,8 +83,8 @@ export class Lookout {
 
   /** Has the songs made that are wanted now. */
   private learn(): void {
-    const wanted = HOUR_SONGS[this.hour!];
-    for (const song of ['cicadas', 'higurashi', 'crickets', 'frogs'] as const) if (wanted[song] > 0 || (song === 'frogs' && this.wet)) this.make(song);
+    const wanted = this.songs!;
+    for (const song of ['cicadas', 'higurashi', 'crickets', 'frogs'] as const) if (wanted[song] > 0 || (song === 'frogs' && this.wet && wanted.called !== 0)) this.make(song);
     if (this.sea) this.make('surf');
   }
 

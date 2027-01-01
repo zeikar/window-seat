@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DAY_STATIONS, QUALITY_AUTO_STORAGE_KEY, QUALITY_STORAGE_KEY } from './config';
 import { readStoredTime, resolveTime, TimeOfDay } from './render/timeOfDay';
+import { readStoredSeason, resolveSeason, SeasonSetting } from './render/seasonSetting';
 import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { resolveSeed } from './seed';
 import { choiceStorage, copyLink, hourParam, placeParam, shareLink, type SharedView } from './share';
+import { SEASONS } from './sim/season';
 import { nextStop, openingStation, stopAt } from './world/line';
 
 const PAGE = 'https://example.org/window-seat/?seed=9&quality=high&utm_source=x#top';
-const VIEW: SharedView = { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'auto' };
+const VIEW: SharedView = { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'auto', season: 'summer' };
 const search = (link: string): string => new URL(link).search;
 
 describe('a link to a place (#255)', () => {
-  it('holds the line, the place, the hour and the weather, and nothing else of the page', () => {
-    expect(shareLink(PAGE, VIEW)).toBe('https://example.org/window-seat/?seed=7&at=5230&time=auto&hour=dusk&weather=auto');
-    expect(shareLink(PAGE, { ...VIEW, time: 'night', weather: 'rain' })).toBe('https://example.org/window-seat/?seed=7&at=5230&time=night&weather=rain');
+  it('holds the line, the place, the hour, the weather and the season, and nothing else of the page', () => {
+    expect(shareLink(PAGE, VIEW)).toBe('https://example.org/window-seat/?seed=7&at=5230&time=auto&hour=dusk&weather=auto&season=summer');
+    expect(shareLink(PAGE, { ...VIEW, time: 'night', weather: 'rain', season: 'winter' })).toBe('https://example.org/window-seat/?seed=7&at=5230&time=night&weather=rain&season=winter');
   });
 
   it('is read back as it was made, whatever the one who opens it has chosen', () => {
@@ -24,6 +26,7 @@ describe('a link to a place (#255)', () => {
     expect(resolveTime(search(link), 'night')).toBe('auto');
     expect(DAY_STATIONS[hourParam(search(link), DAY_STATIONS)!]!.hour).toBe('dusk');
     expect(resolveWeather(search(link), 'rain')).toBe('auto');
+    expect(resolveSeason(search(link), 'winter', SEASONS)).toBe('summer');
   });
 
   it('names no place or hour where it is not one', () => {
@@ -70,14 +73,14 @@ describe('a choice made on a page opened from a link (#335)', () => {
     )!;
     return { location, replaceState, storage, search: () => search(location.href) };
   };
-  const LINK = 'https://example.org/window-seat/?seed=7&at=5230&time=auto&hour=dusk&weather=clear&quality=high#top';
+  const LINK = 'https://example.org/window-seat/?seed=7&at=5230&time=auto&hour=dusk&weather=clear&season=winter&quality=high#top';
 
   it('holds through a reload, where the link’s own won; the seed, the place and what was not touched stay the link’s', () => {
     const page = opened(LINK, { 'window-seat.weather': 'rain' });
     const time = new TimeOfDay({ choice: resolveTime(page.search(), readStoredTime(page.storage)), storage: page.storage, apply: () => {} });
     time.set('night');
     expect(page.replaceState).toHaveBeenLastCalledWith(1, '', expect.anything());
-    expect(page.location.href).toBe('https://example.org/window-seat/?seed=7&at=5230&weather=clear&quality=high#top');
+    expect(page.location.href).toBe('https://example.org/window-seat/?seed=7&at=5230&weather=clear&season=winter&quality=high#top');
     expect(resolveTime(page.search(), readStoredTime(page.storage))).toBe('night');
     // The weather that was not touched is still the link's, over the one kept.
     expect(resolveWeather(page.search(), readStoredWeather(page.storage))).toBe('clear');
@@ -85,10 +88,12 @@ describe('a choice made on a page opened from a link (#335)', () => {
     // Chosen again, the same is a choice too.
     weather.set('clear');
     page.storage.setItem(QUALITY_STORAGE_KEY, 'low');
+    new SeasonSetting({ choice: 'winter', storage: page.storage, apply: () => {} }).set('autumn');
     expect(page.search()).toBe('?seed=7&at=5230');
+    expect(resolveSeason(page.search(), readStoredSeason(page.storage, SEASONS), SEASONS)).toBe('autumn');
     // Nothing left to take out: the browser counts these.
     time.set('day');
-    expect(page.replaceState).toHaveBeenCalledTimes(3);
+    expect(page.replaceState).toHaveBeenCalledTimes(4);
   });
 
   it('leaves the address alone until then, for what is no choice, and for one that can’t be kept', () => {

@@ -12,6 +12,8 @@ import {
   qualityOptionText,
   qualitySection,
   qualityStatus,
+  seasonSection,
+  seasonStatus,
   stepSpeed,
   type IdleTimerOptions,
   timeSection,
@@ -148,6 +150,25 @@ describe('the settings menu', () => {
     section.select('clear');
     expect(calls).toEqual(['clear']);
     expect(weatherStatus('auto')).toBe('Weather: Auto');
+  });
+
+  it('calls the rain snow in winter, and the choice by its own name still (#364)', () => {
+    let winter = false;
+    const section = weatherSection({ choice: 'rain', set: () => {}, cycle: () => {} }, () => winter);
+    const texts = () => section.options.map((o) => section.text(o));
+    expect([texts(), section.options, weatherStatus('rain', winter)]).toEqual([['Auto', 'Clear', 'Rain'], ['auto', 'clear', 'rain'], 'Weather: Rain']);
+    winter = true;
+    expect([texts(), section.options, weatherStatus('rain', winter), weatherStatus('clear', winter)]).toEqual([['Auto', 'Clear', 'Snow'], ['auto', 'clear', 'rain'], 'Weather: Snow', 'Weather: Clear']);
+  });
+
+  it('builds the season section over the season control, of what is offered alone (#364)', () => {
+    const calls: string[] = [];
+    const section = seasonSection({ choice: 'autumn', offered: ['summer', 'autumn'], set: (next) => calls.push(next) });
+    expect([section.id, section.heading, section.current(), section.across]).toEqual(['season', 'Season', 'autumn', 3]);
+    expect(section.options.map((o) => [o, section.text(o)])).toEqual([['summer', 'Summer'], ['autumn', 'Autumn']]);
+    section.select('summer');
+    expect(calls).toEqual(['summer']);
+    expect(seasonStatus('spring')).toBe('Season: Spring');
   });
 
   it('builds the sound section over the sound control, off and the volumes in one row, and says whether the sound is on', () => {

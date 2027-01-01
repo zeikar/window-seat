@@ -4,7 +4,9 @@
 
 import { LOOP_TRACK_SPACING_M } from '../../config';
 import { smoothstep } from '../dsp';
-import type { Hour } from '../stop/insects';
+import type { Season } from '../../sim/season';
+import { LIFE } from '../../sim/seasonLife';
+import { singsAs, type Hour } from '../stop/insects';
 
 /** Sound goes this far in a second (m). */
 export const SOUND_MPS = 343;
@@ -206,21 +208,36 @@ export const SEA = { every: 48, level: 0.34, falls: 0.5, halfAt: 9 } as const;
 /** The hour or the land changes: its singers come and go this slowly (a time constant, s). */
 export const CHORUS_COMES_S = 1.6;
 
-/** How much each kind of singer sings (0–1). */
+/** How much each kind of singer sings: 1 is a summer night's or day's whole chorus. */
 export interface HourSongs {
   readonly frogs: number;
   readonly cicadas: number;
   readonly higurashi: number;
   readonly crickets: number;
+  /** How many of summer's frogs there are for the rain to call out; all of them unless given. */
+  readonly called?: number;
 }
 
-/** Who sings along the line at each hour, as at its stations (../stop/insects.ts); the frogs by night. */
+/** Who sings along the line at each hour of summer, as at its stations (../stop/insects.ts); the frogs by night. */
 export const HOUR_SONGS: Readonly<Record<Hour, HourSongs>> = {
   day: { frogs: 0, cicadas: 1, higurashi: 0, crickets: 0 },
   golden: { frogs: 0, cicadas: 0, higurashi: 1, crickets: 0 },
   dusk: { frogs: 0, cicadas: 0, higurashi: 0.5, crickets: 0.8 },
   night: { frogs: 1, cicadas: 0, higurashi: 0, crickets: 1 },
 };
+
+/** And at each hour of a season: as many of summer's as it has (sim/seasonLife.ts, #365). */
+export function songsAt(hour: Hour, season: Season): HourSongs {
+  if (season === 'summer') return HOUR_SONGS[hour];
+  const { frogs, cicadas, higurashi, crickets } = HOUR_SONGS[singsAs(hour, season)];
+  return {
+    frogs: frogs * LIFE.frogs[season],
+    cicadas: cicadas * LIFE.cicadas[season],
+    higurashi: higurashi * LIFE.higurashi[season],
+    crickets: crickets * LIFE.crickets[season],
+    called: LIFE.frogs[season],
+  };
+}
 
 /**
  * The frogs of the paddies round a station by night, as the doors stand open (../stop/stage.ts):

@@ -2,6 +2,7 @@ import type { InstancedMesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIREWORKS } from '../config';
 import { GOLDEN_HOUR, NIGHT, RAINY_NIGHT, type Palette } from '../palette';
+import { SEASONS } from '../sim/season';
 import { showNear, type FireworkShow } from '../world/fireworks';
 import { shoreLateral } from '../world/coast';
 import { landUseAt } from '../world/landuse';
@@ -32,6 +33,19 @@ describe('Fireworks', () => {
     for (let t = 0; t < 30; t += 0.5) {
       fire.update(nowhere, t);
       expect(fire.drawn).toBe(0);
+    }
+  });
+
+  it('draws one in summer alone (#365)', () => {
+    const show = showNear(SEED, 4000, 3000)!;
+    for (const season of SEASONS) {
+      const fire = new Fireworks(createLook(NIGHT, season), SEED);
+      let drawn = 0;
+      for (let t = 0; t < 30; t += 0.5) {
+        fire.update(show.x, t);
+        drawn += fire.drawn;
+      }
+      expect(drawn > 0, season).toBe(season === 'summer');
     }
   });
 

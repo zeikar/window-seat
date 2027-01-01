@@ -1,0 +1,120 @@
+import { expect, test, type Page } from '@playwright/test';
+import { RENDER_WAIT } from './timing';
+import { COUNTS_VIEWPORT, SMALL_VIEWPORT, watchProblems } from './views';
+
+// The season as a rider chooses it (#364). `?seasons=` offers it here, as the live page does once more than one is ready.
+
+test.use({ viewport: SMALL_VIEWPORT });
+
+const ready = (page: Page) => page.waitForFunction(() => (window.__windowSeat?.frames ?? 0) > 1, null, RENDER_WAIT);
+/** In the open, out of any tunnel: where that hides the view nothing need be covered. */
+const RIDE = './?seed=7&at=7000&time=day&weather=clear&quality=low';
+
+const now = (page: Page) => page.evaluate(() => ({ season: window.__windowSeat!.season, kept: localStorage.getItem('window-seat.season'), named: new URLSearchParams(location.search).get('season') }));
+
+test('with one season ready the menu has none to choose, and with two just those', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto('./?seed=7&freeze=500');
+  await ready(page);
+  await expect(page.locator('#settings-weather-heading')).toHaveCount(1);
+  await expect(page.locator('#settings-season-heading')).toHaveCount(0);
+  await expect(page.locator('#settings-button')).not.toHaveAttribute('title', /Season/);
+  await page.goto('./?seed=7&freeze=500&seasons=winter,summer');
+  await ready(page);
+  const items = page.locator('[id^="settings-season-"][role="menuitemradio"]');
+  await expect(items).toHaveText(['Summer', 'Winter']);
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', /Season: Summer/);
+  expect(problems).toEqual([]);
+});
+
+test('it is chosen by the arrows, said, and kept; a link opens in its own, and in winter the rain is called snow', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto(`${RIDE}&season=summer&seasons=summer,winter`);
+  await ready(page);
+  // Paused, each comes at once.
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
+  await expect(page.locator('#settings-weather-rain')).toHaveText('Rain');
+  await page.locator('#settings-button').evaluate((el) => (el as HTMLElement).click());
+  const winter = page.locator('#settings-season-winter');
+  await page.keyboard.press('End');
+  for (let i = 0; i < 20 && !(await winter.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('ArrowUp');
+  await expect(winter).toBeFocused();
+  await page.keyboard.press('Enter');
+  // The address's own gives way to what the rider chose, or a reload would bring it back.
+  await expect.poll(() => now(page)).toEqual({ season: 'winter', kept: 'winter', named: null });
+  await expect(winter).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#settings-season-summer')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#settings-weather-rain')).toHaveText('Snow');
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', /Season: Winter/);
+
+  await page.reload();
+  await ready(page);
+  expect(await now(page)).toEqual({ season: 'winter', kept: 'winter', named: null });
+  expect(await page.evaluate(() => document.documentElement.dataset.season)).toBe('winter');
+  // Another's link wins for that visit, and changes nothing of the rider's own.
+  await page.goto(`${RIDE}&season=summer&seasons=summer,winter`);
+  await ready(page);
+  expect(await now(page)).toEqual({ season: 'summer', kept: 'winter', named: 'summer' });
+  expect(problems).toEqual([]);
+});
+
+for (const quality of ['low', 'high'] as const)
+  test(`no frame is of two seasons as another comes, at ${quality}`, async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.setViewportSize(COUNTS_VIEWPORT);
+    await page.goto(`${RIDE.replace('quality=low', `quality=${quality}`)}&seasons=summer,autumn`);
+    await ready(page);
+    await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+    // What each frame has, after all that is done in it: the page's own first, then this.
+    const seen = await page.evaluate(
+      () =>
+        new Promise<{ season: string; cover: number; drawn: number }[]>((resolve) => {
+          const first = document.getElementById('first')!;
+          const frames: { season: string; cover: number; drawn: number }[] = [];
+          const look = (): void => {
+            const { season, frames: drawn } = window.__windowSeat!;
+            frames.push({ season, drawn, cover: 'gone' in first.dataset ? 0 : Number(getComputedStyle(first).opacity) });
+            if (season === 'autumn' && 'gone' in first.dataset) resolve(frames);
+            else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+          document.getElementById('settings-season-autumn')!.click();
+        }),
+    );
+    const turned = seen.findIndex(({ season }) => season === 'autumn');
+    expect(turned).toBeGreaterThan(0);
+    // It came while all was covered, and was drawn before anything of it is seen.
+    expect(seen[turned]!.cover).toBe(1);
+    const shown = seen.slice(turned).find(({ cover }) => cover < 1)!;
+    expect(shown.drawn).toBeGreaterThan(seen[turned - 1]!.drawn);
+    // And once more: the first of its frames is the slow one, and would take the veil's way out with it.
+    expect(new Set(seen.slice(turned).filter(({ cover }) => cover === 1).map(({ drawn }) => drawn)).size).toBeGreaterThan(1);
+    expect(seen.slice(0, turned).every(({ season }) => season === 'summer')).toBe(true);
+    expect(seen.slice(turned).every(({ season }) => season === 'autumn')).toBe(true);
+    expect(problems).toEqual([]);
+  });
+
+test('paused or under reduced motion another season is there at once', async ({ page }) => {
+  const problems = watchProblems(page);
+  const choose = (season: string) =>
+    page.evaluate((to) => {
+      document.getElementById(`settings-season-${to}`)!.click();
+      return { season: window.__windowSeat!.season, covered: !('gone' in document.getElementById('first')!.dataset) };
+    }, season);
+  await page.goto(`${RIDE}&seasons=summer,autumn,winter`);
+  await ready(page);
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  // Paused on its way, it comes over to its end all the same.
+  expect(await choose('winter')).toEqual({ season: 'summer', covered: true });
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  expect(await page.evaluate(() => [window.__windowSeat!.season, window.__windowSeat!.paused])).toEqual(['winter', true]);
+  expect(await choose('autumn')).toEqual({ season: 'autumn', covered: false });
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(false);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.motion.reduced)).toBe(true);
+  expect(await choose('winter')).toEqual({ season: 'winter', covered: false });
+  expect(problems).toEqual([]);
+});

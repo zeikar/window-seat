@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { Season } from '../../sim/season';
+import { LIFE } from '../../sim/seasonLife';
 import { nextStop } from '../../world/line';
 import { paddiesRound } from '../outside/distant';
 import { OPEN, openDoor, SHUT, shutDoor } from './doors';
 import { insects, type Hour } from './insects';
-import { STOP_RATE } from './kit';
+import { Filter, STOP_RATE, through } from './kit';
 import { hasMelody, MELODY_MAX_S, melodyOf } from './melody';
 import { makeStop, type Placer, type Stereo } from './stage';
 
@@ -148,6 +150,28 @@ describe('a stop in its place', () => {
     const [day, golden, dusk, night] = (['day', 'golden', 'dusk', 'night'] as const).map((hour) => insects(hour, 5).map(({ sound }) => sound));
     expect(dusk!.slice(0, 4)).toEqual(night);
     for (const sound of day!) expect([...golden!, ...dusk!].some((other) => other.every((x, i) => x === sound[i]))).toBe(false);
+  }, 20_000);
+
+  it('has those of them the season has: none in winter, whose open air is a little duller, and more crickets in autumn (#365)', () => {
+    const hours = ['day', 'golden', 'dusk', 'night'] as const;
+    const singers = (season: Season): number[] => hours.map((hour) => insects(hour, 5, season).length);
+    expect([singers('autumn'), singers('winter'), singers('spring')]).toEqual([[0, 4, 4, 4], [0, 0, 0, 0], [0, 0, 4, 4]]);
+    const [summer, autumn] = (['summer', 'autumn'] as const).map((season) => insects('night', 5, season));
+    expect(autumn!.map(({ sound }) => sound)).toEqual(summer!.map(({ sound }) => sound));
+    for (const [i, { level }] of autumn!.entries()) expect(level).toBeCloseTo(summer![i]!.level * LIFE.crickets.autumn, 9);
+    const wet = stops(SEED, 20).find((stop) => paddiesRound(SEED, stop).length > 0)!;
+    const at = (season: Season) => makeStop({ ...request, stop: wet, hour: 'night', season, opening: true }, placer);
+    const [winter, spring, fall] = [at('winter'), at('spring'), at('autumn')];
+    expect([winter.overcast, fall.overcast, spring.overcast !== undefined]).toEqual([undefined, undefined, true]);
+    const power = (x: Float32Array): number => x.reduce((sum, v) => sum + v * v, 0);
+    expect(power(winter.outside[0])).toBeGreaterThan(0);
+    // By day autumn has the same air, and nobody in it either.
+    const air = makeStop({ ...request, stop: wet, season: 'autumn', opening: true }, placer).outside[0];
+    const high = (x: Float32Array): number => power(through(x.slice(), [new Filter('high', 1500)]));
+    expect(10 * Math.log10(power(winter.outside[0]) / power(air))).toBeGreaterThan(-4);
+    expect(10 * Math.log10(high(winter.outside[0]) / high(air))).toBeLessThan(-6);
+    // The doors, the chime and all else are the same.
+    expect(winter.shut).toEqual(spring.shut);
   }, 20_000);
 
   it('has the frogs of the paddies round it by night, from where they lie, and none where there are no paddies', () => {

@@ -1,5 +1,7 @@
 import { FIREWORKS } from '../config';
 import { hash } from '../sim/random';
+import type { Season } from '../sim/season';
+import { LIFE } from '../sim/seasonLife';
 import { showNear, volley, volleysAt, type FireworkShow, type Shell } from '../world/fireworks';
 import { featuresIn } from '../world/line';
 import { Noise } from './dsp';
@@ -58,6 +60,8 @@ export interface HeardFireworksOptions {
   readonly time: () => number;
   /** How far they are to be seen under this sky (0–1): world/fireworks.ts, shownUnder. */
   readonly shown: () => number;
+  /** The season outside; summer unless given. */
+  readonly season?: () => Season;
   /** Whether they go up calmly, under reduced motion. */
   readonly calm: () => boolean;
 }
@@ -71,6 +75,7 @@ export class HeardFireworks {
   private tunnels: readonly { readonly start: number; readonly end: number }[] = [];
   /** Until when the shells have been seen to open (s of the ride's time). */
   private seen = NaN;
+  private season: Season = 'summer';
   private playing: AudioBufferSourceNode[] = [];
 
   constructor(private readonly context: BaseAudioContext, into: AudioNode, private readonly options: HeardFireworksOptions) {
@@ -81,11 +86,17 @@ export class HeardFireworks {
   /** A frame of the ride. Allocates only as a shell opens. */
   frame(distance: number): void {
     const { seed, time, shown, calm } = this.options;
+    const season = this.options.season?.() ?? 'summer';
+    if (season !== this.season) {
+      this.season = season;
+      // What is laid out ahead is of a show that is gone.
+      this.hush();
+    }
     const now = time();
     const from = this.seen;
     if (now - from >= 0 && now - from < LISTENS_S) return;
     this.seen = now;
-    if (!(now - from >= 0 && now - from < JUMP_S) || shown() < SHOWN) return;
+    if (!(now - from >= 0 && now - from < JUMP_S) || shown() * LIFE.fireworks[season] < SHOWN) return;
     if (!(Math.abs(distance - this.lookedAt) < 100)) {
       this.lookedAt = distance;
       this.show = showNear(seed, distance, heardM);

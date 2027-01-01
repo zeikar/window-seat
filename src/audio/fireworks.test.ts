@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Season } from '../sim/season';
 import { showNear, volley } from '../world/fireworks';
 import { HeardFireworks, thump } from './fireworks';
 import { SOUND_MPS } from './outside/tone';
@@ -42,11 +43,13 @@ describe('a thump from far off', () => {
 
 describe('HeardFireworks', () => {
   const show = showNear(SEED, 4000, 3000)!;
-  const heard = (shown: number, distance = show.x): { fire: HeardFireworks; run: (from: number, to: number) => void } => {
+  const heard = (shown: number, distance = show.x): { fire: HeardFireworks; outside: { season: Season }; run: (from: number, to: number) => void } => {
     let time = 0;
-    const fire = new HeardFireworks(clock as unknown as BaseAudioContext, {} as AudioNode, { seed: SEED, time: () => time, shown: () => shown, calm: () => false });
+    const outside: { season: Season } = { season: 'summer' };
+    const fire = new HeardFireworks(clock as unknown as BaseAudioContext, {} as AudioNode, { seed: SEED, time: () => time, shown: () => shown, season: () => outside.season, calm: () => false });
     return {
       fire,
+      outside,
       run: (from, to) => {
         for (time = from; time < to; time += 1 / 60) {
           clock.currentTime = time;
@@ -79,5 +82,21 @@ describe('HeardFireworks', () => {
     expect(starts.length).toBeGreaterThan(0);
     fire.hush();
     expect(stop).toHaveBeenCalled();
+  });
+
+  it('hears none out of their season, nor those on their way as another comes (#365)', () => {
+    const { outside, run } = heard(1);
+    outside.season = 'winter';
+    run(10, 40);
+    expect(starts).toEqual([]);
+    outside.season = 'summer';
+    run(40, 60);
+    const before = starts.length;
+    expect(before).toBeGreaterThan(0);
+    expect(stop).not.toHaveBeenCalled();
+    outside.season = 'autumn';
+    run(60, 90);
+    expect(starts).toHaveLength(before);
+    expect(stop).toHaveBeenCalledTimes(before);
   });
 });

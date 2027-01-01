@@ -788,6 +788,8 @@ export const UI_FIRST_SHOWING_MS = 6000;
 export const UI_SAID_MS = 2000;
 /** The words on the first paint's sky give way to the picture over this long (ms). */
 export const FIRST_PAINT_FADE_MS = 900;
+/** And where another season comes over under it, it covers the picture, and gives way again, over this long (ms). */
+export const SEASON_VEIL_MS = 450;
 /** A browser that has taken the graphics context away has this long (ms) to give it back before the page says so. */
 export const CONTEXT_LOST_WORDS_MS = 4000;
 

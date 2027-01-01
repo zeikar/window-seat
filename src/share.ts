@@ -2,13 +2,15 @@ import { QUALITY_PARAM, QUALITY_STORAGE_KEY } from './config';
 import type { QualityStorage } from './render/quality';
 import type { TimeChoice } from './render/timeOfDay';
 import { HOUR_PARAM, TIME_PARAM, TIME_STORAGE_KEY } from './render/timeOfDay';
+import { SEASON_PARAM, SEASON_STORAGE_KEY } from './render/seasonSetting';
 import { WEATHER_PARAM, WEATHER_STORAGE_KEY } from './render/weatherSetting';
 import { SEED_PARAM, type SeedHistory, type SeedLocation } from './seed';
+import type { SeasonChoice } from './sim/season';
 import type { WeatherChoice } from './sim/Weather';
 
 /*
  * A link that begins the ride at a place (#255): the line's seed, the distance along it, and what the rider sees by,
- * the hour and the weather. The ride goes on from there as any other. Nothing is kept anywhere but in the link.
+ * the hour, the weather and the season. The ride goes on from there as any other. Nothing is kept anywhere but in the link.
  */
 
 /** The URL parameter that holds where along the line the ride begins (m). */
@@ -40,10 +42,12 @@ export interface SharedView {
   /** The hour it is, while the day passes. */
   readonly hour: string;
   readonly weather: WeatherChoice;
+  /** Summer is named as well: whoever opens the link may have chosen another. */
+  readonly season: SeasonChoice;
 }
 
 /** The link to a view, on the page at `href`: only what the view needs, and none of the page's other parameters. */
-export function shareLink(href: string, { seed, distance, time, hour, weather }: SharedView): string {
+export function shareLink(href: string, { seed, distance, time, hour, weather, season }: SharedView): string {
   const url = new URL(href);
   url.search = '';
   url.hash = '';
@@ -52,6 +56,7 @@ export function shareLink(href: string, { seed, distance, time, hour, weather }:
   url.searchParams.set(TIME_PARAM, time);
   if (time === 'auto') url.searchParams.set(HOUR_PARAM, hour);
   url.searchParams.set(WEATHER_PARAM, weather);
+  url.searchParams.set(SEASON_PARAM, season);
   return url.href;
 }
 
@@ -70,6 +75,7 @@ export async function copyLink(link: string, page: Pick<Window, 'navigator' | 'h
 const NAMED_IN_ADDRESS: Readonly<Record<string, readonly string[]>> = {
   [TIME_STORAGE_KEY]: [TIME_PARAM, HOUR_PARAM],
   [WEATHER_STORAGE_KEY]: [WEATHER_PARAM],
+  [SEASON_STORAGE_KEY]: [SEASON_PARAM],
   [QUALITY_STORAGE_KEY]: [QUALITY_PARAM],
 };
 
