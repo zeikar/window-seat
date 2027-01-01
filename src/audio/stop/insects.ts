@@ -1,9 +1,11 @@
 import { createRandom, type Random } from '../../sim/random';
+import type { Season } from '../../sim/season';
+import { LIFE } from '../../sim/seasonLife';
 import { Filter, looped, samples, silence, smoothstep, STOP_RATE, TAU, through, type Samples } from './kit';
 
 /*
  * What sings by a country station: the cicadas of a summer afternoon, the higurashi of its golden hour,
- * and the crickets of the dusk and the night. Their pitches, paces and shapes were measured from recordings, of which nothing is kept.
+ * and the crickets of the dusk and the night; in another season those of them it has (sim/seasonLife.ts). Their pitches, paces and shapes were measured from recordings, of which nothing is kept.
  */
 
 /** The hours by the names the passing day has for them (config.ts, DAY_STATIONS). */
@@ -21,7 +23,11 @@ export interface Singer {
 export const SONG_S = 14;
 const LAP_S = 1.2;
 
-export function insects(hour: Hour, variation: number): Singer[] {
+/** The hour whose singers an hour of a season has: the crickets of autumn do not wait for the dusk. */
+export const singsAs = (hour: Hour, season: Season): Hour => (season === 'autumn' && hour === 'golden' ? 'dusk' : hour);
+
+export function insects(at: Hour, variation: number, season: Season = 'summer'): Singer[] {
+  const hour = singsAs(at, season);
   const random = createRandom((variation ^ (hour === 'day' ? 0x1b873593 : 0x2c1b3c6d)) >>> 0);
   const song = (sing: (out: Samples, random: Random) => void): Samples => {
     const out = silence(SONG_S + LAP_S);
@@ -29,28 +35,19 @@ export function insects(hour: Hour, variation: number): Singer[] {
     return looped(out, LAP_S);
   };
   const side = random.next() < 0.5 ? -1 : 1;
-  if (hour === 'day') {
-    return [
-      { sound: song(fryer), along: side * 9, out: 11, level: 0.5 },
-      { sound: song(fryer), along: side * -16, out: 14, level: 0.42 },
-      { sound: song(tsukutsuku), along: side * -7, out: 9, level: 0.5 },
-    ];
-  }
-  if (hour === 'golden') {
-    return [
-      { sound: song(eveningCicada), along: side * -14, out: 22, level: 0.5 },
-      { sound: song(eveningCicada), along: side * 24, out: 30, level: 0.5 },
-      { sound: song(eveningCicada), along: side * -45, out: 50, level: 0.5 },
-    ];
-  }
+  /** One of a kind, as loud as the season has them, or none. */
+  const one = (kind: 'cicadas' | 'higurashi' | 'crickets', sing: (out: Samples, random: Random) => void, along: number, out: number, level: number): Singer[] =>
+    LIFE[kind][season] > 0 ? [{ sound: song(sing), along: side * along, out, level: level * LIFE[kind][season] }] : [];
+  if (hour === 'day') return [...one('cicadas', fryer, 9, 11, 0.5), ...one('cicadas', fryer, -16, 14, 0.42), ...one('cicadas', tsukutsuku, -7, 9, 0.5)];
+  if (hour === 'golden') return [...one('higurashi', eveningCicada, -14, 22, 0.5), ...one('higurashi', eveningCicada, 24, 30, 0.5), ...one('higurashi', eveningCicada, -45, 50, 0.5)];
   const crickets = [
-    { sound: song(pineCricket), along: side * 8, out: 8, level: 0.62 },
-    { sound: song(pineCricket), along: side * -12, out: 10, level: 0.5 },
-    { sound: song(fieldCricket), along: side * -5, out: 6, level: 0.5 },
-    { sound: song(evenCricket), along: side * 3, out: 16, level: 0.24 },
+    ...one('crickets', pineCricket, 8, 8, 0.62),
+    ...one('crickets', pineCricket, -12, 10, 0.5),
+    ...one('crickets', fieldCricket, -5, 6, 0.5),
+    ...one('crickets', evenCricket, 3, 16, 0.24),
   ];
   // At dusk one of the higurashi is still up in the wood; by night there are only the crickets.
-  return hour === 'dusk' ? [...crickets, { sound: song(eveningCicada), along: side * -22, out: 40, level: 0.5 }] : crickets;
+  return hour === 'dusk' ? [...crickets, ...one('higurashi', eveningCicada, -22, 40, 0.5)] : crickets;
 }
 
 /** Aburazemi, the large brown cicada: fat frying, all day long, round 4.6 kHz. */

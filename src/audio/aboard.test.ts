@@ -3,7 +3,8 @@ import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
 import { FEATURE_ID_STRIDE, nextStop, openingStation, type DoorSide, type StationFeature } from '../world/line';
 import { meetingAt, MeetingWatch, openingDwell } from '../world/meetings';
 import { Ride } from '../sim/Ride';
-import { aboard } from './aboard';
+import type { Season } from '../sim/season';
+import { aboard, heardWeather } from './aboard';
 import type { SoundGraph } from './graph';
 import type { Job as OutsideJob } from './outside/Lookout';
 import type { Word } from './outside/OutsideSynth';
@@ -123,6 +124,18 @@ function riding({ station, from = -400, first = openingStation(SEED), reduced = 
   };
   return { ride, crew, run, words, motion, graph };
 }
+
+describe('the weather as it is heard (#365)', () => {
+  it('has no rain and no wet in winter, under the same sky, and is the weather itself in every other season', () => {
+    const weather = { overcast: 1, rain: 0.8, wet: 0.6, opening: 0.2, tear: 0.4 };
+    let season: Season = 'winter';
+    const heard = heardWeather(weather, () => season);
+    expect({ ...heard }).toEqual({ ...weather, rain: 0, wet: 0 });
+    for (season of ['summer', 'autumn', 'spring'] as const) expect({ ...heard }).toEqual(weather);
+    weather.rain = 0.3;
+    expect(heard.rain).toBe(0.3);
+  });
+});
 
 describe('the guard and the station together', () => {
   it('take turns: from the opening through five stops nothing said, sung or rung falls on another', () => {

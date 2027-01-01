@@ -4,6 +4,7 @@ import { Ride } from '../../sim/Ride';
 import { nextStop, openingStation } from '../../world/line';
 import { silence } from './kit';
 import { hasMelody } from './melody';
+import type { Season } from '../../sim/season';
 import type { Hour } from './insects';
 import type { StopRequest, StopSounds, Stereo } from './stage';
 import { Stops } from './Stops';
@@ -89,7 +90,7 @@ function aboard({ late = false } = {}) {
   clock.currentTime = 100;
   const requests: StopRequest[] = [];
   const waiting: (() => void)[] = [];
-  const outside: { hour: Hour; through: boolean } = { hour: 'day', through: false };
+  const outside: { hour: Hour; season: Season; through: boolean } = { hour: 'day', season: 'summer', through: false };
   const first = openingStation(SEED);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), startAt: first });
   const stops = new Stops({
@@ -99,6 +100,7 @@ function aboard({ late = false } = {}) {
     dwell: STATION_DWELL_S,
     openingDwell: OPENING_DWELL_S,
     hour: () => outside.hour,
+    season: () => outside.season,
     runsThrough: () => outside.through,
     maker: {
       make: (request, done) => {
@@ -292,6 +294,16 @@ describe('the sounds of a stop, against the ride', () => {
     run(() => ride.state === 'RUNNING');
     expect(requests.at(-1)!.hour).toBe('dusk');
     expect(wrong).toEqual([]);
+  });
+
+  it('are made anew when another season comes, as for another hour (#365)', () => {
+    const { ride, run, seconds, outside, requests } = aboard();
+    run(() => ride.state === 'RUNNING');
+    const { station } = requests.at(-1)!;
+    seconds(5);
+    outside.season = 'winter';
+    seconds(5);
+    expect(requests.filter((r) => r.station === station).map((r) => r.season)).toEqual(['summer', 'winter']);
   });
 
   it('change only the insects over when another hour comes while the train stands, and cut and repeat nothing (#346)', () => {

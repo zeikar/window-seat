@@ -304,12 +304,13 @@ const sound = new SoundSetting({
     return new AudioContext();
   },
   load: async (lost) => {
-    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
+    const [{ RideSound }, { aboard, heardWeather }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
     const fireworks = { time: () => world.time, shown: () => shownUnder(hour.starsNow), calm: () => motion.reduced };
+    const heard = heardWeather(weather, () => look.season);
     const hourNow = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, season: () => look.season, meeting, weather, fireworks, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather: heard, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, season: () => look.season, meeting, weather: heard, fireworks, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;

@@ -1,5 +1,7 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Points, Sphere } from 'three';
 import { BIRDS, CAMERA_ACROSS_AISLE, TRAVEL_SCREEN_X, VIEW_HALF_WIDTH_TAN } from '../config';
+import type { Season } from '../sim/season';
+import { LIFE } from '../sim/seasonLife';
 import { birdState, isOut, placeBird, sightingsOf, wireHeightAt, type Bird, type Sighting } from '../world/birds';
 import { birdShapes, HUNCHED, type BirdShape } from './birdShapes';
 import type { LayerContext } from './ChunkBuilder';
@@ -25,7 +27,7 @@ interface Kept {
   readonly sighting: Sighting;
   /** Each bird's height over its own: a wire's under it. */
   readonly lift: Float64Array;
-  /** Whether it is out: it changes only out of sight. */
+  /** Whether it is out: it changes only out of sight, and with the season. */
   out: boolean;
   /** Whether they sit hunched against the rain: that too. */
   hunched: boolean;
@@ -51,12 +53,14 @@ export class Birds {
   private kept: Kept[] = [];
   private first = NaN;
   private last = NaN;
+  private season: Season;
   private density = 1;
   private vertices = 0;
   private indices = 0;
 
   constructor({ look, kit }: Pick<LayerContext, 'look' | 'kit'>, private readonly seed: number, density = 1) {
     this.look = look;
+    this.season = look.season;
     this.density = density;
     this.object.name = 'birds';
     const g = new BufferGeometry();
@@ -98,6 +102,10 @@ export class Birds {
     if (first !== this.first || last !== this.last) this.make(first, last);
     this.vertices = this.indices = 0;
     const lampsOn = this.look.uniforms.uLampsOn.value;
+    const { season } = this.look;
+    // Another season comes all at once, in sight or not (LiveSeason.ts).
+    const turned = season !== this.season;
+    this.season = season;
     let x0 = Infinity;
     let x1 = -Infinity;
     let l0 = Infinity;
@@ -106,8 +114,8 @@ export class Birds {
       const k = this.kept[i]!;
       const s = k.sighting;
       const seen = Math.abs(s.at - distance) < s.reach + (s.lateral + CAMERA_ACROSS_AISLE) * VIEW_HALF_WIDTH_TAN;
-      if (k.fresh || !seen) {
-        k.out = isOut(s, lampsOn, this.rain);
+      if (k.fresh || !seen || turned) {
+        k.out = LIFE[s.kind][season] > 0 && isOut(s, lampsOn, this.rain);
         k.hunched = this.rain > BIRDS.shelter.rain;
       }
       k.fresh = false;

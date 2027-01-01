@@ -1,18 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Season } from '../../sim/season';
+import { LIFE } from '../../sim/seasonLife';
 import type { Hour } from '../stop/insects';
 import { Lookout, type Job, type OutsideWorker } from './Lookout';
 import type { Word } from './OutsideSynth';
 import { NOWHERE } from './scenery';
 import { sceneryBetween } from './survey';
-import { HOUR_SONGS } from './tone';
+import { HOUR_SONGS, songsAt } from './tone';
 
 function lookout() {
   const hired: (OutsideWorker & { jobs: Job[]; terminate: ReturnType<typeof vi.fn> })[] = [];
   const words: [Word, Transferable[]][] = [];
-  const outside: { hour: Hour; rains: boolean } = { hour: 'night', rains: false };
+  const outside: { hour: Hour; season: Season; rains: boolean } = { hour: 'night', season: 'summer', rains: false };
   const look = new Lookout({
     seed: 7,
     hour: () => outside.hour,
+    season: () => outside.season,
     rains: () => outside.rains,
     tell: (word, transfer) => void words.push([word, transfer]),
     hire: () => {
@@ -79,6 +82,36 @@ describe('the lookout', () => {
     outside.rains = true;
     look.frame(1003);
     expect(songs()).toHaveLength(2);
+  });
+
+  it('tells of another season as of another hour, and has nothing made that it has not (#365)', () => {
+    const { look, words, outside, songs } = lookout();
+    outside.season = 'winter';
+    outside.rains = true;
+    for (const [i, hour] of (['day', 'golden', 'dusk', 'night'] as const).entries()) {
+      outside.hour = hour;
+      look.frame(1000 + i);
+      look.frame(1000 + i);
+    }
+    expect(words.map(([word]) => word)).toEqual(Array(4).fill({ hour: { frogs: 0, cicadas: 0, higurashi: 0, crickets: 0, called: 0 } }));
+    expect(songs()).toEqual([]);
+    outside.season = 'autumn';
+    look.frame(1010);
+    expect(songs()).toEqual(['crickets']);
+    outside.season = 'summer';
+    look.frame(1011);
+    // Summer's are the very ones they were.
+    expect(words.at(-1)![0].hour).toBe(HOUR_SONGS.night);
+    expect(songs()).toEqual(['crickets', 'frogs']);
+  });
+
+  it('has more crickets in autumn, from the golden hour on, and a few in spring, among its frogs (#365)', () => {
+    for (const hour of ['day', 'golden', 'dusk', 'night'] as const) expect(songsAt(hour, 'summer')).toBe(HOUR_SONGS[hour]);
+    expect(songsAt('night', 'autumn')).toMatchObject({ frogs: 0, crickets: LIFE.crickets.autumn });
+    expect(songsAt('golden', 'autumn')).toEqual(songsAt('dusk', 'autumn'));
+    expect(songsAt('golden', 'autumn').crickets).toBeGreaterThan(0);
+    expect(songsAt('night', 'spring')).toMatchObject({ frogs: 1, crickets: LIFE.crickets.spring, called: 1 });
+    expect(songsAt('golden', 'spring')).toMatchObject({ cicadas: 0, higurashi: 0, crickets: 0 });
   });
 
   it('hands on what it hears as it is, the songs without a copy', () => {
