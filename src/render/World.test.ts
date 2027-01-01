@@ -18,12 +18,14 @@ import {
   LAND_SWELL,
   RIDGE_LAYERS,
   RIDGE_RELIEF,
+  WOODED_HILLS,
   TRAVEL_SCREEN_X,
   WIRE_SEGMENTS,
 } from '../config';
 import { ACTIVE_PALETTE } from '../palette';
 import { seaWallPieces } from '../world/coast';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
+import { spurAt } from '../world/hills';
 import { generateRivers } from '../world/river';
 import { MAX_FENCE_POSTS, MAX_LINE_POSTS, MAX_TROUGHS } from '../world/verge';
 import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
@@ -250,12 +252,17 @@ describe('World', () => {
       if (Number.isNaN(f)) continue;
       const pos = (slot.ridges.geometry.getAttribute('position') as BufferAttribute).array;
       const layer = (slot.ridges.geometry.getAttribute('aLayer') as BufferAttribute).array;
+      const spur = (slot.ridges.geometry.getAttribute('aSpur') as BufferAttribute).array;
       let checked = 0;
       for (let v = 1; v < layer.length; v += 2) {
         const spec = RIDGE_LAYERS[layer[v] ?? 0];
         const x = pos[v * 3] ?? 0;
         expect(pos[v * 3 + 2]).toBe(-(spec?.depth ?? 0));
-        expect(pos[v * 3 + 1]).toBeCloseTo(ridgeHeight(seed, layer[v] ?? 0, f * FAR_CHUNK_LENGTH + x), 4);
+        const crest = ridgeHeight(seed, layer[v] ?? 0, f * FAR_CHUNK_LENGTH + x);
+        expect(pos[v * 3 + 1]).toBeCloseTo(crest, 4);
+        // What stands before a wooded one (#353), the same at its foot and its crest.
+        expect(spur[v]).toBeCloseTo((layer[v] ?? 0) < WOODED_HILLS.layers.length ? spurAt(seed, layer[v] ?? 0, f * FAR_CHUNK_LENGTH + x, crest) : 0, 4);
+        expect(spur[v - 1]).toBe(spur[v]);
         checked++;
       }
       // Both ends of every layer: far chunk f ends exactly where f + 1 starts.

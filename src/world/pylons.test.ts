@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PYLON } from '../config';
+import { CAMERA_HEIGHT, PYLON, RIDGE_LAYERS, VIEW_HALF_WIDTH_TAN } from '../config';
 import { biomeWeights } from './biomes';
 import { openSea } from './coast';
+import { ridgeHeight } from './generate';
 import { featuresIn } from './line';
 import { pylonsIn } from './pylons';
 
@@ -35,12 +36,35 @@ describe('the power lines', () => {
         if (!next) {
           runs++;
           // A run ends only out of sight, far off.
-          expect(tower.lateral).toBeGreaterThan(PYLON.farM * 0.7);
+          expect(tower.lateral).toBeGreaterThan(RIDGE_LAYERS[2]!.depth);
         }
         expect(next !== null || all.some((o) => o.next?.x === tower.x)).toBe(true);
       }
     }
     expect(runs).toBeGreaterThan(30);
+  });
+
+  it('are not seen to end: the hills stand before both ends of nearly every run, and no end shows more than a few pixels (#353)', () => {
+    let ends = 0;
+    let seen = 0;
+    for (const seed of SEEDS) {
+      const all = pylonsIn(seed, 0, 48_000);
+      const after = new Set(all.map(({ next }) => next?.x));
+      for (const { tower, next } of all) {
+        if (next && after.has(tower.x)) continue;
+        ends++;
+        let most = 0;
+        for (let tan = -VIEW_HALF_WIDTH_TAN; tan <= VIEW_HALF_WIDTH_TAN; tan += 0.04) {
+          const at = tower.x - tan * tower.lateral;
+          const hills = Math.max(...RIDGE_LAYERS.filter((l) => l.depth < tower.lateral).map((l, layer) => (ridgeHeight(seed, layer, at + tan * l.depth) - CAMERA_HEIGHT) / l.depth));
+          most = Math.max(most, 772 * ((tower.height - CAMERA_HEIGHT) / tower.lateral - hills));
+        }
+        // In a window 720 pixels high.
+        expect(most, `seed ${seed} at ${tower.x}`).toBeLessThan(8);
+        if (most > 0) seen++;
+      }
+    }
+    expect(seen / ends).toBeLessThan(0.1);
   });
 
   it('never stand in the sea beyond a coast, nor at its edge (#301)', () => {

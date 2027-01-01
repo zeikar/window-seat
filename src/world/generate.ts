@@ -18,6 +18,7 @@ import {
   WIRE_ATTACH_HEIGHTS,
   WIRE_OFFSETS,
   WIRE_SAG_RATIO,
+  WOODED_HILLS,
 } from '../config';
 import { assertSeed, hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, type BiomeWeights } from './biomes';
@@ -36,7 +37,8 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
-import { mountainShare, withMountains } from './mountains';
+import { hillsAt, lineAt, spurAt } from './hills';
+import { mountainShare, rangeBehind, withMountains } from './mountains';
 import { plainRidge } from './ridges';
 import { generatePoleFittings, type PoleFitting } from './poles';
 import type { Prop } from './props';
@@ -186,6 +188,8 @@ export interface RidgeLayer {
   slopes: number[];
   /** How far the ridge is a mountain (0–1; world/mountains.ts, mountainShare) at each height. */
   raised: number[];
+  /** On a wooded ridge, how high what stands before it is at each height (m; world/hills.ts, spurAt); empty on the others. */
+  spurs: number[];
 }
 
 /** The biome weights at chunk-local `x`. */
@@ -528,7 +532,8 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
 }
 
 /**
- * Height of far ridge layer `layer` at a world distance (m): the plain's own (world/ridges.ts), raised in the mountain biome
+ * Height of far ridge layer `layer` at a world distance (m). The two nearer are wooded hills and the line of trees between them
+ * (world/hills.ts), before a range no higher than `plain`, the ridge by noise alone. The farther two are that (world/ridges.ts), raised in the mountain biome
  * round tunnels (world/tunnel.ts, mountainRidgeScale), passing over into a range of mountains along the stretches that have
  * one (world/mountains.ts), and all of it scaled by `ridgeScale` (world/coast.ts), so ridges and mountains come down to the
  * coast in headlands. Away from the ranges it lies between minHeight · ridgeScale and
@@ -536,6 +541,14 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const plain = plainRidge(seed, layer, distance) * mountainRidgeScale(seed, layer, distance);
+  if (WOODED_HILLS.layers[layer]) {
+    const line = Math.min(plain, lineAt(seed, layer, distance));
+    const hills = hillsAt(seed, layer, distance);
+    const h = Math.cbrt(line ** 3 + hills ** 3);
+    // Before a range no higher than the ridge was when its place was chosen: under both, and round where they cross.
+    const under = Math.max(line, h / (1 + (h / plain) ** 8) ** 0.125);
+    return (h + (under - h) * rangeBehind(seed, distance)) * ridgeScale(seed, distance, layer);
+  }
   return withMountains(seed, layer, distance, plain) * ridgeScale(seed, distance, layer);
 }
 
@@ -547,7 +560,8 @@ function generateRidges(seed: number, start: number, length: number): RidgeLayer
     for (let i = 0; i <= count; i++) heights.push(at(i));
     const slopes = heights.map((_, i) => ((heights[i + 1] ?? at(count + 1)) - (heights[i - 1] ?? at(-1))) / (2 * spec.step));
     const raised = heights.map((_, i) => mountainShare(seed, layer, start + i * spec.step));
-    return { layer, depth: spec.depth, step: spec.step, heights, slopes, raised };
+    const spurs = WOODED_HILLS.layers[layer] ? heights.map((h, i) => spurAt(seed, layer, start + i * spec.step, h)) : [];
+    return { layer, depth: spec.depth, step: spec.step, heights, slopes, raised, spurs };
   });
 }
 

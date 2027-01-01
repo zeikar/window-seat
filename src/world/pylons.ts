@@ -67,6 +67,9 @@ const run = memoBySegment(6, (seed, m): readonly Pylon[] => {
       gone = 0;
       points.push(p);
     }
+    // The last of them as far out as the first, or it stood before the farther hills, and the wires were seen to end where the woods are low (#353).
+    if (gone < PYLON.spacingM / 2) points.pop();
+    points.push([x1, lateral(x1)]);
     // Nor any of them in the sea beyond a coast's capes.
     if (points.some(([x, l]) => l > (openSea(seed, x) ?? Infinity) - 40)) continue;
     const n = points.length;

@@ -40,7 +40,7 @@ import {
   WIND_WAVES,
   TRACK_RUTS,
 } from '../config';
-import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
+import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -758,6 +758,7 @@ attribute float aLayer;
 attribute float aBelow;
 attribute float aSlope;
 attribute float aRaised;
+attribute float aSpur;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
@@ -786,6 +787,7 @@ varying float vBelow;
 varying float vSlope;
 varying float vTall;
 varying float vRaised;
+varying vec2 vSpur;
 varying vec3 vWorld;
 
 void main() {
@@ -815,6 +817,8 @@ void main() {
   vBelow = aBelow;
   vSlope = aSlope;
   vRaised = aRaised;
+  // What stands before its slope: how high, and that much over the slope's own foot under the crest.
+  vSpur = vec2(aSpur, position.y + aBelow);
   // How much of its relief the hill is tall enough for: its crest's height, the same all down it. The farther layers have it as mountains alone.
   vTall = smoothstep(uRidgeCrest[layer].x, uRidgeCrest[layer].y, position.y + aBelow) * (layer < WOODED ? 1.0 : aRaised);
   vWorld = world.xyz;
@@ -850,7 +854,9 @@ vec3 ridgeHaze(vec3 color, vec3 world, float height, vec2 fog) {
   if (uMist.x > 0.0) {
     float depth = -world.z;
     float top = max(1.0, min((depth - ${LAND_MIST.ridge.fromM.toFixed(1)}) * ${LAND_MIST.ridge.climb.toFixed(4)}, depth * ${LAND_MIST.ridge.rise.toFixed(4)}));
-    float lies = uOvercast < 1.0 ? (1.0 - uOvercast) * mistBank(world.x, height / top) : 0.0;
+    // The sheet that hangs over the bank is drawn out up the slope: as thin as over the fields it is a scratch on a dark wood.
+    float up = height / top;
+    float lies = uOvercast < 1.0 ? (1.0 - uOvercast) * mistBank(world.x, min(up, 1.0) + ${LAND_MIST.ridge.drawn.toFixed(2)} * max(up - 1.0, 0.0)) : 0.0;
     // In a shower it climbs them in shreds, and lies in sheets before the far ones.
     if (uOvercast > 0.0) lies += uOvercast * (depth < ${RAIN_MIST.far.fromM.toFixed(1)} ? mistShreds(world.x, height / max(${RAIN_MIST.ridge.toFixed(2)} * top, ${RAIN_MIST.leastM.toFixed(1)})) : mistSheets(world.x, height / (${RAIN_MIST.far.rise.toFixed(4)} * depth)));
     color = mix(color, mistLight(sunward), uMist.x * lies);
@@ -905,13 +911,29 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   float tone = mix(mix(0.22, behind.b, behind.a), t.b, before);
   float light = 0.8 * dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), key) + 0.75 * (tone - 0.5) + lean;
   light = mix(light, 0.4, calm);
-  vec3 color = mix(uGreens[0], uGreens[1], smoothstep(0.2, 0.6, tone));
+  // Where a wood is quiet the dark between its crowns is too, or their rows would show as a pattern.
+  vec3 color = mix(uGreens[0], uGreens[1], max(smoothstep(0.2, 0.6, tone), 1.7 * (calm - 0.3)));
   color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
   color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
   color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
   return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));
 }
 `;
+
+/**
+ * `woodedMass(below, crest)`: how far a wooded slope is in the light (0–1) so far (m) under the crest it hangs from, itself so high: lit at
+ * its head, dark down it (materials.ts, WOODED_FORM). {@link woodedMass} is the same for the cards.
+ */
+const WOODED_FORM_GLSL = /* glsl */ `
+float woodedMass(float below, float crest) {
+  return 1.0 - smoothstep(${WOODED_FORM.down.map((v) => v.toFixed(3)).join(', ')}, below / max(crest, 1.0));
+}
+`;
+export function woodedMass(below: number, crest: number): number {
+  const [from, to] = WOODED_FORM.down;
+  const t = Math.min(Math.max((below / Math.max(crest, 1) - from) / (to - from), 0), 1);
+  return 1 - t * t * (3 - 2 * t);
+}
 
 /** What {@link TREETOPS_GLSL} reads: the trees' pictures, and five greens and the trees' tones of the hour in force. */
 export function treetopUniforms(look: Look, greens: IUniform<Color[]>): Record<'uTrees' | 'uCanopy' | 'uGreens' | 'uTones', IUniform> {
@@ -937,6 +959,7 @@ varying float vBelow;
 varying float vSlope;
 varying float vTall;
 varying float vRaised;
+varying vec2 vSpur;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
@@ -946,6 +969,7 @@ ${CLOUD_SHADOW_GLSL}
 #endif
 
 ${TREETOPS_GLSL}
+${WOODED_FORM_GLSL}
 uniform vec3 uMountain[3];
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
@@ -973,7 +997,16 @@ void main() {
   #endif
   if (vWoods.x > 0.0) {
     float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);
-    color = ridgeWood(treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue);
+    // The spur before the slope has rows of its own from its crest down, which the heads of its first row break.
+    float bumps = abs(sin(3.14159 * vRows.x)) * 0.3 / vWoods.z;
+    float crest = vSpur.x + bumps > vHeight ? vSpur.x : vSpur.y;
+    vec2 rows = vRows + vec2(0.0, (crest - vSpur.y) * vWoods.y);
+    // A line of trees has no spur to tell from it: its light goes down it whole, and its foot is dark.
+    float from = mix(vSpur.y, crest, smoothstep(${WOODED_FORM.hillM.map((v) => v.toFixed(1)).join(', ')}, vSpur.y));
+    float mass = woodedMass(from - vHeight, from);
+    lean += ${WOODED_FORM.lean.toFixed(3)} * (mass - 0.5) + ${WOODED_FORM.slope.toFixed(3)} * vSlope * ALONG * uSunFlat.x;
+    // Out of the light a wood is quiet and bluer: one dark body under its lit heads.
+    color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w + ${WOODED_FORM.calm.toFixed(3)} * (1.0 - mass)), vShaded, vBlue + ${WOODED_FORM.blue.toFixed(3)} * (1.0 - mass)) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
   }
 
   color = ridgeHaze(color, vWorld, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));

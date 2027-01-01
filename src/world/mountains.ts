@@ -1,4 +1,4 @@
-import { MOUNTAINS, RIDGE_LAYERS } from '../config';
+import { MOUNTAINS, RIDGE_LAYERS, WOODED_HILLS } from '../config';
 import { hash01, valueNoise1D } from '../sim/random';
 import { biomeWeights, emptyWeights, segmentIndexAt, segmentStretches } from './biomes';
 import { freezeAll, memoBySegment } from './memo';
@@ -33,7 +33,7 @@ const SALT_RANGE = 0x27201;
 const SALT_PEAK = 0x27202;
 const SALT_CREST = 0x27203;
 const SALT_PLACE = 0x27204;
-/** The farther of the two ridges that keep their woods and never rise. */
+/** The farther of the two wooded ridges, which never rise. */
 const WOODED = 1;
 
 const between = ([a, b]: readonly [number, number], t: number): number => a + (b - a) * t;
@@ -58,7 +58,7 @@ function openness(seed: number, at: number): number {
   return sum / 9;
 }
 
-/** How low the wooded ridge before the farther two lies there (0–1): the lower, the more of a mountain looks over it. */
+/** How low the wooded ridge before the farther two may lie there (0–1; world/ridges.ts, over which its hills never stand before a range): the lower, the more of a mountain looks over it. */
 function clearing(seed: number, at: number): number {
   let sum = 0;
   for (let i = -2; i <= 2; i++) sum += plainRidge(seed, WOODED, at + i * 90);
@@ -124,6 +124,19 @@ export function mountainShare(seed: number, layer: number, distance: number): nu
   if (!RISING[layer]) return 0;
   const range = rangeIn(seed, Math.floor(distance / cellM));
   return range ? risen(range, distance) : 0;
+}
+
+/** How far (0–1) a range shows behind the woods that stand at a world distance: from the train one looks past them to far beyond its ends. */
+export function rangeBehind(seed: number, distance: number): number {
+  const { beforeM, easeM: over } = WOODED_HILLS.range;
+  let behind = 0;
+  for (let cell = Math.floor((distance - beforeM - over) / cellM); cell * cellM <= distance + beforeM + over; cell++) {
+    const range = rangeIn(seed, cell);
+    if (!range) continue;
+    const t = Math.min(Math.max((Math.min(distance - range.from, range.to - distance) + beforeM + over) / over, 0), 1);
+    behind = Math.max(behind, t * t * (3 - 2 * t));
+  }
+  return behind;
 }
 
 /**
