@@ -72,20 +72,25 @@ for (const quality of ['low', 'high'] as const)
         new Promise<{ season: string; cover: number; drawn: number }[]>((resolve) => {
           const first = document.getElementById('first')!;
           const frames: { season: string; cover: number; drawn: number }[] = [];
-          const look = (): void => {
+          const note = (): void => {
             const { season, frames: drawn } = window.__windowSeat!;
             frames.push({ season, drawn, cover: 'gone' in first.dataset ? 0 : Number(getComputedStyle(first).opacity) });
-            if (season === 'autumn' && 'gone' in first.dataset) resolve(frames);
+          };
+          const look = (): void => {
+            note();
+            if (frames.at(-1)!.season === 'autumn' && 'gone' in first.dataset) resolve(frames);
             else requestAnimationFrame(look);
           };
           requestAnimationFrame(look);
           document.getElementById('settings-season-autumn')!.click();
+          // Chosen, it is summer still: where a frame takes longer than the veil's way up, the next one is covered and turned already.
+          note();
         }),
     );
     const turned = seen.findIndex(({ season }) => season === 'autumn');
-    expect(turned).toBeGreaterThan(0);
+    expect(turned, JSON.stringify(seen.slice(0, 12))).toBeGreaterThan(0);
     // It came while all was covered, and was drawn before anything of it is seen.
-    expect(seen[turned]!.cover).toBe(1);
+    expect(seen[turned]!.cover, JSON.stringify(seen.slice(0, 12))).toBe(1);
     const shown = seen.slice(turned).find(({ cover }) => cover < 1)!;
     expect(shown.drawn).toBeGreaterThan(seen[turned - 1]!.drawn);
     // And once more: the first of its frames is the slow one, and would take the veil's way out with it.
