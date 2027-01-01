@@ -6,17 +6,18 @@ import { readLeft, type Comeback, type Left } from './comeback';
 import { SPEED_MAX } from './config';
 import { SEASON_STORAGE_KEY } from './render/seasonSetting';
 import { shareLink } from './share';
+import { type Season, SEASONS } from './sim/season';
 
 const PAGE = 'https://example.org/window-seat/?seed=7&time=golden';
-const LEFT: Left = { search: new URL(shareLink(PAGE, { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'rain', season: 'autumn' })).search, speed: SPEED_MAX, paused: true };
+const LEFT: Left = { search: new URL(shareLink(PAGE, { seed: 7, distance: 5230.4, time: 'auto', hour: 'dusk', weather: 'rain', season: 'autumn', seasonNow: 'autumn' })).search, speed: SPEED_MAX, paused: true };
 
 const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8');
 /** index.html's own script for it: no other code may be there when it is needed. */
 const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!).find((code) => code.includes('window.comeback = '))!;
-const hourScript = String(firstPaintTags(['summer', 'autumn']).find(({ tag }) => tag === 'script')!.children);
+const headScript = (offered: readonly Season[]): string => String(firstPaintTags(offered).find(({ tag }) => tag === 'script')!.children);
 
 /** A tab: what its session keeps through the loads of its pages. */
-function tab(storage?: object) {
+function tab(storage?: object, offered: readonly Season[] = ['summer', 'autumn']) {
   const kept = new Map<string, string>();
   const sessionStorage = storage ?? {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -29,7 +30,7 @@ function tab(storage?: object) {
     const location = { href, search: new URL(href).search, reload };
     new Function('window', 'sessionStorage', 'location', inline)(win, sessionStorage, location);
     const dataset: { hour?: string; season?: string } = {};
-    new Function('comeback', 'location', 'localStorage', 'document', hourScript)(win.comeback, location, { getItem: (key: string) => (typeof season === 'function' ? season() : key === SEASON_STORAGE_KEY ? season : 'night') }, { documentElement: { dataset } });
+    new Function('comeback', 'location', 'localStorage', 'document', headScript(offered))(win.comeback, location, { getItem: (key: string) => (typeof season === 'function' ? season() : key === SEASON_STORAGE_KEY ? season : 'night') }, { documentElement: { dataset } });
     return { comeback: win.comeback!, reload, hour: dataset.hour, season: dataset.season };
   };
   return { kept, load };
@@ -68,6 +69,15 @@ describe('the page’s own reload (#342)', () => {
     };
     expect(load(`${PAGE}&season=autumn`, blocked)).toMatchObject({ hour: 'golden', season: 'autumn' });
     expect(load(`${PAGE}&season=%20Autumn`).season).toBe('autumn');
+  });
+
+  it('has the sky of the season a link names while the year goes by, and summer’s without one (#370)', () => {
+    const { load } = tab(undefined, SEASONS);
+    const season = (query: string, kept: string | null = null) => load(`${PAGE}${query}`, kept).season;
+    expect([season('&season=passing&now=winter'), season('&now=Winter', 'passing'), season('&season=passing'), season('&season=passing&now=x')]).toEqual(['winter', 'winter', undefined, undefined]);
+    // A season held is that one, and it is none where not all are offered.
+    expect(season('&season=spring&now=winter')).toBe('spring');
+    expect(tab().load(`${PAGE}&season=passing&now=autumn`).season).toBeUndefined();
   });
 
   it('leaves it again from a page whose ride never came, and no more once the ride has taken it', () => {

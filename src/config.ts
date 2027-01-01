@@ -900,6 +900,12 @@ export const DAY_CROSSING = { from: 0.2, to: 0.8, lengthM: 800, clearOfStopM: 25
  */
 export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
 /**
+ * The year going by (#370; sim/SeasonClock.ts): a season gives way to the next in a tunnel that hides the window for `leastS` yet. The
+ * light in the carriage takes `lightS` for it, or less, as it does for a night's end; and of the land outside what is not done
+ * `forcedM` (m) before the light is done at once.
+ */
+export const SEASON_TURN = { leastS: 4, lightS: 8, forcedM: 10 } as const;
+/**
  * How often each thing moves as the day passes (render/LiveHour.ts), by how far it has to go: the colours by
  * this share of the passage, some ten times a second in its middle, and the sun by this angle (degrees), so
  * every frame of its crossing. A step moves a colour by a level at most.

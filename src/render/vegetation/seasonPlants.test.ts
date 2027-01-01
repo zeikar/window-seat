@@ -163,6 +163,54 @@ describe('the pictures of what stands in a season (#361)', () => {
     expect(inside.cleared).toBe(false);
   });
 
+  it('behind a tunnel’s wall are painted one a frame, those in view at its end first, and at once where they are in sight (#370)', () => {
+    trial();
+    const look = createLook(GOLDEN_HOUR);
+    setTreeQuality(look, 'low');
+    const painter = treePainter(look);
+    const layer = forestLayer.setup({ look, textures: { maps: { layers: new DataArrayTexture() }, waves: new Texture(), grass: new Texture() } } as unknown as LayerContext);
+    const chunks = [6, 7, 13, 14].map((i) => generateChunk(7, i));
+    for (const chunk of chunks) layer.create().build(chunk);
+    const asked: number[][] = [];
+    // There is no GPU here to paint with: what it is asked for counts as painted.
+    const inside = painter as unknown as { painted: boolean[]; left: number };
+    Object.defineProperty(painter, 'unpainted', { get: () => inside.left });
+    painter.paint = (which) => {
+      const fresh = which.filter((i) => !painter.isPainted(i));
+      asked.push(fresh);
+      for (const i of fresh) inside.painted[i] = true;
+      inside.left -= fresh.length;
+    };
+    const frame = (distance: number): void => layer.update!({ distance, time: 0 });
+    frame(1200);
+    const inView = (at: number): number[] => {
+      const needs = pictureNeeds(chunks, at, painter, null, new Float64Array(painter.pictures.length), 'autumn');
+      return painter.pictures.flatMap((p, i) => (needs[i] === 0 || p.style === 'canopy' || p.style === 'hydrangea') && isDrawn(p, 'autumn') ? [i] : []);
+    };
+    asked.length = 0;
+    const exit = chunks[2]!.start;
+    const wanted = inView(exit);
+    // Not what is about the train in the dark.
+    expect(inView(1260).some((i) => !wanted.includes(i))).toBe(true);
+    expect(wanted.length).toBeGreaterThan(15);
+    painter.seenFrom = Infinity;
+    applySeason(look, 'autumn');
+    layer.renew!();
+    frame(1250);
+    expect(asked.flat()).toEqual([]);
+    painter.seenFrom = exit;
+    for (let i = 0; i < 10; i++) frame(1260 + i);
+    expect(asked.filter((a) => a.length > 0).map((a) => a.length)).toEqual(new Array(10).fill(1));
+    expect(asked.flat().every((i) => wanted.includes(i))).toBe(true);
+    // Short of time: the rest of them in the frame they are in sight again.
+    painter.seenFrom = null;
+    asked.length = 0;
+    frame(exit);
+    expect(wanted.every((i) => painter.isPainted(i))).toBe(true);
+    expect(asked[0]!.length).toBeGreaterThan(5);
+    layer.dispose();
+  });
+
   it('have their paints by the names of the small plants', () => {
     for (const season of SEASONS) for (const name of Object.keys(SEASON_COLOURS[season].plants ?? {})) expect(PLANTS, `${season}: ${name}`).toContain(name);
     // The hydrangeas' blue and rose have a shade of each in the rain besides.

@@ -76,6 +76,7 @@ export class DayClock {
   private back = false;
   private backPassage = 0;
   private phase: SunPhase = 'near';
+  private ended = 0;
   /** The sun's way through its crossing (0–1), and through what is left after it. */
   private crossed = 0;
   private tail = 0;
@@ -117,6 +118,16 @@ export class DayClock {
     return !this.passing;
   }
 
+  /** Whether it is on its way in a tunnel, all of it unseen. */
+  get unseen(): boolean {
+    return this.passing && !this.back && this.station.exit === 'tunnel';
+  }
+
+  /** How many nights have left for the day since the start, in a tunnel or back in the open. */
+  get nights(): number {
+    return this.ended;
+  }
+
   /** Whether the sun is on its quick way across. */
   get crossing(): boolean {
     return this.phase === 'crossing';
@@ -147,8 +158,9 @@ export class DayClock {
         this.backPassage = latest.passage;
       }
       this.passing = true;
+      if (exit === 'tunnel') this.ended++;
     }
-    if (!this.back && this.station.exit === 'tunnel') this.way = this.hurry(this.way, dt, this.passage, this.timeHidden(distance, speed));
+    if (this.unseen) this.way = hurry(this.way, dt, this.passage, this.timeHidden(distance, speed));
     else {
       const step = dt * Math.min(speed / DAY_CROSSING.fullAtMps, 1);
       this.way = Math.min(this.way + step / this.passage, 1);
@@ -187,7 +199,7 @@ export class DayClock {
     if (this.phase === 'crossing') {
       const hidden = this.timeHidden(distance, speed);
       this.crossed = Math.min(this.crossed + (speed * dt) / this.crossingM, 1);
-      if (hidden > 0) this.crossed = this.hurry(this.crossed, dt, DAY_TUNNEL.crossingS, hidden);
+      if (hidden > 0) this.crossed = hurry(this.crossed, dt, DAY_TUNNEL.crossingS, hidden);
       if (this.crossed === 1) this.phase = 'far';
       return;
     }
@@ -204,15 +216,15 @@ export class DayClock {
   }
 
   /** How long the view stays hidden at this speed (s), less what the renderer needs to be whole. */
-  private timeHidden(distance: number, speed: number): number {
+  timeHidden(distance: number, speed: number): number {
     const ahead = this.line.hiddenAhead(distance);
     return ahead > 0 ? Math.max(ahead / Math.max(speed, 1) - DAY_TUNNEL.marginS, 0) : 0;
   }
+}
 
-  /** `way` a step on, taking `seconds` for the whole of it, or less: done within the time `left`. */
-  private hurry(way: number, dt: number, seconds: number, left: number): number {
-    return left <= dt ? 1 : Math.min(way + dt * Math.max(1 / seconds, (1 - way) / left), 1);
-  }
+/** `way` a step on, taking `seconds` for the whole of it, or less: done within the time `left`. */
+export function hurry(way: number, dt: number, seconds: number, left: number): number {
+  return left <= dt ? 1 : Math.min(way + dt * Math.max(1 / seconds, (1 - way) / left), 1);
 }
 
 /** 0–1 with soft ends. */

@@ -689,7 +689,17 @@ describe('World', () => {
     log.length = 0;
     world.renew();
     const { active } = world.stats;
-    expect(log).toEqual([...kinds, ...(['near', 'middle', 'far'] as const).flatMap((band) => new Array<string>(active[band]).fill(band))]);
+    const whole = [...kinds, ...(['near', 'middle', 'far'] as const).flatMap((band) => new Array<string>(active[band]).fill(band))];
+    expect(log).toEqual(whole);
+    // And bit by bit, a slot a call (#370).
+    log.length = 0;
+    world.startRenewal();
+    expect(log).toEqual(kinds);
+    for (let n = kinds.length + 1; n <= whole.length; n++) {
+      expect(world.renewNext()).toBe(true);
+      expect(log).toEqual(whole.slice(0, n));
+    }
+    expect([world.renewNext(), log]).toEqual([false, whole]);
     world.dispose();
   });
 
