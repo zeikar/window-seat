@@ -3,19 +3,21 @@ import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, HUT, LOOP_TRACK_SPACING_M } from '../config';
 import { DUSK, GOLDEN_HOUR, LAMP_LIGHTS, NIGHT, SUMMER_DAY, type Palette } from '../palette';
 import { REFERENCE_VIEWS } from '../referenceViews';
+import type { Season } from '../sim/season';
 import { generateChunk } from '../world/generate';
 import { generateHamletEdges } from '../world/hamletEdges';
 import { getBakedTextures } from './bake';
 import { createGlowSquare, GLOW } from './lampGlow';
 import { lampLayer, lampsSeen, type LampSeen, lighthouseLevel } from './lamps';
+import { applySeason } from './seasonLook';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 
 /** The village at seed 7, a hamlet with houses, vending machines and lamps. */
 const VILLAGE_M = 2505;
 
-function lamps(hour: Palette, distance = VILLAGE_M, seed = 7) {
-  const look = createLook(hour);
+function lamps(hour: Palette, distance = VILLAGE_M, seed = 7, season: Season = 'summer') {
+  const look = createLook(hour, season);
   const world = new World(look, getBakedTextures(), { seed, layers: { middle: [lampLayer], far: [] } });
   world.prime(distance);
   const meshes = (name: string): InstancedMesh[] => {
@@ -63,8 +65,9 @@ describe('the lamps’ light (#139)', () => {
   });
 
   it('has room for every chunk’s, and leaves none out', () => {
-    for (let at = 0; at < 150 * CHUNK_LENGTH; at += 15 * CHUNK_LENGTH) {
-      const { world, meshes } = lamps(NIGHT, at);
+    // In spring every paddy mirrors them (#362).
+    for (const season of ['summer', 'spring'] as const) for (let at = 0; at < 150 * CHUNK_LENGTH; at += 15 * CHUNK_LENGTH) {
+      const { world, meshes } = lamps(NIGHT, at, 7, season);
       for (const m of [...meshes('lamp-pools'), ...meshes('lamp-halos'), ...meshes('street-lamps')]) expect(m.count, `${m.name} near ${at}`).toBeLessThan(m.instanceMatrix.count);
       world.dispose();
     }
@@ -150,6 +153,36 @@ describe('the lamps’ light (#139)', () => {
     // The dusk's own streaks go as they come.
     for (const l of lights(meshes('lamp-halos')).filter((l) => Math.floor(l[3]! / 16) === GLOW.streak)) expect(l[11]).toBe(-1);
     world.dispose();
+  });
+
+  it('is mirrored in no dry paddy, in all of them in spring, and as before once it is summer again (#362)', () => {
+    // No river runs there: what is mirrored is in the paddies.
+    const { look, world, meshes } = lamps(NIGHT, 28_500, 71);
+    const mirrored = (): number[][] => lights(meshes('lamp-halos')).filter((l) => ([GLOW.strokes, GLOW.streak] as number[]).includes(Math.floor(l[3]! / 16)));
+    const all = (): number[][] => lights([...meshes('lamp-pools'), ...meshes('lamp-halos')]);
+    const put = (season: Season): void => {
+      applySeason(look, season);
+      world.renew();
+    };
+    const summer = all();
+    const count = mirrored().length;
+    expect(count).toBeGreaterThan(30);
+    for (const season of ['autumn', 'winter', 'spring', 'summer'] as const) {
+      put(season);
+      if (season === 'spring') expect(mirrored().length, season).toBeGreaterThan(count);
+      else if (season !== 'summer') {
+        expect(mirrored(), season).toEqual([]);
+        // The lamps themselves, and their light on the ground, are there all the same.
+        expect(all().length, season).toBe(summer.length - count);
+      }
+    }
+    expect(all()).toEqual(summer);
+    world.dispose();
+    // Set out with a season, they are as turned to it.
+    const late = lamps(NIGHT, 28_500, 71, 'spring');
+    put('spring');
+    expect(lights([...late.meshes('lamp-pools'), ...late.meshes('lamp-halos')])).toEqual(all());
+    late.world.dispose();
   });
 
   it('lies in streaks on wet ground, and only on that (#190)', () => {

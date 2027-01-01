@@ -67,6 +67,28 @@ describe('ground material', () => {
     expect(laid).toBeGreaterThan(held);
   });
 
+  it('lays a paddy’s water, its rings and its mirrors only where the season floods it, on Low too (#362)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    expect(shader).toContain('bool dry = vKind < 0.5 && uFieldSeason.z < 0.5;');
+    // All of the water is in the one branch a dry paddy has no part in.
+    const water = shader.indexOf('} else if (vKind < 0.5 || ditch) {');
+    expect(shader.lastIndexOf('if (dry) {', water)).toBeGreaterThan(0);
+    const end = shader.indexOf('\n  }\n', water);
+    const main = shader.indexOf('void main() {');
+    for (const call of ['waterSlope(', 'waterShade(', 'RUFFLES', 'WET_RING * rainRings(']) {
+      const at = shader.indexOf(call, main);
+      expect(at, call).toBeGreaterThan(water);
+      expect(at, call).toBeLessThan(end);
+      expect(shader.indexOf(call, end), call).toBe(-1);
+    }
+    // What stands in it upside down: the far levee, the rows' own foot, and Low's tufts.
+    expect(shader).toMatch(/if \(!dry\) \{\n\s*float climb = /);
+    expect(shader).toContain('if (!dry) color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);');
+    expect(shader).toContain('if (!dry) lines = max(lines, 0.6 * riceLines(');
+    expect(RICE_TUFTS_GLSL).toContain('bool upright = close || uFieldSeason.z < 0.5;');
+    expect(RICE_TUFTS_GLSL).toContain('(upright && z < 0.0)) continue;');
+  });
+
   it('stands the rain in a farm track’s wheel ruts, never in patches from side to side of it (#232)', () => {
     const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
     const track = shader.slice(shader.indexOf('if (vKind > 2.5 && vKind < 3.5) {', shader.indexOf('Wet by the rain')));

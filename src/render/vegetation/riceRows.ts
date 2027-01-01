@@ -1,5 +1,6 @@
 import type { IUniform } from 'three';
-import { DRY_CROPS, RICE } from '../../config';
+import { DRY_CROPS, RICE, SEASON_FIELDS } from '../../config';
+import type { Season } from '../../sim/season';
 import { dryCrop } from '../../world/crops';
 
 // The rice's rows (#126; PLAN §6, "Vegetation"): the one rule by which both the blades (grass.ts,
@@ -25,12 +26,15 @@ const FULL = [0.75, 1] as const;
  * - `riceOffset(l, field)`: how far a field's rows have moved along the line `l` metres out;
  * - `riceAlong(field)`: whether its rows run along the line; `riceAlongLean(field)`: how far (m) they come out a metre along it;
  * - `riceTone(field)`: where its green lies between a deep field's and a lit one's (materials.ts, RICE_TONES), 0-1;
- * - `riceGrowth(field)`: how far its rice has grown, 0 (still open water) to 1 (full).
+ * - `riceGrowth(field)`: how far its rice has grown in the season there is (seasonLook.ts, uFieldSeason), 0 (open water, or cut) to 1 (full).
+ * - `riceSway(growth)`: its share of the waves the wind sends over it (wind.ts): they pale the green, and would turn a ripe field's gold to sand;
  * - `rowCrop(field)`: which crop a dry field has in the same rows (world/crops.ts, dryCrop): 1 soybeans (#223), 2 sweet potatoes (#238), else 0;
- * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0.
+ * - `sunflowerField(field)`: whether it is under sunflowers: 1 or 0. Neither is any but in summer;
+ * - `fallowField(field)`: whether its crop is out of season, and it lies dug: 1 or 0.
  * `field` is the parcel's shade.
  */
 export const RICE_ROWS_GLSL = /* glsl */ `
+uniform vec4 uFieldSeason;
 float riceOffset(float l, float field) {
   return (fract(field * 17.0) * 2.0 - 1.0) * ${f(RICE.lean)} * l + ${f(RICE.swayM)} * sin(${f(TAU / RICE.swayLengthM)} * l + ${f(TAU)} * field);
 }
@@ -46,14 +50,22 @@ float riceTone(float field) {
 float riceGrowth(float field) {
   float stage = fract(field * ${f(RICE.stages)});
   float within = fract(field * 29.0);
-  return stage < ${f(RICE.openShare)} ? 0.0 : stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within);
+  if (stage < ${f(RICE.openShare)}) return 0.0;
+  return (stage < ${f(RICE.openShare + RICE.youngShare)} ? mix(${f(YOUNG[0])}, ${f(YOUNG[1])}, within) : mix(${f(FULL[0])}, ${f(FULL[1])}, within)) * uFieldSeason.x + uFieldSeason.y;
+}
+float riceSway(float growth) {
+  return growth * (1.0 - 0.6 * uFieldSeason.y);
 }
 float rowCrop(float field) {
+  if (uFieldSeason.w < 0.5) return 0.0;
   float turn = fract(field * 13.0);
   return fract(field * 19.0) <= ${f(DRY_CROPS.beans)} ? 1.0 : turn >= ${f(DRY_CROPS.sunflowers)} && turn < ${f(DRY_CROPS.sunflowers + DRY_CROPS.potatoes)} ? 2.0 : 0.0;
 }
+float fallowField(float field) {
+  return uFieldSeason.w < 0.5 && (fract(field * 19.0) <= ${f(DRY_CROPS.beans)} || fract(field * 13.0) < ${f(DRY_CROPS.sunflowers + DRY_CROPS.potatoes)}) ? 1.0 : 0.0;
+}
 float sunflowerField(float field) {
-  return fract(field * 19.0) > ${f(DRY_CROPS.beans)} && fract(field * 13.0) < ${f(DRY_CROPS.sunflowers)} ? 1.0 : 0.0;
+  return uFieldSeason.w > 0.5 && fract(field * 19.0) > ${f(DRY_CROPS.beans)} && fract(field * 13.0) < ${f(DRY_CROPS.sunflowers)} ? 1.0 : 0.0;
 }
 `;
 
@@ -96,6 +108,9 @@ export const RICE_TUFTS = {
   farM: [40, 62],
 } as const;
 
+/** The ears between a ripe field's tufts on Low (#362), m: one line of them behind the next, and one beside the next. */
+const RICE_EARS = { deepM: 1.7, everyM: 0.16 } as const;
+
 const pair = (of: readonly [number, number]): string => of.map(f).join(', ');
 
 /**
@@ -108,6 +123,8 @@ const pair = (of: readonly [number, number]): string => of.map(f).join(', ');
  * the next row lies, it meets, mirrored in the water, that row's tufts upside down. So each is fixed to its own foot, and passes as a thing that stands
  * there does. Three rows are looked at, the nearest first: two before the place and the one behind it, or, in a full field's rows
  * away from the line, whose tufts hide one another's feet, three before it, and nothing mirrored.
+ *
+ * `riceEars(place, eye, px)`: how light a ripe field is between its tufts (0-1), its ears standing by the same rule.
  */
 export const RICE_TUFTS_GLSL = /* glsl */ `
 // A row away from the line whose tufts run together: a stroke as wide as they are, and as far as they stand up before the water behind (\`up\`, as a share of the height of the eye).
@@ -123,9 +140,24 @@ vec2 riceStroke(vec2 place, vec2 eye, float high, float field, float growth, flo
   stroke = mix(stroke, (1.4 * wide + 0.7 * abs(over)) * ${f(1 / RICE.rowM)}, smoothstep(${f(0.35 * RICE.rowM)}, ${f(0.7 * RICE.rowM)}, soft));
   return vec2(${f(RICE_TUFTS.merge.cover)} * stroke, 0.4);
 }
+float riceEars(vec2 place, vec2 eye, float px) {
+  float line = place.y * ${f(1 / RICE_EARS.deepM)} + 0.35 * sin(1.3 * place.x) + 0.2 * sin(3.1 * place.x + 1.7);
+  float k = floor(line);
+  float up = line - k;
+  // As upright as the tufts: what the ray passes over nearer the eye.
+  float ear = (place.x - up * ${f(RICE_EARS.deepM)} / eye.y * eye.x) * ${f(1 / RICE_EARS.everyM)};
+  float n = floor(ear);
+  float tall = 0.55 + 0.45 * fract(sin(n * 12.9898 + k * 78.233) * 43758.5453);
+  float s = up / tall;
+  float body = clamp(1.3 - 2.0 * abs(ear - n - 0.5) * (0.6 + 0.7 * s), 0.0, 1.0);
+  float light = s < 1.0 ? s * body : 0.25;
+  return mix(light, 0.4, smoothstep(0.25, 0.7, px * ${f(1 / RICE_EARS.everyM)}));
+}
 vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float growth, float px, float stir) {
   bool along = riceAlong(field);
   bool close = !along && growth > 0.5;
+  // On dry ground nothing is mirrored either.
+  bool upright = close || uFieldSeason.z < 0.5;
   float lean = along ? riceAlongLean(field) : 0.0;
   float deep = along ? ${f(RICE.along.rowM)} : close ? ${f(RICE_TUFTS.deepM[1])} : ${f(RICE_TUFTS.deepM[0])};
   float cell = along ? ${f(RICE_TUFTS.along.everyM)} : ${f(RICE.rowM)};
@@ -173,7 +205,7 @@ vec2 riceTufts(vec2 place, vec2 size, vec2 eye, float high, float field, float g
     x -= stands.x + (other * 2.0 - 1.0) * ${f(RICE_TUFTS.aside)};
     float z = high * t - min(0.1 * x * x / foot, 0.05);
     vec2 inside = min(stands, size - stands);
-    if (min(inside.x, inside.y) < uLeveeWidth + 0.15 || (close && z < 0.0)) continue;
+    if (min(inside.x, inside.y) < uLeveeWidth + 0.15 || (upright && z < 0.0)) continue;
     // None on the levees, nor taller than the water behind it, seen from the eye, reaches.
     vec2 past = stands - place + eye;
     vec2 water = (mix(stands, size - stands, step(0.0, past)) - uLeveeWidth) / max(abs(past), 1e-3);
@@ -221,12 +253,13 @@ export const riceAlong = (field: number): boolean => fract(field * 23) < RICE.al
 /** `riceAlongLean` on the CPU. */
 export const riceAlongLean = (field: number): number => (fract(field * 37) * 2 - 1) * RICE.along.lean;
 
-/** `riceGrowth` on the CPU. */
-export function riceGrowth(field: number): number {
+/** `riceGrowth` on the CPU, in a season. */
+export function riceGrowth(field: number, season: Season = 'summer'): number {
   const stage = fract(field * RICE.stages);
   if (stage < RICE.openShare) return 0;
   const [least, most] = stage < RICE.openShare + RICE.youngShare ? YOUNG : FULL;
-  return least + (most - least) * fract(field * 29);
+  const { kept, ripe } = SEASON_FIELDS[season];
+  return (least + (most - least) * fract(field * 29)) * kept + ripe;
 }
 
 /** Whether a dry field has a crop in the rice's rows: `rowCrop` on the CPU. */

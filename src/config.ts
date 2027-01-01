@@ -2203,16 +2203,16 @@ export const RICE = {
 /**
  * The fields by season (render/seasonLook.ts, uFieldSeason), over what each grows in summer (RICE): a growing field stands at `own * kept + ripe`,
  * one in open water has no growth to keep. `wet`: whether the paddies hold water; `crops`: whether the dry fields' summer crops stand (DRY_CROPS).
- * A dry paddy without growth is cut.
+ * A dry paddy without growth is cut. `blades`: whether any stand, on the presets that have them (GRASS): not in the winter.
  */
 export const SEASON_FIELDS = {
-  summer: { kept: 1, ripe: 0, wet: 1, crops: 1 },
+  summer: { kept: 1, ripe: 0, wet: 1, crops: 1, blades: 1 },
   // All of it ripe on dry ground, and what stood open in summer cut.
-  autumn: { kept: 0, ripe: 1, wet: 0, crops: 0 },
+  autumn: { kept: 0, ripe: 1, wet: 0, crops: 0, blades: 1 },
   // All of it cut.
-  winter: { kept: 0, ripe: 0, wet: 0, crops: 0 },
+  winter: { kept: 0, ripe: 0, wet: 0, crops: 0, blades: 0 },
   // Open water and seedlings.
-  spring: { kept: 0.35, ripe: 0, wet: 1, crops: 0 },
+  spring: { kept: 0.1, ripe: 0, wet: 1, crops: 0, blades: 1 },
 } as const;
 /**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
@@ -2266,10 +2266,11 @@ export const GRASS = {
  * a rice tuft is a few thin leaves with water round it; full, it closes up with the next. A bean plant
  * is a low bush of broad leaves.
  */
-export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice' | 'beans', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
+export const BLADE_SHAPES: Readonly<Record<'grass' | 'youngRice' | 'rice' | 'ripeRice' | 'beans', { minHeight: number; maxHeight: number; width: number; spread: number; lean: number }>> = {
   grass: { minHeight: 0.22, maxHeight: 0.46, width: 0.09, spread: 0.2, lean: 0.45 },
   youngRice: { minHeight: 0.15, maxHeight: 0.28, width: 0.028, spread: 0.03, lean: 0.16 },
   rice: { minHeight: 0.4, maxHeight: 0.66, width: 0.06, spread: 0.26, lean: 0.36 },
+  ripeRice: { minHeight: 0.44, maxHeight: 0.66, width: 0.085, spread: 0.26, lean: 1.05 },
   beans: { minHeight: 0.3, maxHeight: 0.52, width: 0.3, spread: 0.3, lean: 0.75 },
 };
 /**

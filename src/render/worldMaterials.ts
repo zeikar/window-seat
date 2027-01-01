@@ -40,7 +40,7 @@ import {
   WIND_WAVES,
   TRACK_RUTS,
 } from '../config';
-import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
+import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, RIPE_TONES, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
 import { ALBEDO, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -309,7 +309,9 @@ void main() {
   float sunLit = sunShadow();
   // Only land turned up has it: not water, a lane, concrete, a swept yard, or a side that stands
   // upright.
-  bool land = n.y > 0.5 && ((vKind > 0.5 && vKind < 1.5) || (vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 7.5) || vKind > 9.5);
+  // So has a paddy in the seasons it lies dry.
+  bool dry = vKind < 0.5 && uFieldSeason.z < 0.5;
+  bool land = n.y > 0.5 && (dry || (vKind > 0.5 && vKind < 1.5) || (vKind > 2.5 && vKind < 3.5) || (vKind > 5.5 && vKind < 7.5) || vKind > 9.5);
   float form = 0.0;
   float furrow = 0.0;
   float seen = 0.0;
@@ -326,7 +328,7 @@ void main() {
         vec2 patches = landClumps(place, LAND_SWELL);
         stubble = stubbleCover(patches);
         furrow = vLocal.y / FURROW;
-        seen = (1.0 - min(rowCrop(vShade) + sunflowerField(vShade), 1.0)) * rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
+        seen = dry ? 0.0 : (1.0 - min(rowCrop(vShade) + sunflowerField(vShade) + fallowField(vShade), 1.0)) * rowsSeen(furrow) * step(fract(vShade * 7.0), FURROW_SHARE)
           * smoothstep(-0.5, 0.4, patches.y) * (1.0 - smoothstep(0.1, FURROW_REACH, vLocal.y / vSize.y));
         furrow += dot(FURROW_WANDER, vec2(clumps.y, patches.x));
       }
@@ -373,8 +375,13 @@ void main() {
   vec2 slope = vec2(0.0);
   bool ditch = vKind > 4.5 && vKind < 5.5;
   // How high a wave of the wind stands over a paddy here.
-  float wave = 0.0;
-  if (vKind < 0.5 || ditch) {
+  float wave = vKind < 0.5 ? windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z)) : 0.0;
+  if (dry) {
+    // Bare earth, and the straw the harvest left on it.
+    float grain = grass.g - uGrassMid.g;
+    vec3 soil = mix(uFieldSoil, uGardenSoil, 0.6) * (0.9 + 1.2 * grain);
+    color = mix(soil, uStubble, clamp(0.5 * stubble + 1.4 * grain, 0.0, 0.5)) * light + lift;
+  } else if (vKind < 0.5 || ditch) {
     // The water of a paddy and of a ditch, in one: each call of waterShade written out is compiled whole again.
     // A paddy's: mud close by, and more and more of the sky with distance.
     slope = waterSlope(vec2(vUv.x * FIELD_TILE, -vWorld.z), uPaddyWave);
@@ -383,7 +390,6 @@ void main() {
       body = uDitchWater * light * 0.8 + lift;
     } else {
       // A breath of wind runs over it now and then, where the crops' waves (vegetation/wind.ts) stand highest.
-      wave = windWave(vec2(vUv.x * FIELD_TILE, -vWorld.z));
       ruffled = smoothstep(RUFFLES.x, RUFFLES.y, wave);
       slope *= 1.0 + 2.0 * ruffled;
     }
@@ -404,21 +410,43 @@ void main() {
   if (vKind < 0.5) {
     // The far levee and its grass, mirrored in the strip of water before them: where the
     // mirrored ray meets the levee, how high up it.
-    float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
-    color = mix(grass * uFieldTint[0] * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
+    if (!dry) {
+      float climb = (vSize.y - vLocal.y - uLeveeWidth) * (0.4 * slope.y + ray.y / min(ray.z, -1.0));
+      color = mix(grass * uFieldTint[0] * light * 0.55 + lift, color, smoothstep(LEVEE_HEIGHT, 3.0 * LEVEE_HEIGHT, climb));
+    }
     // RICE_ROWS_BEGIN
     // The rice in the field's rows (render/vegetation/riceRows.ts), where it is planted yet.
     float growth = riceGrowth(vShade);
+    // Where nothing grows on dry ground, the harvest's stubble stands in the same rows.
+    bool cut = dry && growth == 0.0;
+    // Younger than any of summer's, a tuft is lower and thinner yet; what was cut is the lowest.
+    float stands = min(growth, ROWS_LOW * growth - 0.1 * (ROWS_LOW - 1.0));
+    vec4 rows = max(mix(ROWS_YOUNG, ROWS_FULL, stands), 0.0);
+    if (dry) {
+      rows = cut ? ROWS_CUT : ROWS_RIPE;
+      if (!cut) {
+        // Under ripe rice the earth lies in its shade; and its tufts are broader than any in summer.
+        color = mix(color, 0.5 * uRice[0] * light + lift, 0.7);
+        stands = ROWS_BROAD;
+      }
+    }
     #ifdef SURFACE_ENV_MAP
       float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / RICE_ROW;
-      float lines = riceLines(row, vLocal.y, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth));
+      float lines = riceLines(row, vLocal.y, rows.x);
       if (riceAlong(vShade)) {
         // Rows along the line, and what stands in the water before each: its own plants, drawn out towards the eye.
         row = (vLocal.y - riceAlongLean(vShade) * vLocal.x) / RICE_ALONG_ROW;
-        lines = max(riceLines(row, vLocal.x, mix(ROWS_YOUNG.x, ROWS_FULL.x, growth)), 0.6 * riceLines(row + 0.22, vLocal.x, 0.5));
+        lines = riceLines(row, vLocal.x, rows.x);
+        if (!dry) lines = max(lines, 0.6 * riceLines(row + 0.22, vLocal.x, 0.5));
+      }
+      if (cut) {
+        // Short tufts, closer set than the rice's, each with a little shade of its own beside it.
+        float place = CUT_CLOSER * (riceAlong(vShade) ? vLocal.x : vLocal.y);
+        lines = riceLines(row, place, rows.x);
+        color *= 1.0 - 0.4 * riceLines(row + 0.16, place, rows.x);
       }
     #endif
-    float planted = step(1e-3, growth);
+    float planted = cut ? 1.0 : step(1e-3, growth);
     #ifndef SURFACE_ENV_MAP
       // A pixel's width there: the window never turns, so what lies side by side on the screen lies as far off.
       float px = length(dFdx(vWorld.xz));
@@ -426,25 +454,33 @@ void main() {
       if (planted > 0.0)
     #endif
     {
-      vec3 rice = windPale(mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(RICE_DEEP, RICE_LIT, riceTone(vShade)), wave, growth) * light + lift;
+      float tone = riceTone(vShade);
+      vec3 leaf = mix(uRice[0], uRice[2], 0.3 + 0.4 * vShade) * mix(mix(RICE_DEEP, RICE_LIT, tone), mix(RIPE_DEEP, RIPE_LIT, tone), uFieldSeason.y);
+      vec3 rice = windPale(cut ? uStubble : leaf, wave, riceSway(growth)) * light + lift;
       #ifdef SURFACE_ENV_MAP
         // Blades stand here as far out as the preset grows them, and in a full one little water
         // shows between their feet; past them the field is painted, a full one all but closed.
         float past = smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z);
-        color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
+        if (!dry) color = mix(color, 0.5 * rice, (1.0 - past) * planted * ROWS_MIRRORED * lines);
         color = mix(color, 0.6 * rice, (1.0 - past) * ROWS_SHADE * smoothstep(0.4, 1.0, growth) * mix(lines, 1.0, 0.7));
         float closed = planted * past * mix(ROWS_YOUNG.y + lines, ROWS_FULL.y, growth);
+        if (dry) closed = cut ? rows.y + lines : past * rows.y;
       #else
         // Low has no blades: tufts painted as they would stand there close by (vegetation/riceRows.ts), and then only a breath of green.
-        float lines = 0.4 * mix(ROWS_YOUNG.x, ROWS_FULL.x, growth) * (1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z));
-        float drawn = planted * (1.0 - smoothstep(TUFTS_FAR.x, TUFTS_FAR.y, -vWorld.z)) * (1.0 - smoothstep(TUFTS_THIN.x, TUFTS_THIN.y, px / mix(TUFTS_TALL.x, TUFTS_TALL.y, growth)));
+        float lines = 0.4 * rows.x * (1.0 - smoothstep(ROWS_FADE.x, ROWS_FADE.y, -vWorld.z));
+        float drawn = planted * (1.0 - smoothstep(TUFTS_FAR.x, TUFTS_FAR.y, -vWorld.z)) * (1.0 - smoothstep(TUFTS_THIN.x, TUFTS_THIN.y, px / mix(TUFTS_TALL.x, TUFTS_TALL.y, stands)));
         if (drawn > 0.0) {
           // The world is drawn mirrored: along the line is -x.
-          vec2 tufts = riceTufts(vLocal, vSize, vec2(-ray.x, -ray.z), -ray.y, vShade, growth, px, 0.6 * slope.x);
+          vec2 tufts = riceTufts(vLocal, vSize, vec2(-ray.x, -ray.z), -ray.y, vShade, stands, px, 0.6 * slope.x);
           lines = mix(lines, tufts.x, drawn);
-          rice = mix(rice, mix(0.6 * uRice[0] * light + lift, 1.12 * rice, tufts.y), tufts.x * drawn);
+          rice = mix(rice, mix(0.6 * (cut ? uStubble : uRice[0]) * light + lift, 1.12 * rice, tufts.y), tufts.x * drawn);
         }
-        float closed = planted * (mix(ROWS_YOUNG.z, ROWS_FULL.z, growth) + mix(ROWS_YOUNG.w, ROWS_FULL.w, growth) * lines);
+        float closed = planted * (rows.z + rows.w * lines);
+        if (dry && !cut) {
+          // Ripe, it has closed: ears stand between the tufts too. Too far off for those it is all gold.
+          closed += (1.0 - closed) * riceEars(vLocal, vec2(-ray.x, -ray.z), px);
+          closed = mix(rows.y, closed, drawn);
+        }
       #endif
       // No more than the whole of a row (Low’s strongest add up to more): over light water the rest would leave it black (#322).
       closed = min(closed, 1.0);
@@ -461,7 +497,8 @@ void main() {
     field = mix(field, mix(uFieldSoil, uStubble, clamp(stubble + ridge, 0.0, 1.0)), 0.2 + 0.25 * vShade);
     field = waved(field, WAVE_GRASS);
     float crop = rowCrop(vShade);
-    if (crop > 0.5) {
+    bool fallow = fallowField(vShade) > 0.5;
+    if (crop > 0.5 || fallow) {
       // Under soybeans (#223) or sweet potatoes (#238): their rows as the rice's run, dug soil between them close by. Where
       // blades stand on it (as far out as the preset grows them) it is what shows between their stems.
       bool potatoes = crop > 1.5;
@@ -477,7 +514,13 @@ void main() {
       #ifdef SURFACE_ENV_MAP
         leaves *= mix(0.6, 1.0, smoothstep(0.75 * uRiceRange, uRiceRange, -vWorld.z));
       #endif
-      field = mix(mix(uGardenSoil, uFieldSoil, 0.3) * (0.7 + 0.6 * grass.g / max(uGrassMid.g, 1e-3) * 0.5), leaves, cover);
+      vec3 dug = mix(uGardenSoil, uFieldSoil, 0.3) * (0.7 + 0.6 * grass.g / max(uGrassMid.g, 1e-3) * 0.5);
+      // Out of season its rows are bare ridges, drier than the earth between them.
+      if (fallow) {
+        leaves = mix(1.25 * dug, uStubble, 0.15);
+        cover = line;
+      }
+      field = mix(dug, leaves, cover);
     } else if (sunflowerField(vShade) > 0.5) {
       // Under sunflowers (#238): the shade between their stalks, and far off, where none stand, their heads in a broken gold.
       float gold = smoothstep(SUNFLOWERS_TO, SUNFLOWERS_TO + 12.0, -vWorld.z) * smoothstep(-0.02, 0.07, grass.g - uGrassMid.g);
@@ -669,13 +712,13 @@ void main() {
     float levee = 1.0 - smoothstep(width - aa, width + aa, e);
     vec3 bank = vKind < 0.5 ? uFieldTint[0] : uFieldTint[2];
     // Where it meets the water, a pale edge: young grass and wet mud in the light, and the sky at its foot.
-    if (vKind < 0.5) color = mix(color, 1.25 * mix(uGrassMid, uStubble, 0.45) * light + lift, 0.6 * (1.0 - smoothstep(width + 0.06, width + 0.2 + aa, e)));
+    if (vKind < 0.5 && !dry) color = mix(color, 1.25 * mix(uGrassMid, uStubble, 0.45) * light + lift, 0.6 * (1.0 - smoothstep(width + 0.06, width + 0.2 + aa, e)));
     color = mix(color, grass * bank * light + lift, levee);
     gapTakes = mix(gapTakes, 1.0, levee);
   }
 
   // Wet by the rain (render/rain/wet.ts): roads, ballast and bare earth shine, grass and soil only darken.
-  if (uWet > 0.0 && vKind > 0.5 && (vKind < 4.5 || vKind > 5.5)) {
+  if (uWet > 0.0 && (dry || vKind > 0.5) && (vKind < 4.5 || vKind > 5.5)) {
     float wet = uWet * rainOn(vWorld);
     bool bare = vKind > 1.5 && vKind < 4.5;
     float soil = bare || (vKind > 7.5 && vKind < 9.5) ? 1.0 : ballast;
@@ -736,6 +779,13 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       WAVE_GRASS: WIND_WAVES.grass.toFixed(3),
       ROWS_YOUNG: vec4(PADDY_ROWS.young),
       ROWS_FULL: vec4(PADDY_ROWS.full),
+      ROWS_CUT: vec4(PADDY_ROWS.cut),
+      ROWS_RIPE: vec4(PADDY_ROWS.ripe),
+      ROWS_BROAD: PADDY_ROWS.broad.toFixed(2),
+      CUT_CLOSER: PADDY_ROWS.closer.toFixed(1),
+      ROWS_LOW: PADDY_ROWS.low.toFixed(1),
+      RIPE_DEEP: `vec3(${RIPE_TONES[0].map((c) => c.toFixed(3)).join(', ')})`,
+      RIPE_LIT: `vec3(${RIPE_TONES[1].map((c) => c.toFixed(3)).join(', ')})`,
       ROWS_MIRRORED: PADDY_ROWS.mirrored.toFixed(3),
       RICE_ALONG_ROW: RICE.along.rowM.toFixed(3),
       RICE_DEEP: `vec3(${RICE_TONES[0].map((c) => c.toFixed(3)).join(', ')})`,
