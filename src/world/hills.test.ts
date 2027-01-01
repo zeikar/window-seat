@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_HEIGHT, RIDGE_CROWNS, RIDGE_LAYERS, SUN_DISC_RADIUS_DEG, TRACK_POLES, WOODED_HILLS } from '../config';
+import { CAMERA_HEIGHT, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS, SUN_DISC_RADIUS_DEG, TRACK_POLES, WOODED_HILLS } from '../config';
 import { GOLDEN_HOUR, NIGHT } from '../palette';
 import { hash } from '../sim/random';
 import { ridgeScale } from './coast';
@@ -83,8 +83,8 @@ describe('the wooded hills (#353)', () => {
     const sun = rise(GOLDEN_HOUR.sunElevationDeg - SUN_DISC_RADIUS_DEG, GOLDEN_HOUR.sunAzimuthDeg);
     expect(moon).toBeLessThan(sun);
     for (const layer of WOODED) {
-      // The tallest crown of the old stands, as far as its card stands over the crest (render/vegetation/ridgeCrowns.ts).
-      const crown = RIDGE_CROWNS[layer]!.heightM[1] * (0.85 + 0.55) * 0.38;
+      // The tallest crown of the old stands, on Low, whose cards are larger, as far as its card stands over the crest (render/vegetation/ridgeCrowns.ts).
+      const crown = RIDGE_CREST.taller * RIDGE_CROWNS[layer]!.heightM[1] * (0.85 + 0.55) * 0.38;
       let top = 0;
       for (const seed of SEEDS) for (let d = 0; d < 30_000; d += 10) top = Math.max(top, ridgeHeight(seed, layer, d));
       expect((top + crown - CAMERA_HEIGHT) / RIDGE_LAYERS[layer]!.depth, `layer ${layer}, ${top} m`).toBeLessThan(moon);

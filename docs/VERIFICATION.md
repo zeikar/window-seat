@@ -203,7 +203,7 @@ The guard reads the table below, so keep to this format:
     every treetop under the lower edge of the night's moon, nothing covered of a range that
     showed over the woods by noise alone, and a line of trees wherever one stood.
     [src/render/vegetation/treeCards.test.ts](../src/render/vegetation/treeCards.test.ts) holds
-    half the crowns on the spurs before them, lit at each crest and dark under it.
+    the crowns on the hills' crests and on the spurs before them, lit at each and dark under it.
     [src/render/atmosphere/aerial.test.ts](../src/render/atmosphere/aerial.test.ts) holds the air
     thinner before their heads than at their feet, and all that shows of them darker than the sky
     behind it at every hour, in either weather.

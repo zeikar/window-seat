@@ -23,6 +23,7 @@ interface Hill {
 const SALT_HILL = 0x35301;
 const SALT_OPEN = 0x35381;
 const SALT_BELT = 0x35391;
+const SALT_COPSE = 0x353a1;
 const NONE: Hill = Object.freeze({ backs: Object.freeze([]), spurs: Object.freeze([]) });
 const between = ([a, b]: readonly [number, number], t: number): number => a + (b - a) * t;
 
@@ -61,7 +62,7 @@ function back({ at, heightM, reachM }: Back, distance: number): number {
   const u = distance < at ? (at - distance) / reachM[0] : (distance - at) / reachM[1];
   if (u >= 1) return 0;
   const v = 1 - u * u;
-  return heightM * v * v;
+  return heightM * v * Math.sqrt(v);
 }
 
 /** The backs of the cells about a place, grown together: where two meet, a little higher than either. */
@@ -80,6 +81,13 @@ function grown(seed: number, layer: number, distance: number, of: keyof Hill): n
 
 /** The height (m) of the wooded hills of ridge `layer` at a world distance; 0 where only the line of trees at their foot stands. Continuous. */
 export const hillsAt = (seed: number, layer: number, distance: number): number => Math.min(grown(seed, layer, distance, 'backs'), WOODED_HILLS.layers[layer]!.heightM[1]);
+
+/** How high (m) the line of trees between the hills stands there, where there is one: in copses, now lower, now higher. */
+export function lineAt(seed: number, layer: number, distance: number): number {
+  const { lineM, copseM } = WOODED_HILLS.layers[layer]!;
+  const n = Math.min(Math.max((valueNoise1D(seed, SALT_COPSE + layer, distance / 70) - 0.35) * 2, 0), 1);
+  return lineM + copseM * n * n * (3 - 2 * n);
+}
 
 /**
  * The height (m) of what stands before ridge `layer` there, `crest` high itself: a hill's spur, and the belt of trees at the nearer hills' foot.

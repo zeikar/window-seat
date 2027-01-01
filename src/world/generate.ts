@@ -37,7 +37,7 @@ import type { FarmThing, Greenhouse } from './farmland';
 import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
 import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
-import { hillsAt, spurAt } from './hills';
+import { hillsAt, lineAt, spurAt } from './hills';
 import { mountainShare, rangeBehind, withMountains } from './mountains';
 import { plainRidge } from './ridges';
 import { generatePoleFittings, type PoleFitting } from './poles';
@@ -541,9 +541,8 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
  */
 export function ridgeHeight(seed: number, layer: number, distance: number): number {
   const plain = plainRidge(seed, layer, distance) * mountainRidgeScale(seed, layer, distance);
-  const spec = WOODED_HILLS.layers[layer];
-  if (spec) {
-    const line = Math.min(plain, spec.lineM);
+  if (WOODED_HILLS.layers[layer]) {
+    const line = Math.min(plain, lineAt(seed, layer, distance));
     const hills = hillsAt(seed, layer, distance);
     const h = Math.cbrt(line ** 3 + hills ** 3);
     // Before a range no higher than the ridge was when its place was chosen: under both, and round where they cross.

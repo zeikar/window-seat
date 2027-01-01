@@ -339,12 +339,17 @@ void main() {
     int layer = ridge > 0.5 ? int(b.w - 1.5) : 0;
     vec4 of = uRidges[layer];
     if (ridge > 0.5) {
+      // Out of the light bluer, and quieter.
+      float shade = 1.0 - min(a.w, 1.0);
+      of.zw += vec2(${f(WOODED_FORM.calm)}, ${f(WOODED_FORM.blue)}) * shade;
       g0 = ridgeWood(g0, uRidge[layer], of.w);
       g1 = ridgeWood(g1, uRidge[layer], of.w);
       g2 = ridgeWood(g2, uRidge[layer], of.w);
       g3 = ridgeWood(g3, uRidge[layer], of.w);
       g4 = ridgeWood(g4, uRidge[layer], of.w);
     }
+    // Far woods have no bark to show: what is a trunk's or a rim's is their darkest green.
+    if (ridge > 0.5) vWood[0] = vWood[1] = g0;
     vGreens[0] = vec4(g0, g4.r);
     vGreens[1] = vec4(g1, g4.g);
     vGreens[2] = vec4(g2, g4.b);
@@ -360,7 +365,7 @@ void main() {
     // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
     vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
     // A wooded hill's masses, as its slope has them (render/worldMaterials.ts).
-    if (ridge > 0.5) vHeight.y = ${f(WOODED_FORM.lean)} * (a.w - 0.5) + ${f(-TRAVEL_SCREEN_X * WOODED_FORM.slope)} * c.w * uSunFlat.x;
+    if (ridge > 0.5) vHeight.y = ${f(WOODED_FORM.lean)} * (a.w - 0.5) + ${f(-TRAVEL_SCREEN_X * WOODED_FORM.slope)} * c.w * uSunFlat.x - ${f(WOODED_FORM.foot)} * (1.0 - at.y);
     vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // How much higher its leaves end at a mound's sides than under its middle (m).
     vHeight.z = c.y < 0.5 ? c.z * b.y : 0.0;

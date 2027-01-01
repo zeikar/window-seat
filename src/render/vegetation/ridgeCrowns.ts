@@ -24,7 +24,7 @@ const SALT_CARD = 0x9e00;
 const SALT_STAND = 0x9f00;
 const SALT_CLUMP = 0x9f40;
 /** How long a clump of crowns is that takes the light together (m). */
-const CLUMP_M = 19;
+const CLUMP_M = 27;
 /** The most rows a ridge has, and how wide a card is over its height (treePictures.ts, ASPECT). */
 const MOST_ROWS = 16;
 const WIDE = 2;
@@ -77,7 +77,9 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     const out = this.object.instanceMatrix.array;
     const { bounds, corner } = this;
     const origin = far.chunks[0]?.start ?? 0;
-    const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
+    const { apart, taller: large, cut } = this.rows > 1 ? { apart: 1, taller: 1, cut: 0 } : RIDGE_CREST;
+    // How much a clump's own light tells over its place on the hill; of a single row, which the slope shows right under, less.
+    const own = this.rows > 1 ? { from: 0.84, by: 1.1 } : { from: 0.95, by: 0.4 };
     bounds.makeEmpty();
     let n = 0;
     const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0, slope = 0, p = pictures[first + Math.floor(look * kinds)]!): void => {
@@ -150,7 +152,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             const down = row < back ? row : row - back;
             // Scrub here, a stand of old trees there: the belt swells and sinks.
             const stand = Math.min(Math.max((valueNoise1D(far.seed, SALT_STAND + layer, (chunk.start + x) / spec.standM) - 0.2) * 1.7, 0), 1);
-            const usual = share * (spec.heightM[0] + (spec.heightM[1] - spec.heightM[0]) * stand);
+            const usual = large * share * (spec.heightM[0] + (spec.heightM[1] - spec.heightM[0]) * stand);
             const height = usual * (0.85 + 0.55 * h(1) ** 2);
             // Its crowns' heads stand clear of the hill at the crest; each row down, most of a crown lower.
             const foot = crest - height * 0.62 - down * usual * 0.42 + (h(2) - 0.5) * usual * 0.2;
@@ -163,7 +165,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             const z = -ridge.depth + 1 + (row + place / RIDGE_PLACES.of) * spec.rowM;
             // How far it is in the light: by its place under that crest, in clumps of a few crowns, and its own.
             const clump = valueNoise1D(far.seed, SALT_CLUMP + row, (chunk.start + x) / CLUMP_M) - 0.5;
-            const tone = Math.min(Math.max(0.78 * woodedMass(crest - y - 0.62 * height, crest) + 0.5 * clump + 0.34 * h(4) - 0.06, 0), 1.1);
+            const tone = Math.min(Math.max(woodedMass(crest - y - 0.62 * height, crest) * Math.min(own.from + own.by * clump, 1.05) + 0.2 * clump + 0.14 * h(4), 0), 1.1);
             put(chunk.start - origin + x, y, z, height, tone, h(3), h(5) < 0.5, 2 + layer, cut, Math.min(Math.max(along(ridge.slopes), -0.9), 0.9));
           }
         }

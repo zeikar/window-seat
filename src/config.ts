@@ -1247,7 +1247,7 @@ export const RIDGE_LAYERS: readonly {
 /**
  * The wooded hills that the two nearer ridges are (#353; world/hills.ts), nearest first: one in a cell of `cellM` at most, `stray` of
  * it about its middle, by this `share` where the land is shut in; how high, and how far to either side they reach (m); and how
- * many have a shoulder. Between them stands a line of trees, no higher than `lineM`. The land lies open and shut in
+ * many have a shoulder. Between them stands a line of trees, no higher than `lineM`, and in copses up to `copseM` more. The land lies open and shut in
  * by turns, over noise about `lengthM` long: none under `from`, all over `to`.
  *
  * No treetop on them reaches the lower edge of the night's moon (palette.ts, NIGHT), whatever place it stands over: that sets the
@@ -1259,8 +1259,8 @@ export const RIDGE_LAYERS: readonly {
 export const WOODED_HILLS = {
   open: { lengthM: 1500, from: 0.33, to: 0.47 },
   layers: [
-    { cellM: 210, stray: 0.7, share: 0.95, heightM: [18, 25.1], reachM: [55, 135], shoulder: 0.5, lineM: 7, beltM: [4, 8] },
-    { cellM: 250, stray: 0.7, share: 1, heightM: [27, 37.5], reachM: [70, 165], shoulder: 0.55, lineM: 10, beltM: [0, 0] },
+    { cellM: 210, stray: 0.7, share: 0.95, heightM: [17, 25.1], reachM: [44, 112], shoulder: 0.55, lineM: 7, copseM: 4, beltM: [4, 8] },
+    { cellM: 250, stray: 0.7, share: 1, heightM: [25, 38.5], reachM: [56, 140], shoulder: 0.6, lineM: 10, copseM: 5, beltM: [0, 0] },
   ],
   range: { beforeM: 860, easeM: 200 },
   spur: 0.78,
@@ -2380,9 +2380,9 @@ export const RIDGE_FOOT_HEIGHT = 0.5;
  * The low mist of an evening (palette.ts, mist; render/atmosphere/aerial.ts, mistBank): banks that keep to the land and never
  * move. Over the far fields it lies `fieldTopM` high, from `fieldFromM[0]` off and whole by the second, its front wandering by `waverM`, `fieldShare` as thick as
  * between the ridges; the thin sheet over a bank is `sheet` as thick as the bank. Before a ridge its top stands `rise` of the ridge's distance high, and
- * before the near one, whose trees stand in the plain, `climb` of what it is beyond `fromM`. Along the line it comes round every `wrapM`.
+ * before the near one, whose trees stand in the plain, `climb` of what it is beyond `fromM`; what lies over the bank is drawn out up the slope, `drawn` as steep. Along the line it comes round every `wrapM`.
  */
-export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [60, 340], waverM: 26, fieldShare: 0.5, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13 } } as const;
+export const LAND_MIST = { wrapM: 2400, fieldTopM: 3.4, fieldFromM: [60, 340], waverM: 26, fieldShare: 0.5, sheet: 0.45, ridge: { rise: 0.052, fromM: 262, climb: 0.13, drawn: 0.45 } } as const;
 /**
  * A shower's mist (#304; render/atmosphere/rainAir.ts), in the place of those banks: shreds that hang in the woods between one ridge and the next and climb
  * them in tongues, leaning by `lean` cells over the bank's height. `full`: how high the bank stands on the whole, in its own heights (`ridge` times an evening's before a ridge, at least
@@ -3513,21 +3513,21 @@ export const MAX_TREE_CARDS = { flat: 1680, crowns: 240 } as const;
  * (0–1; palette.ts, ridge), which is bluer, so the hills go from green to blue in clear steps (#302).
  */
 export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number; readonly calm: number; readonly blue: number }[] = [
-  { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15, blue: 0.1 },
-  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.25, blue: 0.3 },
+  { alongM: 8.2, rowM: 6.5, rows: 5, heightM: [3.8, 7.6], standM: 46, calm: 0.15, blue: 0.1 },
+  { alongM: 10.2, rowM: 8, rows: 3, heightM: [4.8, 9.2], standM: 85, calm: 0.25, blue: 0.2 },
 ];
 /**
  * The rows of treetops laid over the wooded ridges' slopes between and below their cards
  * (render/worldMaterials.ts), from the cards' own pictures: a picture's height (m), and how far down
  * the slope the next row stands, in picture heights.
  */
-export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
+export const RIDGE_WOODS = { heightM: [5.8, 7], down: 0.42 } as const;
 /**
  * A preset with one row of ridge cards (Low) has them for the skyline alone: farther apart (times
- * `alongM`), and without this much of their foot, where the slope shows the same woods.
+ * `alongM`) and as much `taller`, and without this much of their foot, where the slope shows the same woods.
  */
-export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 188, over 300 seeds the bay of seed 145 near 36 800 m; or a village's trees (world/farVillages.ts), a hundred and more, which never stand by a bay. */
+export const RIDGE_CREST = { apart: 1.54, taller: 1.1, cut: 0.34 } as const;
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 249, over 300 seeds the bay of seed 85 near 22 400 m; or a village's trees (world/farVillages.ts), a hundred and more, which never stand by a bay. */
 export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the
