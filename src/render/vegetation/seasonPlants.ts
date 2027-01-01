@@ -1,4 +1,4 @@
-import { LEAF_STANDS, SEASON_LEAVES } from '../../config';
+import { LEAF_STANDS, PORTAL_FACE_LATERAL, SEASON_LEAVES } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { Season } from '../../sim/season';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
@@ -104,7 +104,9 @@ function leavesOf(chunk: ChunkDescription, season: Season, row: SeasonPlants): (
       // As the slope it stands on (tunnelLayers.ts): by its place along the hill, and up it.
       const off = ({ x0, x1 }: { readonly x0: number; readonly x1: number }): number => Math.max(x0 - t.x, t.x - x1);
       const under = chunk.middle.tunnelHills.reduce((a, b) => (off(b) < off(a) ? b : a));
-      return standing(LEAF_STANDS.near * (t.x - under.x0), LEAF_STANDS.near * ((t.ground ?? 0) + t.height / 2), hills);
+      const leaf = standing(LEAF_STANDS.near * (t.x - under.x0), LEAF_STANDS.near * ((t.ground ?? 0) + t.height / 2), hills);
+      // A tree with a trunk flowers there, not the scrub at its foot, nor the young ones behind a portal's wall, sunk in the slope to half their height.
+      return leaf === BLOSSOM && (t.kind !== 'broadleaf' || (off(under) > 0 && t.lateral < PORTAL_FACE_LATERAL + 6)) ? 1 : leaf;
     }
     return woodLeaf(chunk.seed, chunk.start + t.x, t.lateral, season);
   };

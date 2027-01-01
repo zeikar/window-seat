@@ -1132,7 +1132,8 @@ void main() {
     float mass = woodedMass(from - vHeight, from);
     lean += ${WOODED_FORM.lean.toFixed(3)} * (mass - 0.5) + ${WOODED_FORM.slope.toFixed(3)} * vSlope * ALONG * uSunFlat.x;
     // Out of the light a wood is quiet and bluer: one dark body under its lit heads.
-    color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w + ${WOODED_FORM.calm.toFixed(3)} * (1.0 - mass), vec3(vRows.x / vWoods.x * STRIP_M, vHeight, -vWorld.z), vec2(STRIP_M / vWoods.x, 1.0 / vWoods.z)), vShaded, vBlue + ${WOODED_FORM.blue.toFixed(3)} * (1.0 - mass)) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
+    color = treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w + ${WOODED_FORM.calm.toFixed(3)} * (1.0 - mass), vec3(vRows.x / vWoods.x * STRIP_M, vHeight, -vWorld.z), vec2(STRIP_M / vWoods.x, 1.0 / vWoods.z));
+    color = ridgeWood(color, vShaded, (vBlue + ${WOODED_FORM.blue.toFixed(3)} * (1.0 - mass)) * hazedLeaf(color)) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
   }
 
   color = ridgeHaze(color, vWorld, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));

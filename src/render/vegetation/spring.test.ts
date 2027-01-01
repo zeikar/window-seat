@@ -1,6 +1,6 @@
 import { Color, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { LEAF_STANDS, MAX_TREE_CARDS, SEASON_FIELDS, SPRING_BLOSSOM } from '../../config';
+import { LEAF_STANDS, MAX_TREE_CARDS, PORTAL_FACE_LATERAL, SEASON_FIELDS, SPRING_BLOSSOM } from '../../config';
 import { hueOf } from '../../testing/color';
 import { generateChunk } from '../../world/generate';
 import { DUSK, GOLDEN_HOUR, NIGHT, type Palette, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from '../../palette';
@@ -60,7 +60,10 @@ describe('spring’s cherries (#367)', () => {
 
   it('are pink in every hour, clear or closed, in the light and out of it', () => {
     // leafTurned of the GLSL, for a tree in blossom.
-    for (const term of ['mix(turn.rgb * turn.rgb, mix(turn.rgb, vec3(1.0), 0.3 * min(1.6 * dot(light, LUMA), 1.0) - 0.6 * uOvercast), smoothstep(0.12, 0.7,', '(leaf == 4 ? 0.25 : 1.0)', 'turn.w * (leaf == 4 ? 1.0', 'min(0.97 / max(max(paint.r, paint.g), max(paint.b, 1e-4)), 1.0)']) expect(LEAF_GLSL).toContain(term);
+    for (const term of [
+      'float dim = 1.0 - smoothstep(0.15, 0.6, level);', 'mix(turn.rgb * turn.rgb, turn.rgb, 0.3 + 0.1 * dim)', 'mix(turn.rgb, vec3(1.0), 0.3 * min(1.6 * level, 1.0) - 0.3 * max(uOvercast, dim))', 'mix(rose, pale, smoothstep(0.12, 0.7, own / max(level, 1e-4)))',
+      'mix(light, uAmbient * level / max(dot(uAmbient, LUMA), 1e-4), dim)', 'tint *= 0.25;', '* dim * (1.0 + uOvercast)) * mix(own, sqrt(own * ', 'turn.w * (leaf == 4 ? 1.0', 'min(0.97 / max(max(paint.r, paint.g), max(paint.b, 1e-4)), 1.0)',
+    ]) expect(LEAF_GLSL).toContain(term);
     const look = createLook(GOLDEN_HOUR);
     applySeason(look, 'spring');
     const luma = (c: readonly number[]): number => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
@@ -68,28 +71,57 @@ describe('spring’s cherries (#367)', () => {
     for (const [name, skies] of Object.entries(hours)) for (const [sky, palette] of Object.entries(skies) as [string, Palette][]) {
       applyPalette(look, palette);
       const u = look.uniforms;
-      const light = (u.uSunColor.value as Color).clone().add(u.uAmbient.value as Color).toArray();
-      const level = luma(light);
+      const ambient = (u.uAmbient.value as Color).toArray();
+      const sun = (u.uSunColor.value as Color).clone().add(u.uAmbient.value as Color).toArray();
+      const level = luma(sun);
+      const smooth = (from: number, to: number, v: number): number => {
+        const t = Math.min(Math.max((v - from) / (to - from), 0), 1);
+        return t * t * (3 - 2 * t);
+      };
+      const mix = (x: number, y: number, t: number): number => x + (y - x) * t;
+      const overcast = u.uOvercast.value as number;
+      const dim = 1 - smooth(0.15, 0.6, level);
+      const light = sun.map((c, k) => mix(c, (ambient[k]! * level) / luma(ambient), dim));
       const turn = (u.uLeafTurn.value as Vector4[])[BLOSSOM - 1]!;
       const own = [turn.x, turn.y, turn.z];
       (u.uWoodGreens.value as Color[]).slice(0, 5).concat((u.uTreeGreens.value as Color[]).slice(0, 5)).forEach((green, i) => {
         const g = luma(green.toArray());
-        const t = Math.min(Math.max((g / level - 0.12) / 0.58, 0), 1);
-        const lit = t * t * (3 - 2 * t);
-        const pale = 0.3 * Math.min(1.6 * level, 1) - 0.6 * (u.uOvercast.value as number);
-        const petal = own.map((c) => c * c + (c + (1 - c) * pale - c * c) * lit);
-        const paint = petal.map((c, k) => c * (level + (light[k]! - level) * LEAF_STANDS.light * 0.25));
-        const bright = (LEAF_STANDS.petals * (g + (Math.sqrt(g * LEAF_STANDS.level * level) - g) * LEAF_STANDS.lifted) * Math.sqrt(luma(petal) / LEAF_STANDS.level)) / luma(paint);
+        const lit = smooth(0.12, 0.7, g / level);
+        const petal = own.map((c) => mix(mix(c * c, c, 0.3 + 0.1 * dim), mix(c, 1, 0.3 * Math.min(1.6 * level, 1) - 0.3 * Math.max(overcast, dim)), lit));
+        const paint = petal.map((c, k) => c * mix(level, light[k]!, LEAF_STANDS.light * 0.25));
+        const lifted = LEAF_STANDS.petals * (1 + LEAF_STANDS.aglow * dim * (1 + overcast)) * mix(g, Math.sqrt(g * LEAF_STANDS.level * level), LEAF_STANDS.lifted);
+        const bright = (lifted * Math.sqrt(luma(petal) / LEAF_STANDS.level)) / luma(paint);
         const most = Math.min(0.97 / Math.max(...paint.map((c) => c * bright)), 1);
         const seen = new Color(...(paint.map((c) => c * bright * most) as [number, number, number])).convertLinearToSRGB().toArray();
         const what = `${name} ${sky}, green ${i}: ${seen.map((c) => Math.round(255 * c))}`;
         // Of its own pink, between rose and the evening's: never lilac, orange or grey.
         const hue = hueOf({ r: seen[0]!, g: seen[1]!, b: seen[2]! });
         expect(hue > 325 || hue < 35, `${what}, hue ${hue}`).toBe(true);
+        // And after the sun cool: warmed by the last of it, or as dark as leaves, they would be an autumn wood's.
+        if (name === 'dusk' || name === 'night') {
+          expect(hue > 325 && hue < 345, `${what}, hue ${hue}`).toBe(true);
+          expect(luma(paint.map((c) => c * bright * most)), what).toBeGreaterThan(1.6 * g);
+        }
         expect(Math.max(...seen) - Math.min(...seen), what).toBeGreaterThan(0.06 * Math.max(...seen));
         expect(seen[1]!, what).toBeLessThan(seen[0]!);
       });
     }
+  });
+
+  it('have a trunk on a tunnel’s hill: neither its scrub flowers nor the young trees behind a portal’s wall', () => {
+    let hill = 0;
+    for (const seed of SEEDS) for (let k = 0; k < 120; k++) {
+      const chunk = generateChunk(seed, k);
+      for (const t of seasonTrees(chunk, 'spring').hillTrees) {
+        if (t.leaf !== BLOSSOM) continue;
+        hill++;
+        const over = Math.min(...chunk.middle.tunnelHills.map(({ x0, x1 }) => Math.max(x0 - t.x, t.x - x1)));
+        expect(t.kind).toBe('broadleaf');
+        expect(t.under).toBeFalsy();
+        expect(over <= 0 || t.lateral >= PORTAL_FACE_LATERAL + 6, `${seed} ${k}`).toBe(true);
+      }
+    }
+    expect(hill).toBeGreaterThan(10);
   });
 
   it('alone have petals about them, and only near the line', () => {

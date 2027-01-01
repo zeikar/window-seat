@@ -373,8 +373,10 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
       // Spring's water (#367) is the sky's before it is the woods': they lie thin in it. And before them the cherries, each over its trunk's gap.
       wood = mix(wood, sky, ${f(LAND_IN_WATER.thin)});
       float over = pair.y + ${f(LAND_IN_WATER.crowns)} * (crowns - 1.0) - fall;
-      float cherry = smoothstep(-soft, soft, over) * smoothstep(0.28, 0.42, fall / max(pair.y, 1e-3) + 2.0 * wave);
-      vec3 pink = leafTurned(1.6 * mix(uLandTones[1], uLandTones[2], smoothstep(0.35, 0.8, 1.0 - over / max(pair.y, 0.02) + 0.3 * (crowns - 0.9))), ${BLOSSOM});
+      // Its clouds of blossom one by one where it ends over the trunk, and out of them the light on its head.
+      float down = fall / max(pair.y, 1e-3) + 2.0 * wave;
+      float cherry = smoothstep(-soft, soft, over) * smoothstep(0.0, 0.16, down - 0.24 - 0.3 * (1.0 - 0.7 * crowns));
+      vec3 pink = leafTurned(1.9 * mix(uLandTones[1], uLandTones[2], smoothstep(0.3, 0.75, down + 0.45 * (crowns - 0.9))), ${BLOSSOM});
       wood = mix(wood, mix(pink, sky, ${f(LAND_IN_WATER.blossom)}), cherry);
     }
     wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
