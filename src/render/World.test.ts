@@ -53,7 +53,7 @@ import { MAX_WALL_PIECES } from './coastLayer';
 import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
 import { GroundWriter, MAX_LAND_QUADS, writeLandUse } from './roads';
 import { MAX_BANK_QUADS, writeBank } from './banks';
-import { MAX_LEVEE_QUADS, MAX_LEVEED_PADDIES, MAX_LUMP_QUADS, QUADS_PER_PADDY, writeLevees } from './parcels';
+import { MAX_LEVEE_QUADS, MAX_YARD_QUADS, MAX_LEVEED_PADDIES, MAX_LUMP_QUADS, QUADS_PER_PADDY, writeLevees } from './parcels';
 
 /** How many quads a chunk's lanes, farm tracks and ditches are drawn with (render/roads.ts). */
 function landQuads(chunk: ChunkDescription): number {
@@ -162,6 +162,7 @@ describe('World', () => {
     let paddies = 0;
     let levees = 0;
     let banks = 0;
+    let yards = 0;
     for (const seed of [0, 1, 7, 42, 12345, 0xffffffff]) {
       for (let index = -40; index < 160; index++) {
         const chunk = generateChunk(seed, index);
@@ -176,6 +177,7 @@ describe('World', () => {
         levees = Math.max(levees, leveeQuads(chunk));
         quads = Math.max(quads, landQuads(chunk));
         banks = Math.max(banks, bankQuads(chunk));
+        yards = Math.max(yards, chunk.middle.yardGround.length);
         // River valleys, bridges and the coast (#30).
         const parts = chunk.near.bridgeParts;
         const ofKind = (...kinds: string[]) => parts.filter((p) => kinds.includes(p.kind));
@@ -210,6 +212,8 @@ describe('World', () => {
     expect(quads).toBeGreaterThan(0);
     expect(banks).toBeLessThanOrEqual(0.8 * MAX_BANK_QUADS);
     expect(banks).toBeGreaterThan(0);
+    expect(yards).toBeLessThanOrEqual(0.8 * MAX_YARD_QUADS);
+    expect(yards).toBeGreaterThan(100);
   });
 
   it('builds every pole, wire span, fence post and ground strip of a chunk', () => {
@@ -236,8 +240,8 @@ describe('World', () => {
       if (Number.isNaN(index)) continue;
       const chunk = generateChunk(77, index);
       const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank');
-      // The strips, the paddies' levees, the grassy banks, then the lanes, farm tracks and ditches.
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length + leveeQuads(chunk) + bankQuads(chunk) + landQuads(chunk));
+      // The strips, the paddies' levees, the grassy banks, the lanes, farm tracks and ditches, then the beds and the yards' ways (#350).
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length + leveeQuads(chunk) + bankQuads(chunk) + landQuads(chunk) + chunk.middle.yardGround.length);
     }
   });
 
@@ -661,7 +665,7 @@ describe('World', () => {
       skipped += strips.filter((s) => s.cover === 'paddy' || s.cover === 'verge').length;
       // A paddy drawn by another layer draws its own levees too.
       expect(leveeQuads(chunk, { ...GROUND_COVER_DRAW, paddy: 'none' })).toBe(0);
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length + landQuads(chunk));
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length + landQuads(chunk) + chunk.middle.yardGround.length);
     }
     expect(skipped).toBeGreaterThan(0);
     // By default the band's own ground draws the paddies and dry fields.

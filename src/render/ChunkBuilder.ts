@@ -38,7 +38,7 @@ import { SHADOW_ONLY_LAYER } from './light/Sun';
 import { fenceBox, fenceWires, MAX_FENCE_WIRES, VergeFence } from './fence';
 import { poleFittingGeometries, PoleFittings, poleGeometry, type PoleFittingGeometries } from './poles';
 import { MAX_BANK_QUADS, writeBank } from './banks';
-import { MAX_LEVEE_QUADS, writeLevees, writeStrip } from './parcels';
+import { MAX_LEVEE_QUADS, MAX_YARD_QUADS, writeLevees, writeStrip, writeYardGround } from './parcels';
 import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse, type GroundArrays, type GroundKind } from './roads';
 import { createOutline, createOutlineMaterial, createSingle, createSurfaceMaterial, createWireMaterial, type Look } from './surface';
 import { createGroundMaterial, createRidgeMaterial } from './worldMaterials';
@@ -587,7 +587,7 @@ export class MiddleSlot {
   constructor(kit: ChunkKit, coverDraw: GroundCoverDraw, layers: readonly LayerFactory<ChunkDescription>[] = []) {
     this.coverDraw = coverDraw;
     this.group.name = 'middle-chunk';
-    const quads = MAX_GROUND_STRIPS + MAX_LEVEE_QUADS + MAX_BANK_QUADS + MAX_LAND_QUADS;
+    const quads = MAX_GROUND_STRIPS + MAX_LEVEE_QUADS + MAX_BANK_QUADS + MAX_LAND_QUADS + MAX_YARD_QUADS;
     const index: number[] = [];
     for (let q = 0; q < quads; q++) {
       const v = q * 4;
@@ -626,7 +626,7 @@ export class MiddleSlot {
     for (const strip of chunk.middle.groundStrips) {
       const draw = this.coverDraw[strip.cover];
       // A cover drawn by its own layer leaves no strip here, and a bank is raised, below.
-      if (draw !== 'none' && draw !== 'bank') writeStrip(w, strip, groundKind(draw));
+      if (draw !== 'none' && draw !== 'bank') writeStrip(w, strip, groundKind(strip.mown ? 'grass' : draw));
     }
     this.strips = w.count;
     w.capacity = w.count + MAX_LEVEE_QUADS;
@@ -637,6 +637,8 @@ export class MiddleSlot {
     for (const strip of chunk.middle.groundStrips) if (this.coverDraw[strip.cover] === 'bank') writeBank(w, strip, chunk.length);
     w.capacity = w.count + MAX_LAND_QUADS;
     writeLandUse(w, chunk);
+    w.capacity = w.count + MAX_YARD_QUADS;
+    writeYardGround(w, chunk.middle.yardGround);
     const q = w.count;
     this.arrays.position.fill(0, q * 12);
     refreshGeometry(g, q * 6);

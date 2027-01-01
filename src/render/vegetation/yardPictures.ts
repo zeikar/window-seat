@@ -1,6 +1,7 @@
 import { HEDGE_CARDS, YARD_CROPS } from '../../config';
 import type { Random } from '../../sim/random';
 import type { HedgeCard, YardCrop } from '../../world/forests';
+import { sword } from './waysidePictures';
 import { clamp, type Clump, type Crown, mix, type Stroke, type TreePlan } from './treePlan';
 
 /*
@@ -11,13 +12,16 @@ import { clamp, type Clump, type Crown, mix, type Stroke, type TreePlan } from '
  *   light, and shoots stand out of it. `…End` is one seen end-on, for a hedge that runs away from the line.
  * - A garden's crops are told apart at thirty metres by how they stand: corn in blades with tassels over it,
  *   cucumbers in a wall of leaves on crossed canes, tomatoes in columns with red in them, aubergines low and
- *   round, taro in great hanging leaves, sunflowers with their heads over all.
+ *   round, taro in great hanging leaves, sunflowers with their heads over all. Of the lowest, cabbages and greens are
+ *   round pale heads side by side, spring onions upright blue-green blades, and sweet potatoes a dark mat of leaves.
  */
 
-export type YardStyle = HedgeCard | YardCrop;
+/** The zinnias by the houses are the verge's daisies (treeCards.ts), and have no picture of their own. */
+export type YardStyle = HedgeCard | Exclude<YardCrop, 'hana'>;
 
 const wideOf = <K extends string>(of: Readonly<Record<K, { readonly wide: number }>>): Record<K, number> => Object.fromEntries(Object.entries<{ readonly wide: number }>(of).map(([k, { wide }]) => [k, wide])) as Record<K, number>;
-export const YARD_ASPECT: Record<YardStyle, number> = { ...wideOf(HEDGE_CARDS), ...wideOf(YARD_CROPS) };
+const { hana: _hana, ...OWN } = YARD_CROPS;
+export const YARD_ASPECT: Record<YardStyle, number> = { ...wideOf(HEDGE_CARDS), ...wideOf(OWN) };
 
 export const YARD_OUTLINES: Readonly<Record<YardStyle, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
   trim: { up: [0, 0.5, 0.91], half: [0.98, 0.98, 0.96] },
@@ -31,6 +35,11 @@ export const YARD_OUTLINES: Readonly<Record<YardStyle, { readonly up: readonly [
   taro: { up: [0, 0.5, 0.87], half: [0.86, 0.98, 0.8] },
   himawari: { up: [0, 0.6, 0.97], half: [0.92, 0.93, 0.8] },
   glory: { up: [0, 0.45, 0.96], half: [0.85, 0.96, 0.6] },
+  greens: { up: [0, 0.5, 0.78], half: [0.97, 0.97, 0.9] },
+  negi: { up: [0, 0.5, 0.95], half: [0.92, 0.92, 0.82] },
+  imo: { up: [0, 0.5, 0.91], half: [0.96, 0.95, 0.76] },
+  ajisai: { up: [0, 0.5, 0.96], half: [0.86, 0.98, 0.6] },
+  potted: { up: [0, 0.5, 0.92], half: [0.67, 0.81, 0.74] },
 };
 
 /** What meets the ground: dark growth cut off at the foot, so no light shows under it. */
@@ -328,11 +337,120 @@ function glory(rng: Random): TreePlan {
   return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
 }
 
+/** Cabbages and young greens: a row of heads, the outer leaves thrown open round a pale heart. */
+function greens(rng: Random): TreePlan {
+  const half = YARD_ASPECT.greens / 2;
+  const strokes: Stroke[] = [];
+  foot(strokes, half * 0.93, 0.08, 0.24, rng);
+  const n = 5;
+  for (let i = 0; i < n; i++) {
+    const wide = (half * 2) / n;
+    const x = -half + (i + 0.5) * wide + rng.range(-0.03, 0.03);
+    const top = rng.range(0.74, 0.9);
+    const r = wide * 0.5;
+    const z = 0.02 * ((i * 3) % n);
+    // The outer leaves, low and dark, first; then a ring of lighter ones, and the heart.
+    for (const [count, long, lift, tone, broad, at] of [[9, 1, 0.02, 0.33, 0.13, 0], [7, 0.84, 0.16, 0.5, 0.14, 0.2], [5, 0.62, 0.34, 0.68, 0.13, 0.4]] as const) {
+      for (let k = 0; k < count; k++) {
+        const u = ((k + 0.5) / count) * 2 - 1 + rng.range(-0.06, 0.06);
+        const a = Math.PI / 2 - u * 1.35;
+        const reach = long * (Math.abs(u) > 0.5 ? r * 0.98 : top * 0.62);
+        const cx = clamp(x + Math.cos(a) * reach * 0.55, 0.12 - half, half - 0.12);
+        const cy = clamp(lift * top + 0.1 + Math.sin(a) * reach * 0.5, 0.08, top);
+        strokes.push({ x: cx, y: cy, hl: Math.min(reach * 0.5, 0.2), hw: broad, turn: a, nx: 0.55 * u, ny: 0.1 + 0.5 * (1 - Math.abs(u)), tone: clamp(tone - 0.12 * Math.abs(u) + rng.range(-0.05, 0.05), 0.24, 0.9), z: z + at + 0.001 * k });
+      }
+    }
+    for (const s of [-1, 1]) strokes.push({ x: x + s * 0.05, y: top * 0.68, hl: 0.12, hw: 0.1, turn: Math.PI / 2 - s * 0.5, nx: 0.3 * s, ny: 0.7, tone: 0.84 - 0.08 * s, z: z + 0.7 + 0.01 * s });
+  }
+  return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.45, rx: half, ry: 0.5 } };
+}
+
+/** Spring onions: a close rank of upright blades, each bent over a little at its tip. */
+function negi(rng: Random): TreePlan {
+  const half = YARD_ASPECT.negi / 2;
+  const strokes: Stroke[] = [];
+  gloom(strokes, half * 0.95, 0.3, rng);
+  const n = 46;
+  for (let i = 0; i < n; i++) {
+    const near = (i * 17) % n / n;
+    const x = (((i + 0.5 + rng.range(-0.4, 0.4)) / n) * 2 - 1) * (half - 0.14);
+    const long = rng.range(0.66, 0.92) * (1 - 0.22 * near);
+    const lean = rng.range(-0.2, 0.2);
+    sword(strokes, x, 0.02, long, clamp(lean, -(half - 0.06 + x) / long, (half - 0.06 - x) / long), lean * 1.3, 0.021, 0.34 + 0.16 * near, 0.32, near);
+  }
+  return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
+}
+
+/** Sweet potatoes: their runners in a dark mat over the ridge, heart-shaped leaves lit one by one on it. */
+function imo(rng: Random): TreePlan {
+  const half = YARD_ASPECT.imo / 2;
+  const strokes: Stroke[] = [];
+  foot(strokes, half * 0.94, 0.14, 0.24, rng);
+  const n = 84;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    const u = rng.range(-1, 1);
+    const swell = 0.78 + 0.1 * Math.sin(5.3 * u + 1) + 0.06 * Math.sin(13 * u);
+    const x = u * (half - 0.15);
+    const y = clamp(mix(swell, 0.14, t) + rng.range(-0.08, 0.05), 0.1, 0.86) * (1 - 0.35 * clamp((Math.abs(u) - 0.8) / 0.2));
+    const r = rng.range(0.085, 0.12);
+    const about = -Math.PI / 2 + rng.range(-0.9, 0.9);
+    for (const s of [-1, 1]) strokes.push({ x: x + s * r * 0.34, y: Math.max(y, r), hl: r, hw: r * 0.62, turn: about + s * 0.35, nx: 0.35 * s + 0.2 * u, ny: 0.2 + 0.5 * y, tone: clamp(0.3 + 0.42 * y + 0.07 * s + rng.range(-0.1, 0.1), 0.24, 0.85), z: t + 0.002 * s });
+  }
+  return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.4, rx: half, ry: 0.5 } };
+}
+
+/** A garden's hydrangea: a round bush all but hidden by great heads of blossom, each lit on its own, to be told across a yard. */
+function ajisai(rng: Random): TreePlan {
+  const half = YARD_ASPECT.ajisai / 2;
+  const clumps: Clump[] = [];
+  const strokes: Stroke[] = [];
+  for (const [u, v, r, deep, z] of [[-0.5, 0.45, 0.22, 0.7, -0.4], [0.5, 0.45, 0.22, 0.7, -0.4], [0, 0.62, 0.24, 0.5, -0.3], [-0.55, 0.2, 0.19, 0.7, 0], [0.55, 0.2, 0.19, 0.7, 0], [0, 0.3, 0.25, 0.5, 0.1], [0, 0.14, 0.2, 0.8, 0.2]] as const) {
+    clumps.push({ x: u * half, y: v, z, rx: r, ry: r * 0.8, deep, leaf: 0.05, hang: 0, tone: rng.range(-0.03, 0.03) });
+  }
+  const heads: readonly (readonly [number, number])[] = [[-0.66, 0.5], [-0.3, 0.74], [0.14, 0.8], [0.52, 0.64], [0.74, 0.36], [-0.72, 0.24], [-0.24, 0.46], [0.2, 0.5], [0.42, 0.24], [-0.14, 0.2]];
+  heads.forEach(([u, v], i) => {
+    const x = u * half * 0.9 + rng.range(-0.02, 0.02);
+    const y = v + rng.range(-0.02, 0.02);
+    const r = rng.range(0.1, 0.13);
+    for (let k = 0; k < 15; k++) {
+      const a = k * 2.4;
+      const d = Math.sqrt(k / 15);
+      strokes.push({ x: x + Math.cos(a) * d * r, y: y + Math.sin(a) * d * r * 0.86, hl: r * 0.44, hw: r * 0.38, turn: a, nx: 0.8 * Math.cos(a) * d, ny: 0.2 + 0.7 * Math.sin(a) * d, tone: BLOOM, z: 0.4 + 0.02 * i });
+    }
+  });
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.35, rx: half, ry: 0.6 } };
+}
+
+/** Two clay pots by a door, a round bush in one and long leaves in the other. */
+function potted(rng: Random): TreePlan {
+  const half = YARD_ASPECT.potted / 2;
+  const clumps: Clump[] = [];
+  const strokes: Stroke[] = [];
+  const pot = (x: number, high: number, wide: number, z: number): void => {
+    const n = 7;
+    for (let k = 0; k < n; k++) {
+      const u = (k / (n - 1)) * 2 - 1;
+      strokes.push({ x: x + u * wide * 0.8, y: high * 0.5, hl: high * 0.53, hw: wide * 0.24, turn: Math.PI / 2 - u * 0.16, nx: 0.75 * u, ny: 0.1, tone: BLOOM, z: z + 0.01 * k, rooted: true });
+    }
+    // Its rim, in the light.
+    for (const s of [-1, 1]) strokes.push({ x: x + s * wide * 0.5, y: high * 0.97, hl: wide * 0.62, hw: 0.028, turn: 0, nx: 0.3 * s, ny: 0.8, tone: BLOOM, z: z + 0.1 });
+  };
+  pot(-half * 0.48, 0.36, 0.19, 0.5);
+  pot(half * 0.5, 0.3, 0.16, 0.6);
+  for (const [dx, y, r, deep] of [[-0.1, 0.5, 0.15, 0.6], [0.12, 0.52, 0.15, 0.6], [0, 0.66, 0.16, 0.25], [-0.07, 0.78, 0.12, 0.05], [0.09, 0.76, 0.11, 0.1]] as const) clumps.push({ x: -half * 0.48 + dx, y, z: 0.7 + y, rx: r, ry: r * 0.75, deep, leaf: 0.045, hang: 0, tone: rng.range(-0.03, 0.03) });
+  for (let k = 0; k < 15; k++) {
+    const u = ((k * 4) % 15) / 7 - 1;
+    sword(strokes, half * 0.5 + u * 0.09, 0.28, rng.range(0.4, 0.56) * (1 - 0.25 * Math.abs(u)), 0.35 * u, 0.5 * u, 0.026, 0.4 + 0.02 * (k % 5), 0.3, 1 + 0.01 * k, false);
+  }
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
+}
+
 const half = (style: YardStyle): number => YARD_ASPECT[style] / 2;
 export const YARD_PLANS: Record<YardStyle, (rng: Random, variant: number) => TreePlan> = {
   trim: (rng, v) => trimmed(half('trim'), v, rng),
   trimEnd: (rng, v) => trimmed(half('trimEnd'), v, rng),
   grown: (rng) => overgrown(half('grown'), rng),
   grownEnd: (rng) => overgrown(half('grownEnd'), rng),
-  corn, cucumber, tomato, aubergine, taro, himawari: (rng, v) => himawari(v, rng), glory,
+  corn, cucumber, tomato, aubergine, taro, himawari: (rng, v) => himawari(v, rng), glory, greens, negi, imo, ajisai, potted,
 };

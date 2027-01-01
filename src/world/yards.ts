@@ -1,5 +1,4 @@
 import {
-  GARDEN_ROW_M,
   HAMLET_OPENING_M,
   HEDGE_ACROSS,
   HEDGE_CARDS,
@@ -7,18 +6,21 @@ import {
   HEDGE_JOIN,
   HOUSE_SHAPES,
   KITCHEN_GARDEN,
+  GARDEN_BEDS,
   YARD_CROPS,
+  YARD_GROUND,
   YARD_ROOM,
   YARD_THINGS,
   YARD_TREES,
 } from '../config';
 import { hash01 } from '../sim/random';
-import type { HedgeCard, Tree, YardCrop } from './forests';
+import type { HedgeCard, Tree } from './forests';
+import { bedRow, type BedRow, FLOWERS, gardenBeds, type YardGround, yardWay } from './gardens';
 import type { FootprintSource } from './gauge';
 import { hedgeLook, type HamletEdge } from './hamletEdges';
 import { FRONT_ROTATION, lotBox, lotPoint, lotSize, lotSpan, type HamletLot } from './hamlets';
 import { doorX } from './houseLooks';
-import { landUseIn, lotCharacter, overlapsAny, type LandBox, type LandParcel } from './landuse';
+import { landUseIn, overlapsAny, parcelShade, type LandBox, type LandParcel } from './landuse';
 import { propBox } from './props';
 import { houseBox, lotContent, spotBox, vendingBox, type House, type VillageContent } from './villages';
 
@@ -29,11 +31,11 @@ import { houseBox, lotContent, spotBox, vendingBox, type House, type VillageCont
  *
  * - A hedge (world/hamletEdges.ts) has its leaves on painted cards that face the line, as the trees have:
  *   side by side where it runs along the line, one behind another where it runs across.
- * - A kitchen garden is a few rows along the line, as the garden's soil is drawn, a crop to a row, all of
- *   midsummer: low ones before the tall, so each is seen over the one before it. Not every garden has one.
+ * - A kitchen garden's crops, all of midsummer, stand in its beds (world/gardens.ts), a row to a bed towards its back.
  * - In a yard stand a kei truck or a van, a storage shed, a bicycle, a water butt, drying poles where the
  *   house has no washing out, a trained pine, clipped shrubs, and morning glory by the door: a few to a
- *   house, by its lot's hash, each in the first of its usual places that is free.
+ *   house, by its lot's hash, each in the first of its usual places that is free. Then, where there is room left, a
+ *   bed of flowers by the wall and pots by the door, and grass in tufts along the walls' feet (#350).
  *
  * All keep inside their lot, off its walls and hedges, its house, its trees and its entrance, and off each other.
  */
@@ -55,17 +57,20 @@ export interface YardThing {
 /** What a chunk's yards hold. */
 export interface YardContent {
   yardThings: YardThing[];
-  /** Its hedges' leaves, its gardens' crops, and the pines and shrubs of its yards. */
+  /** Its hedges' leaves, its gardens' crops, the pines, shrubs and flowers of its yards, and the grass along the feet of its walls. */
   yardPlants: Tree[];
+  /** The beds of its gardens and by its houses, and the ways worn over its yards (world/gardens.ts). */
+  yardGround: YardGround[];
 }
 
 const SALT_THING = 0x13001;
 const SALT_PLACE = 0x13041;
 const SALT_TREES = 0x13081;
-const SALT_GARDEN = 0x130c1;
-const SALT_ROWS = 0x13101;
-const SALT_CROP = 0x13141;
+const SALT_ROWS = 0x35400;
 const SALT_LEAVES = 0x13201;
+const SALT_FLOWERS = 0x35201;
+const SALT_WAY = 0x35241;
+const SALT_FOOT = 0x35281;
 
 /** What a card is wide against the crown it is drawn with (render/vegetation/treeCards.ts). */
 const CARD_WIDE = 2.12;
@@ -85,7 +90,7 @@ export function yardThingBox(t: YardThing): LandBox {
 }
 
 /** Half the ground a plant takes across the line: a tree's is as deep as it is wide, a row's and a hedge's are not. */
-const depthOf = (t: Tree): number => (t.crop === 'glory' ? POT_HALF_M : t.crop ? KITCHEN_GARDEN.halfM : t.crown);
+const depthOf = (t: Tree): number => (t.crop === 'glory' || t.crop === 'potted' ? POT_HALF_M : t.crop ? KITCHEN_GARDEN.halfM : t.crown);
 
 /** The box round a plant of a garden or a yard. */
 export function yardPlantBox(t: Tree): LandBox {
@@ -95,17 +100,24 @@ export function yardPlantBox(t: Tree): LandBox {
 
 /** What stands on a lot's own ground, in its parcel's frame. */
 export function lotYard(seed: number, p: LandParcel, lot: HamletLot, own: VillageContent): YardContent {
-  const out: YardContent = { yardThings: [], yardPlants: [] };
+  const out: YardContent = { yardThings: [], yardPlants: [], yardGround: [] };
+  // No plant stands under a garden's trees, but the earth may be dug there.
+  const crowns = own.trees.map((t) => ({ x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - t.crown, lateral1: t.lateral + t.crown }));
   const taken: LandBox[] = [
     ...own.houses.flatMap((h) => aboutHouse(h)),
     ...own.vendingMachines.map(vendingBox),
     ...own.props.map(propBox),
-    ...own.trees.map((t) => ({ x0: t.x - t.crown, x1: t.x + t.crown, lateral0: t.lateral - t.crown, lateral1: t.lateral + t.crown })),
+    ...crowns,
     ...wayIn(p, lot, own),
   ];
   const house = own.houses[0];
   if (house && p.lateral0 < YARD_ROOM.farM) furnish(seed, p, lot, house, taken, out);
-  if (p.lateral0 < KITCHEN_GARDEN.farM) plant(seed, p, lot, taken, out);
+  const beds = gardenBeds(seed, p, lot, taken.filter((b) => !crowns.includes(b)));
+  out.yardGround.push(...beds);
+  for (const b of beds) {
+    const row = bedRow(b);
+    if (row) sow(seed, p, row, b.tone, taken, out);
+  }
   return out;
 }
 
@@ -233,63 +245,81 @@ function furnish(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: L
       }
     }
   }
+  flowers(seed, p, lot, h, taken, out);
 }
 
-/** The tall crops and the low ones, and how often each is grown. */
-const TALL = ['corn', 'cucumber', 'cucumber', 'tomato', 'tomato', 'corn'] as const satisfies readonly YardCrop[];
-const LOW = ['aubergine', 'taro', 'aubergine'] as const satisfies readonly YardCrop[];
-
-/** A lot's kitchen garden, maybe: rows along the line on the garden's own (GARDEN_ROW_M), and a few sunflowers at its back. */
-function plant(seed: number, p: LandParcel, lot: HamletLot, taken: LandBox[], out: YardContent): void {
+/** What a house has at its wall (#350): a bed of flowers on a side the train sees, pots by the door, and the way worn to it from the gate. */
+function flowers(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: LandBox[], out: YardContent): void {
   const r = (salt: number): number => hash01(seed, p.id, salt);
-  const { share, rows, lengthM, edgeM, sunflowers } = KITCHEN_GARDEN;
-  const g = lot.garden;
-  if (r(SALT_GARDEN) >= share[lot.built ? 0 : 1]! * lotCharacter(seed, p.id).rows) return;
-  const [least, most] = lengthM;
-  const x0 = g.x0 + edgeM;
-  const x1 = g.x1 - edgeM;
-  if (x1 - x0 < least) return;
-  const lines = Math.floor((g.lateral1 - g.lateral0) / GARDEN_ROW_M);
-  const row = (k: number): number => g.lateral0 + (k + 0.5) * GARDEN_ROW_M;
-  /** A row of one crop from `a` to `b`: as many plants' cards as fill it, each where there is room. */
-  const sow = (crop: YardCrop, lateral: number, a: number, b: number, line: number): number => {
-    const { wide, heightM } = YARD_CROPS[crop];
-    const tall = between(heightM, r(SALT_ROWS + line));
-    if (lateral - KITCHEN_GARDEN.halfM < p.lateral0 + edgeM - 0.1 || lateral + KITCHEN_GARDEN.halfM > p.lateral1 - edgeM + 0.1) return 0;
-    const n = Math.max(1, Math.round((b - a) / (tall * wide * 0.95)));
-    const step = (b - a) / n;
-    let sown = 0;
-    for (let i = 0; i < n; i++) {
-      const height = tall * (0.93 + 0.12 * hash01(seed, p.id, SALT_CROP + line * 32 + i));
-      const t: Tree = { kind: 'bush', x: a + (i + 0.5) * step, lateral, height, crown: step / CARD_WIDE, rotation: 0, crop, tone: r(SALT_ROWS + 16 + line) };
-      if (!clearOf(taken, yardPlantBox(t), 0.05)) continue;
-      out.yardPlants.push(t);
-      sown++;
-    }
-    return sown;
+  const inside = (b: LandBox): boolean => b.x0 >= p.x0 + YARD_ROOM.edgeM && b.x1 <= p.x1 - YARD_ROOM.edgeM && b.lateral0 >= p.lateral0 + YARD_ROOM.edgeM && b.lateral1 <= p.lateral1 - YARD_ROOM.edgeM;
+  const at = houseBox(h);
+  const free = (b: LandBox): boolean => inside(b) && clearOf(taken, b, 0.02);
+  const grow = (crop: (typeof FLOWERS)[number] | 'potted', x: number, lateral: number, height: number, crown: number, k: number): void => {
+    out.yardPlants.push({ kind: 'bush', x, lateral, height, crown, rotation: 0, crop, tone: r(SALT_FLOWERS + 40 + k) });
   };
-  // Its length and where along the garden it lies.
-  const long = Math.min(x1 - x0, between([lot.built ? 5 : 7, most], r(SALT_GARDEN + 1)));
-  const a = x0 + r(SALT_GARDEN + 2) * (x1 - x0 - long);
-  const count = Math.round(between(rows, r(SALT_GARDEN + 3)));
-  // The low rows before the tall, all from a little in on the side nearer the line; none under the garden's trees.
-  const low = Math.floor(r(SALT_GARDEN + 4) * Math.min(count, 3));
-  let line = Math.ceil((edgeM + KITCHEN_GARDEN.halfM - 0.1) / GARDEN_ROW_M - 0.5);
-  line += Math.floor(r(SALT_GARDEN + 5) * Math.max(0, Math.min(lines - line - count - 2, 5)));
-  for (let i = 0; i < count && line < lines; i++, line++) {
-    const from: readonly YardCrop[] = i < low ? LOW : TALL;
-    const crop = from[Math.floor(r(SALT_ROWS + 32 + i) * from.length)]!;
-    // No two rows quite of a length.
-    const short = i === 0 ? 0 : r(SALT_ROWS + 48 + i) * 0.3 * long;
-    sow(crop, row(line), a, a + long - short, i);
-    // A path between the tall ones.
-    if (i >= low && r(SALT_ROWS + 64 + i) < 0.5) line++;
+  const own = doorX(h.type, h.look.form, h.look.flip);
+  const door = own === null ? null : spotBox(h, { x: own, z: HOUSE_SHAPES[h.type].depth / 2 + 0.5, halfWidth: 0, halfDepth: 0 });
+  if (h.type !== 'storehouse' && r(SALT_FLOWERS) < YARD_GROUND.flowers) {
+    const { deep, long } = YARD_GROUND.flowerBedM;
+    const crop = FLOWERS[Math.floor(r(SALT_FLOWERS + 1) * FLOWERS.length)]!;
+    const tone = r(SALT_FLOWERS + 2);
+    const want = between(long, r(SALT_FLOWERS + 3));
+    // Along the wall that faces the line, from either of its ends, or by a corner of it.
+    const places: LandBox[] = [want, long[0]].flatMap((run) => {
+      const l = { lateral0: at.lateral0 - deep - 0.04, lateral1: at.lateral0 - 0.04 };
+      const ends = [{ x0: at.x0 + 0.1, x1: at.x0 + 0.1 + run, ...l }, { x0: at.x1 - 0.1 - run, x1: at.x1 - 0.1, ...l }, { x0: (at.x0 + at.x1 - run) / 2, x1: (at.x0 + at.x1 + run) / 2, ...l }];
+      const by = [{ x0: at.x1 + 0.04, x1: at.x1 + 0.04 + run, lateral0: at.lateral0, lateral1: at.lateral0 + deep }, { x0: at.x0 - 0.04 - run, x1: at.x0 - 0.04, lateral0: at.lateral0, lateral1: at.lateral0 + deep }];
+      return r(SALT_FLOWERS + 4) < 0.5 ? [...ends, ...by] : [ends[1]!, ends[0]!, ends[2]!, by[1]!, by[0]!];
+    });
+    const bed = places.find(free);
+    if (bed) {
+      taken.push(bed);
+      out.yardGround.push({ kind: 'bed', ...bed, crop: null, tone });
+      if (p.lateral0 < KITCHEN_GARDEN.farM) {
+        const { wide, heightM } = YARD_CROPS[crop];
+        const n = Math.max(1, Math.round((bed.x1 - bed.x0) / (heightM[0] * wide * 0.85)));
+        const step = (bed.x1 - bed.x0) / n;
+        for (let i = 0; i < n; i++) grow(crop, bed.x0 + (i + 0.5) * step, (bed.lateral0 + bed.lateral1) / 2, between(heightM, r(SALT_FLOWERS + 8 + i)), step / CARD_WIDE, i);
+      }
+    }
   }
-  if (r(SALT_GARDEN + 6) < sunflowers) {
-    const n = 2 + Math.floor(r(SALT_GARDEN + 7) * 3);
-    const wide = YARD_CROPS.himawari.wide * YARD_CROPS.himawari.heightM[0] * n;
-    const from = r(SALT_GARDEN + 8) < 0.5 ? x0 : x1 - wide;
-    if (line < lines && wide <= x1 - x0) sow('himawari', row(line), from, from + wide, 8);
+  if (door && p.lateral0 < KITCHEN_GARDEN.farM && r(SALT_FLOWERS + 5) < YARD_GROUND.pots) {
+    const { wide, heightM } = YARD_CROPS.potted;
+    const height = between(heightM, r(SALT_FLOWERS + 6));
+    const half = (height * wide) / 2;
+    // By the door, or where that looks away, along the wall the train sees.
+    const beside = (x: number, lateral: number): LandBox => ({ x0: x - half, x1: x + half, lateral0: lateral - POT_HALF_M, lateral1: lateral + POT_HALF_M });
+    const seen = lot.front !== '+lateral';
+    const near = at.lateral0 - POT_HALF_M - 0.05;
+    const d = { x: (door.x0 + door.x1) / 2, lateral: (door.lateral0 + door.lateral1) / 2 };
+    const places = [
+      ...(seen && lot.front === '-lateral' ? [1.15, -1.15, 1.9, -1.9, 2.6, -2.6].map((by) => beside(d.x + by + Math.sign(by) * half, near)) : []),
+      ...(seen && lot.front !== '-lateral' ? [-1.5, 1.5, -2.2].map((by) => beside(d.x, d.lateral + by)) : []),
+      ...[0.5, 0.3, 0.7, 0.15, 0.85].map((t) => beside(at.x0 + t * (at.x1 - at.x0), near)),
+    ];
+    const pot = places.find(free);
+    if (pot) {
+      taken.push(pot);
+      grow('potted', (pot.x0 + pot.x1) / 2, (pot.lateral0 + pot.lateral1) / 2, height, half / (CARD_WIDE / 2), 20);
+    }
+  }
+  // To a storehouse's great door too.
+  const to = door ?? spotBox(h, { x: 0, z: HOUSE_SHAPES[h.type].depth / 2 + 0.3, halfWidth: 0, halfDepth: 0 });
+  const way = yardWay(lot, { x: (to.x0 + to.x1) / 2, lateral: (to.lateral0 + to.lateral1) / 2 }, r(SALT_WAY), parcelShade(seed, p.id));
+  if (way) out.yardGround.push(way);
+}
+
+/** A row of one crop (world/gardens.ts): as many plants' cards as fill it, each where there is room. */
+function sow(seed: number, p: LandParcel, { crop, lateral, x0, x1 }: BedRow, tone: number, taken: readonly LandBox[], out: YardContent): void {
+  const r = (k: number): number => hash01(seed, p.id, SALT_ROWS + Math.round((x0 - p.x0) * 8) + Math.round(lateral * 16) * 1024 + k);
+  const { wide, heightM } = YARD_CROPS[crop];
+  const tall = between(heightM, r(0));
+  const n = Math.max(1, Math.ceil((x1 - x0) / (tall * wide * GARDEN_BEDS.stretch)));
+  const step = (x1 - x0) / n;
+  for (let i = 0; i < n; i++) {
+    const height = tall * (0.93 + 0.12 * r(0x40000 + i));
+    const t: Tree = { kind: 'bush', x: x0 + (i + 0.5) * step, lateral, height, crown: step / CARD_WIDE, rotation: 0, crop, tone: Math.min(Math.max(0.5 * tone + 0.5 * r(0x40100), 0), 1) };
+    if (clearOf(taken, yardPlantBox(t), 0.05)) out.yardPlants.push(t);
   }
 }
 
@@ -333,9 +363,32 @@ export function hedgeLeaves(seed: number, edges: readonly HamletEdge[], length: 
   return out;
 }
 
+/**
+ * The grass nobody cuts along the feet of the walls (#350), on the side the train sees: tufts of it here and there along one
+ * that runs along the line, those that belong to the chunk [0, length). Like a hedge's leaves they stand on the wall's own strip, before its blocks.
+ */
+export function wallGrass(seed: number, edges: readonly HamletEdge[], length: number): Tree[] {
+  const out: Tree[] = [];
+  const { pitchM, share, heightM, farM } = YARD_GROUND.foot;
+  for (const e of edges) {
+    if (e.kind !== 'wall' || e.axis !== 'along' || e.lateral0 > farM) continue;
+    const r = (i: number): number => hash01(seed, e.lot, SALT_FOOT + e.run * 0x1000 + i);
+    const n = Math.floor((e.x1 - e.x0) / pitchM);
+    for (let i = 0; i < n; i++) {
+      if (r(i * 4) >= share) continue;
+      const height = between(heightM, r(i * 4 + 1) ** 1.6);
+      const half = Math.min(height * (1.1 + 1.1 * r(i * 4 + 2)), 0.45 * pitchM);
+      const x = Math.min(Math.max(e.x0 + (i + 0.25 + 0.5 * r(i * 4 + 3)) * pitchM, e.x0 + half), e.x1 - half);
+      if (x < 0 || x >= length) continue;
+      out.push({ kind: 'bush', x, lateral: e.lateral0 + 0.03, height, crown: (2 * half) / CARD_WIDE, rotation: 0, verge: r(i * 4 + 2) < 0.75 ? 'grasses' : 'broadleaves', rank: 1 - r(i * 4) / share });
+    }
+  }
+  return out;
+}
+
 /** What the yards and gardens whose middles lie in [start, end) (world m) hold, chunk-local to `start`, with the leaves of its hedges among `edges`. */
 export function generateYards(seed: number, start: number, end: number, edges: readonly HamletEdge[]): YardContent {
-  const out: YardContent = { yardThings: [], yardPlants: hedgeLeaves(seed, edges, end - start) };
+  const out: YardContent = { yardThings: [], yardPlants: [...hedgeLeaves(seed, edges, end - start), ...wallGrass(seed, edges, end - start)], yardGround: [] };
   const keep = <T extends { x: number }>(from: readonly T[], to: T[]): void => {
     for (const o of from) if (o.x >= start && o.x < end) to.push({ ...o, x: o.x - start });
   };
@@ -344,6 +397,11 @@ export function generateYards(seed: number, start: number, end: number, edges: r
     const own = lotYard(seed, p, p.lot, lotContent(seed, p, p.lot));
     keep(own.yardThings, out.yardThings);
     keep(own.yardPlants, out.yardPlants);
+    // A patch of ground is the chunk's its middle lies in, and is drawn whole there.
+    for (const g of own.yardGround) {
+      const mid = (g.x0 + g.x1) / 2;
+      if (mid >= start && mid < end) out.yardGround.push({ ...g, x0: g.x0 - start, x1: g.x1 - start });
+    }
   }
   return out;
 }
@@ -354,4 +412,11 @@ export const yardFootprints: FootprintSource = (chunk, out) => {
 };
 export const yardPlantFootprints: FootprintSource = (chunk, out) => {
   for (const t of chunk.middle.yardPlants) out.push({ source: 'middle.yardPlants', kind: `yard-${t.hedge ?? t.crop ?? t.kind}`, ...yardPlantBox(t), bottom: 0, top: t.height });
+};
+/** The beds and the ways worn over the yards, flat on the ground (render/parcels.ts). */
+export const yardGroundFootprints: FootprintSource = (chunk, out) => {
+  for (const g of chunk.middle.yardGround) {
+    const half = g.kind === 'way' ? g.wide / 2 : 0;
+    out.push({ source: 'middle.yardGround', kind: `yard-${g.kind}`, x0: Math.min(g.x0, g.x1) - half, x1: Math.max(g.x0, g.x1) + half, lateral0: Math.min(g.lateral0, g.lateral1) - half, lateral1: Math.max(g.lateral0, g.lateral1) + half, bottom: 0, top: 0.04 });
+  }
 };

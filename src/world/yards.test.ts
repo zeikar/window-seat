@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, GARDEN_ROW_M, HEDGE_CARDS, KITCHEN_GARDEN, YARD_ROOM, YARD_THINGS } from '../config';
+import { CHUNK_LENGTH, HEDGE_CARDS, KITCHEN_GARDEN, YARD_ROOM, YARD_THINGS } from '../config';
 import { type Tree, treeDepth } from './forests';
+import { FLOWERS, LOW } from './gardens';
 import { generateChunk, type ChunkDescription } from './generate';
 import { generateHamletEdges, hedgeLook } from './hamletEdges';
 import { landUseIn, overlapsAny, type LandBox } from './landuse';
 import { propBox } from './props';
 import { houseBox, lotContent, spotBox, vendingBox } from './villages';
-import { generateYards, lotYard, YARD_THING_KINDS, yardPlantBox, yardThingBox } from './yards';
+import { generateYards, lotYard, wallGrass, YARD_THING_KINDS, yardPlantBox, yardThingBox } from './yards';
 
 /*
  * What stands in a hamlet's yards (#222): nothing in a house, a road, a wall, a hedge or another thing, over
@@ -48,7 +49,7 @@ describe('the yards of a hamlet (#222)', () => {
       const { seed, start, length, middle } = chunk;
       const own = [
         ...middle.yardThings.map((t) => ({ what: t.kind as string, box: yardThingBox(t) })),
-        ...middle.yardPlants.filter((t) => !t.hedge).map((t) => ({ what: `plant ${t.crop ?? t.kind}`, box: yardPlantBox(t) })),
+        ...middle.yardPlants.filter((t) => !t.hedge && !t.verge).map((t) => ({ what: `plant ${t.crop ?? t.kind}`, box: yardPlantBox(t) })),
       ];
       if (own.length === 0) continue;
       things += middle.yardThings.length;
@@ -69,7 +70,7 @@ describe('the yards of a hamlet (#222)', () => {
           ...m.hamletEdges.map((e) => ({ what: e.kind, box: e })),
         ].map((o) => ({ ...o, box: shift(o.box, by) }));
       });
-      const beyond = near.flatMap(({ middle: m }, i) => (i === 1 ? [] : [...m.yardThings.map(yardThingBox), ...m.yardPlants.filter((t) => !t.hedge).map(yardPlantBox)].map((b) => shift(b, (i - 1) * CHUNK_LENGTH))));
+      const beyond = near.flatMap(({ middle: m }, i) => (i === 1 ? [] : [...m.yardThings.map(yardThingBox), ...m.yardPlants.filter((t) => !t.hedge && !t.verge).map(yardPlantBox)].map((b) => shift(b, (i - 1) * CHUNK_LENGTH))));
       own.forEach(({ what, box }, i) => {
         const at = `seed ${seed} chunk ${chunk.index}: ${what} at ${((box.x0 + box.x1) / 2).toFixed(1)}, ${((box.lateral0 + box.lateral1) / 2).toFixed(1)}`;
         const world = shift(box, start);
@@ -105,7 +106,7 @@ describe('the yards of a hamlet (#222)', () => {
     expect(lots).toBeGreaterThan(300);
     expect(bare / lots).toBeGreaterThan(0.04);
     expect(bare / lots).toBeLessThan(0.35);
-    for (const k of [...YARD_THING_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'himawari', 'glory', 'cedar', 'bush']) {
+    for (const k of [...YARD_THING_KINDS, 'corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'greens', 'imo', 'negi', 'himawari', 'ajisai', 'hana', 'potted', 'glory', 'cedar', 'bush']) {
       const share = (kinds.get(k) ?? 0) / lots;
       expect(share, k).toBeGreaterThan(0.02);
       expect(share, k).toBeLessThan(0.5);
@@ -126,22 +127,71 @@ describe('the yards of a hamlet (#222)', () => {
     }
   });
 
-  it('have their crops on the garden’s own rows, the low before the tall', () => {
-    const low = new Set(['aubergine', 'taro']);
+  it('have their crops in the beds of their garden, each bed of one crop, the low before the tall, and its flowers in the bed by the wall', () => {
+    const low = new Set<string>(LOW);
+    const flowers = new Set<string>(FLOWERS);
     let gardens = 0;
     for (let seed = 1; seed <= 12; seed++) {
       for (const p of landUseIn(seed, 0, 6000).parcels) {
         if (!p.lot || p.lateral0 > KITCHEN_GARDEN.farM) continue;
-        const crops = lotYard(seed, p, p.lot, lotContent(seed, p, p.lot)).yardPlants.filter((t) => t.crop && t.crop !== 'glory');
+        const { yardPlants, yardGround } = lotYard(seed, p, p.lot, lotContent(seed, p, p.lot));
+        const beds = yardGround.filter((g) => g.kind === 'bed');
+        const crops = yardPlants.filter((t) => t.crop && t.crop !== 'glory' && t.crop !== 'potted');
         if (crops.length > 0) gardens++;
         for (const t of crops) {
-          const row = (t.lateral - p.lot.garden.lateral0) / GARDEN_ROW_M - 0.5;
-          expect(row).toBeCloseTo(Math.round(row), 6);
-          for (const u of crops) if (low.has(t.crop!) && !low.has(u.crop!)) expect(t.lateral).toBeLessThan(u.lateral);
+          const bed = beds.find((b) => t.x > b.x0 && t.x < b.x1 && t.lateral > b.lateral0 && t.lateral < b.lateral1);
+          expect(bed, `${t.crop} at ${t.x}, ${t.lateral}`).toBeDefined();
+          expect(bed!.crop).toBe(flowers.has(t.crop!) ? null : t.crop);
+          for (const u of crops) if (low.has(t.crop!) && !low.has(u.crop!) && !flowers.has(u.crop!)) expect(t.lateral).toBeLessThan(u.lateral);
         }
       }
     }
     expect(gardens).toBeGreaterThan(50);
+  });
+
+  it('have a worn way from the gate to the door of every house near the line, over its own yard (#350)', () => {
+    let ways = 0;
+    let stones = 0;
+    for (const seed of [7, 11, 42, 77007]) {
+      for (const p of landUseIn(seed, 0, 12000).parcels) {
+        if (!p.lot?.yard || p.lateral0 > YARD_ROOM.farM) continue;
+        const own = lotContent(seed, p, p.lot);
+        const house = own.houses[0];
+        if (!house) continue;
+        const way = lotYard(seed, p, p.lot, own).yardGround.find((g) => g.kind === 'way');
+        if (!way) continue;
+        ways++;
+        if (way.stones) stones++;
+        expect([way.x0, way.lateral0]).toEqual([p.lot.entrance.x, p.lot.entrance.lateral]);
+        // It ends at the house.
+        const box = houseBox(house);
+        expect(way.x1).toBeGreaterThan(box.x0 - 1);
+        expect(way.x1).toBeLessThan(box.x1 + 1);
+        expect(way.lateral1).toBeGreaterThan(box.lateral0 - 1);
+        expect(way.lateral1).toBeLessThan(box.lateral1 + 1);
+      }
+    }
+    expect(ways).toBeGreaterThan(60);
+    expect(stones / ways).toBeGreaterThan(0.25);
+    expect(stones / ways).toBeLessThan(0.65);
+  });
+
+  it('have grass along the feet of the walls on the side the train sees, on the wall’s own strip, and not along all of it (#350)', () => {
+    let tufts = 0;
+    let bare = 0;
+    for (const seed of [7, 11, 77007]) {
+      const edges = generateHamletEdges(seed, 0, 6000);
+      const walls = edges.filter((e) => e.kind === 'wall' && e.axis === 'along');
+      const grass = wallGrass(seed, edges, 6000);
+      for (const t of grass) {
+        const box = yardPlantBox(t);
+        expect(walls.some((e) => box.x0 > e.x0 - 0.05 && box.x1 < e.x1 + 0.05 && t.lateral >= e.lateral0 && t.lateral < e.lateral0 + 0.1), `tuft at ${t.x}, ${t.lateral}`).toBe(true);
+      }
+      tufts += grass.length;
+      for (const e of walls) if (e.x1 - e.x0 > 8 && !grass.some((t) => t.x > e.x0 && t.x < e.x1)) bare++;
+    }
+    expect(tufts).toBeGreaterThan(100);
+    expect(bare).toBeGreaterThan(5);
   });
 });
 

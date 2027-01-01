@@ -1,4 +1,5 @@
 import { CHUNK_LENGTH, LEVEE_HEIGHT_M, LEVEE_LUMPS, LEVEE_WIDTH_M } from '../config';
+import { standsIn, type YardGround } from '../world/gardens';
 import type { GroundStrip } from '../world/generate';
 import { GROUND_KIND, type GroundKind, type GroundWriter } from './roads';
 
@@ -40,6 +41,28 @@ export function writeStrip(w: GroundWriter, s: GroundStrip, kind: GroundKind): v
   const dx = s.parcelX1 - s.parcelX0;
   const dl = s.lateral1 - s.lateral0;
   w.quad('up', s.x0, s.x1, s.lateral0, s.lateral1, 0, 0, kind, s.shade, s.x0 - s.parcelX0, 0, s.x1 - s.x0, dl, dx, dl);
+}
+
+/** The most beds and worn ways of a chunk's gardens and yards, a quad each (#350): the most over 30 seeds × 200 chunks is 439, and render/World.test.ts holds a sample to 80% of it. */
+export const MAX_YARD_QUADS = 560;
+/** How far over the yard's own ground they lie (m): enough to be told from it as far out as one is seen. */
+const YARD_LIFT_M = 0.035;
+
+/**
+ * The beds of the gardens and the ways worn over the yards (world/gardens.ts), each a quad over its lot's own ground in the same kind, told from it by its `shade`:
+ * below 0 a bed's, −3 for its earth and, out where no plant of it stands, −1 less its greens' tone; and a way's −1 less its yard's shade, −3 less it with stones.
+ */
+export function writeYardGround(w: GroundWriter, ground: readonly YardGround[]): void {
+  for (const g of ground) {
+    if (g.kind === 'bed') {
+      const [dx, dl] = [g.x1 - g.x0, g.lateral1 - g.lateral0];
+      w.quad('up', g.x0, g.x1, g.lateral0, g.lateral1, YARD_LIFT_M, YARD_LIFT_M, GROUND_KIND.garden, g.crop && !standsIn(g) ? -1 - g.tone : -3, 0, 0, dx, dl, dx, dl);
+      continue;
+    }
+    const long = Math.hypot(g.x1 - g.x0, g.lateral1 - g.lateral0);
+    const [ax, al] = [((g.lateral1 - g.lateral0) / long) * (g.wide / 2), (-(g.x1 - g.x0) / long) * (g.wide / 2)];
+    w.top([[g.x0 - ax, g.lateral0 - al], [g.x0 + ax, g.lateral0 + al], [g.x1 + ax, g.lateral1 + al], [g.x1 - ax, g.lateral1 - al]], YARD_LIFT_M / 2, GROUND_KIND.yard, (g.stones ? -3 : -1) - g.shade, [[0, 0], [g.wide, 0], [g.wide, long], [0, long]], [g.wide, long]);
+  }
 }
 
 /** How much higher (m) than the rest a levee along the line stands at its step `k`; whole steps are fixed to the parcel. */

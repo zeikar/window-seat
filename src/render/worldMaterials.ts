@@ -262,6 +262,11 @@ float rowSlope(float r) {
   return -sin(6.2831853 * r);
 }
 
+// A place out from the line in a garden bed, in rows: as many whole ones as it is deep for, each one's middle at a half.
+float gardenRow() {
+  return vLocal.y / vSize.y * max(floor(vSize.y / uGardenRowM + 0.3), 1.0);
+}
+
 // How far the surface leans to the sun here (render/relief.ts): its form, by what it is.
 // clumps is its tussocks' or clods' slope, rows its place among a field's furrows (in rows) and
 // seen how well they show.
@@ -331,9 +336,9 @@ void main() {
     #endif
     form = groundForm(clumps, furrow, seen);
   } else if (vKind > 8.5) {
-    // A garden's rows are banked up under their plants.
-    float rows = vLocal.y / uGardenRowM - 0.5;
-    form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
+    // A garden bed's rows are banked up under their plants.
+    float rows = gardenRow() - 0.5;
+    if (vShade < 0.0) form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
   float level = clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0);
   // Along the railway the verge's grass has grown in under the first trees, in tongues ragged with its
@@ -482,26 +487,71 @@ void main() {
     // In under the trees of a wood that closes (world/woods.ts) it goes dark, before the wall of them.
     color *= mix(1.0, WOOD_FLOOR_LEFT, step(0.9, vShade) * smoothstep(WOOD_FLOOR_FROM, WOOD_FLOOR_TO, -vWorld.z));
   } else if (vKind > 7.5) {
-    // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and its garden
-    // (9), rows of vegetables in dug soil. The rows run along the line, as the rice's do, so
-    // they never strobe, and fade to their average where they are too narrow to draw. Round the
-    // edge of either, the grass comes in, ragged with its grain.
+    // A hamlet's lot (world/hamlets.ts): the bare, swept earth of its yard (8), and the trodden ground of its garden (9).
+    // Over them, as quads of their own with a shade below 0 (render/parcels.ts, writeYardGround), the way worn
+    // from the gate to the door, and the garden's beds (#350). Along the feet of the walls the grass comes in, ragged.
     float grain = (grass.r + grass.g + grass.b) / 3.0;
-    vec3 verge = mix(uGrassMid, grass, 0.5) * mix(uFieldTint[0], uFieldTint[1], 0.5);
+    vec3 verge = mix(uGrassMid, grass, 0.6) * mix(uFieldTint[0], uFieldTint[1], 0.5);
+    float swell = vergeSwell(vUv * (FIELD_TILE / GROUND_TILE) * 1.3);
+    vec2 inside = min(vLocal, vSize - vLocal);
+    float edge = min(inside.x, inside.y);
     vec3 body;
     if (vKind < 8.5) {
-      body = mix(uYard[0], uYard[1], vShade) * (0.92 + 0.16 * grain);
+      bool way = vShade < 0.0;
+      bool stones = vShade < -2.5;
+      float shade = way ? -vShade - (stones ? 3.0 : 1.0) : vShade;
+      body = mix(uYard[0], uYard[1], shade) * (0.9 + 0.16 * grain) * (1.0 + 0.22 * clamp(swell - 1.0, -0.6, 0.6));
+      // Here and there, where nobody walks, a little grass.
+      if (!way) body = mix(body, verge, 0.75 * smoothstep(0.02, 0.16, swell - 1.3 + 0.8 * (grain - 0.42)));
+      if (way) {
+        // Worn pale down its middle and dark along its sides, where the swept earth has been kicked up.
+        float across = abs(vLocal.x / vSize.x - 0.5) * 2.0 + 0.5 * (grain - 0.42) + 0.3 * (swell - 1.0);
+        float aa = max(fwidth(across), 0.06);
+        body *= mix(1.0, 0.9, 1.0 - smoothstep(0.84 - aa, 0.84 + aa, across));
+        body = mix(body, uYard[1] * (1.14 + 0.1 * grain), 1.0 - smoothstep(0.56 - aa, 0.56 + aa, across));
+        if (stones) {
+          // Flat stones a step apart, each its own, set out of line.
+          float step_ = (vSize.y - vLocal.y) / STEP_M;
+          float n = floor(step_);
+          float roll = fract(sin(n * 12.9898 + vSize.y) * 43758.5453);
+          vec2 at = vec2(vLocal.x - 0.5 * vSize.x - 0.24 * (roll - 0.5), (fract(step_) - 0.5) * STEP_M) / (STONE_M * (0.85 + 0.3 * fract(7.0 * roll)));
+          float d = length(at * at);
+          float soft = clamp(1.5 * fwidth(d), 0.05, 0.8);
+          float far = 1.0 - smoothstep(0.5, 1.1, fwidth(step_));
+          float set_ = step(n, 6.5) * far;
+          body = mix(body, 0.55 * uYard[0], set_ * (1.0 - smoothstep(1.7 - soft, 1.7 + soft, d)));
+          body = mix(body, uDitch[1] * (1.18 + 0.25 * (grain - 0.4) + 0.1 * roll), set_ * (1.0 - smoothstep(1.0 - soft, 1.0 + soft, d)));
+        }
+      }
     } else {
-      float rows = vLocal.y / uGardenRowM;
-      float fw = max(fwidth(rows), 1e-4);
-      float d = abs(fract(rows) - 0.5) * 2.0 + 0.5 * (grain - 0.5);
-      float plants = 1.0 - smoothstep(0.55 - fw, 0.55 + fw, d);
-      plants = mix(plants, 0.55, smoothstep(0.35, 0.8, fw));
-      body = mix(uGardenSoil * (0.85 + 0.3 * grain), mix(uGardenRow[0], uGardenRow[1], vShade) * (0.8 + 0.4 * grain), plants);
+      // What is trodden between the beds: the yard's earth and the soil carried out on it, with grass where nobody walks.
+      vec3 ground = mix(uYard[0], uGardenSoil, 0.16) * (0.9 + 0.2 * grain);
+      body = mix(ground, verge, 0.8 * smoothstep(0.03, 0.2, swell - 1.02 + 0.6 * (grain - 0.42)) * step(0.0, vShade));
+      if (vShade < 0.0) {
+        bool bare = vShade < -2.5;
+        float rows = gardenRow();
+        float fw = max(fwidth(rows), 1e-4);
+        float seenRow = 1.0 - smoothstep(0.35, 0.8, fw);
+        // 0 down the middle of a row, 1 between two.
+        float off = abs(fract(rows) - 0.5) * 2.0;
+        vec3 soil = uGardenSoil * (0.66 + 0.45 * grain) * mix(1.0, 1.2 - 0.48 * smoothstep(0.45, 0.95, off), seenRow);
+        // Plant by plant along the row, each round, with the earth between them.
+        float plant = vLocal.x / 0.62;
+        float gap = abs(fract(plant + 0.37 * floor(rows)) - 0.5) * 2.0;
+        float clump = mix(off * off + 0.5 * gap * gap, off * off + 0.17, smoothstep(0.3, 0.9, fwidth(plant))) + 0.9 * (grain - 0.42);
+        float leaves = bare ? 0.0 : mix(0.5, 1.0 - smoothstep(0.4 - fw, 0.4 + fw, clump), seenRow);
+        vec3 green = mix(uGardenRow[0], uGardenRow[1], clamp(-1.0 - vShade, 0.0, 1.0)) * (0.72 + 0.55 * grain);
+        soil = mix(soil, green, leaves);
+        // Its near side stands in its own shade: a bed is dug a hand high.
+        soil *= 1.0 - 0.34 * (1.0 - smoothstep(0.1, 0.24, vLocal.y + 0.2 * (grain - 0.42)));
+        float reach = edge + 0.28 * (grain - 0.42) + 0.06 * sin(3.1 * vLocal.x + 5.0 * vShade);
+        float ea = max(fwidth(edge), 0.02);
+        body = mix(body, soil, smoothstep(0.07 - ea, 0.07 + ea, reach));
+      }
     }
-    vec2 inside = min(vLocal, vSize - vLocal);
-    float worn = 1.0 - smoothstep(0.05, 0.35, min(inside.x, inside.y) + 0.5 * (grain - 0.5));
-    color = mix(body, verge, 0.85 * worn) * light + lift;
+    // The grass along the walls: a hand's breadth here, a step there.
+    float fringe = vShade < 0.0 ? 0.0 : 1.0 - smoothstep(-0.1, 0.16, edge - 0.02 - 1.9 * clamp(swell - 0.9, 0.0, 0.5) + 0.9 * (grain - 0.42));
+    color = mix(body, verge, 0.9 * fringe) * light + lift;
   } else if (vKind > 5.5 && vShade > 1.0) {
     // The railway's verge (vergeGround), and along the line's side of it a shoulder of ballast that
     // the grass has crept back over in tongues. vLocal has how much of that, and how dry the stretch is.
@@ -713,6 +763,8 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       TUFTS_FROM: BALLAST_TUFTS.overM[0].toFixed(1),
       TUFTS_TO: BALLAST_TUFTS.overM[1].toFixed(1),
       VERGE_FROM: BALLAST_SHOULDER_M.from.toFixed(1),
+      STEP_M: '0.78',
+      STONE_M: 'vec2(0.34, 0.27)',
       BALLAST_M: BALLAST_SHOULDER_M.reach.toFixed(1),
     },
     uniforms: {

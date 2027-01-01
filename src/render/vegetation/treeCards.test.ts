@@ -100,12 +100,13 @@ describe('the painted trees (#136)', () => {
         if (t.hedge || t.crop) {
           expect(pick.stem).toBe(-1);
           expect(part).toBe('all');
-          expect(style).toBe(t.crop ?? t.hedge);
+          // The zinnias by a house are the verge's daisies, in paints of their own (#350).
+          expect(style).toBe(t.crop === 'hana' ? 'daisies' : (t.crop ?? t.hedge));
           styles.add(style);
         }
       }
     }
-    expect(styles.size).toBe(11);
+    expect(styles.size).toBe(17);
   });
 
   it('stand on the tree, as tall and as wide as its description', () => {

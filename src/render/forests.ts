@@ -193,8 +193,10 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     const grown = chunk.middle.bankPlants.filter((t) => (t.rank ?? 0) < banks);
     // Low draws the larger clumps of a great tree's leaves.
     const behind = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < banks);
+    // And of the tufts along the walls' feet the same share (#350).
+    const yards = chunk.middle.yardPlants.filter((t) => (t.rank ?? 0) < banks);
     const bank = new Set(chunk.near.wayside.filter((t) => (t.rank ?? 0) < wayside));
-    for (const t of [...bank, ...chunk.near.vergePlants, ...chunk.middle.trees, ...behind, ...chunk.middle.pines, ...chunk.middle.yardPlants, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
+    for (const t of [...bank, ...chunk.near.vergePlants, ...chunk.middle.trees, ...behind, ...chunk.middle.pines, ...yards, ...chunk.middle.fieldPlants, ...grown, ...wooded].sort((a, b) => a.lateral - b.lateral)) {
       if (flat >= MAX_TREE_CARDS.flat || crowns >= MAX_TREE_CARDS.crowns) break;
       pickTree(t, chunk.seed, chunk.start, pictures, pick);
       // Which half's, of what grows wild.
