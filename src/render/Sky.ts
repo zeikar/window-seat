@@ -43,6 +43,7 @@ import {
   SKY_RADIUS_M,
   STREAK_COMES_OVER,
   STREAK_FAN,
+  STREAK_SUN_FADE_DEG,
   SUN_LIMB_DARKENING,
   type CloudLane,
 } from '../config';
@@ -278,7 +279,7 @@ void main() {
     vLook.z = 0.75;
   }
   else if (streaks) {
-    vLook.y *= smoothstep(aLook.x, aLook.x + ${glsl(STREAK_COMES_OVER)}, uCloudStreaks.x);
+    vLook.y *= smoothstep(aLook.x, aLook.x + ${glsl(STREAK_COMES_OVER)}, uCloudStreaks.x) * (1.0 - smoothstep(${STREAK_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun) * uDiscOut);
     vLook.z = 0.6;
   }
   else if (soft < 0.5) vLook.y *= uCloudHeaps;

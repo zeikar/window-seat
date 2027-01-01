@@ -1,9 +1,10 @@
 import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type InstancedBufferAttribute, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, SUN_DISC_RADIUS_DEG } from '../config';
+import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, STREAK_SUN_FADE_DEG, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CloudField, SKY_LANES } from './cloudField';
+import { CLOUD_COLUMNS, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, STREAK_STRETCH } from './cloudPaint';
 import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 
@@ -173,6 +174,11 @@ describe('Sky', () => {
     expect(vertexShader).toContain('if (soft > 0.5 && !rain) up += uCloudStreaks.y;');
     expect(vertexShader).toContain(`up += uCloudStreaks.w * (1.0 + ${STREAK_FAN} * sin(7.0 * aPlace.x)) * (at.x - 0.5) * size.x;`);
     expect(vertexShader).toContain(`smoothstep(aLook.x, aLook.x + ${STREAK_COMES_OVER}, uCloudStreaks.x)`);
+    // The largest have so few corners that one of them might pass the sun or the moon by: where it is nearest there is nothing of it left.
+    const widest = Math.max(...STREAK_LANES.map((lane) => lane.scale[1])) * STREAK_STRETCH * Math.max(...CLOUD_TILES.filter((t) => t.kind === 'streak').map((t) => t.width / CLOUD_TEXELS_PER_DEG));
+    const tallest = (widest / STREAK_STRETCH) * (8 / 21);
+    expect(Math.hypot(widest / CLOUD_COLUMNS / 2, tallest / 3 / 2)).toBeLessThan(STREAK_SUN_FADE_DEG[1]);
+    expect(vertexShader).toMatch(/uCloudStreaks\.x\) \* \(1\.0 - smoothstep\([\d.]+, [\d.]+, toSun\) \* uDiscOut\);/);
   });
 
   it('is captured under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {

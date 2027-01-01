@@ -622,6 +622,8 @@ export const STREAK_LANES: readonly StreakLane[] = [
 ];
 /** Over how much of that one comes, from none of it to all. */
 export const STREAK_COMES_OVER = 0.4;
+/** One fades round the sun or the moon as a wisp does (CLOUD_SUN_FADE_DEG), only from farther off: the largest have an edge but every 12 degrees to do it at, and one of those has always to be near enough. */
+export const STREAK_SUN_FADE_DEG = [22, 8] as const;
 /** How much one's slant differs from another's, as a share of it. */
 export const STREAK_FAN = 0.5;
 
