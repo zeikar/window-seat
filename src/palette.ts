@@ -1978,9 +1978,19 @@ export const YARD_CROP = {
   cucumber: { leaves: 0xa4cc7c, bloom: [0xc9ad72, 0xd6bd86] },
   tomato: { leaves: 0xa6c48c, bloom: [0xd8402c, 0xe2582e] },
   aubergine: { leaves: 0x9ab09c, bloom: [0x4a2f62, 0x5b3a78] },
-  taro: { leaves: 0xa8d29a, bloom: [0x8fae6c, 0x9dbb74] },
+  taro: { leaves: 0x86b07e, bloom: [0x8fae6c, 0x9dbb74] },
   himawari: { leaves: 0xb2cc84, bloom: [0xf2b51e, 0xf6c43a] },
   glory: { leaves: 0xa2cc8c, bloom: [0x4f63c8, 0x8a4fb4] },
+  greens: { leaves: 0xd2e27e, bloom: [0xe6ecb0, 0xe6ecb0] },
+  negi: { leaves: 0x8ab6d8, bloom: [0xe6ecd8, 0xe6ecd8] },
+  imo: { leaves: 0x8aac84, bloom: [0x7a4a68, 0x7a4a68] },
+  // In their pots, whose clay has the flowers' place.
+  potted: { leaves: 0xb0d48c, bloom: [0xb4623e, 0xc27a50] },
+  // By the houses' walls: hydrangeas in pink, and zinnias.
+  ajisai: { leaves: 0xb0d494, bloom: [0xf4a8c4, 0xdcb0e6] },
+  hana: { leaves: 0xb4d48a, bloom: [0xe8553f, 0xee8a3c] },
+  // The grass at a wall's foot: in its shade half the day, and duller than the verge's against the grey.
+  tuft: { leaves: 0xa4b886, bloom: [0xa8a878, 0xb4b284] },
 } as const;
 export const FENCE = {
   concrete: [0x8f8d84, 0xa8a59a],

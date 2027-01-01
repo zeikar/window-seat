@@ -107,6 +107,8 @@ export interface Tree {
   crop?: YardCrop;
   /** Its greens' tone (0–1), where it is one plant with others (default: by its place's hash). */
   tone?: number;
+  /** A bed of a low crop in ranks (world/yards.ts): how far its top lies behind its foot (m). */
+  deep?: number;
   /** A coast's pine (world/coastFeatures.ts): a `cedar` by its greens alone, flat-crowned on a bent trunk. Which of the pictures of one it is, from 1. */
   pine?: number;
   /** Which way along the line it leans (default: by its place's hash). */

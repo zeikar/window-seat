@@ -54,6 +54,9 @@ import {
   LAMPS_CAST_FROM,
   lampOnAt,
   lampU,
+  WASHING_IN,
+  washingIn,
+  washingV,
   outlineClip,
   outlineColor,
   outlineWidthAt,
@@ -1120,6 +1123,37 @@ describe('the shader, pinned to its CPU mirror', () => {
     expect(HOUSE_LAMPS.filter((k) => k.z === 0 && k.w === 0).every((k) => k.y === 0)).toBe(true);
     // A thing with no lamps takes no notice of them: no u of a texture comes near.
     expect(createSurfaceMaterial(look, 'kawara', { map: getBakedTextures().kawara }).uniforms.uLamps!.value).toEqual(Array.from({ length: LAMP_KINDS }, () => new Vector4()));
+  });
+
+  it('draws a sheet of washing up to its pole as the rain wets it or the evening comes, and then draws nothing of it, from what is written in its v (#348)', () => {
+    const vertex = normaliseGlsl(createSurfaceMaterial(look, 'stainless').vertexShader);
+    for (const step of [
+      'if(vUv.y<-63.0){',
+      'float sheet=-floor(vUv.y)-64.0;',
+      'vUv.y=fract(vUv.y);',
+      'vec2 taken=clamp((vec2(uWet,uLampsOn)-mix(from,last,mod(sheet,32.0)/32.0))/0.02,0.0,1.0);',
+      'world.y+=up*floor(sheet/32.0)*0.02;',
+      'if(up>=1.0)world.xyz=vec3(0.0);',
+    ]) expect(vertex, step).toContain(step);
+    const { wet, dark, over } = WASHING_IN;
+    for (const v of [0.01, 0.4, 0.99]) for (const moment of [0, 0.31, 1]) for (const drop of [0, 0.56, 1.32]) {
+      const written = Math.fround(washingV(v, moment, drop));
+      expect(written - Math.floor(written)).toBeCloseTo(v, 3);
+      expect(washingIn(written, 0, 0)).toEqual({ in: 0, drop: expect.closeTo(drop, 6) });
+      // Little by little, never at once, and for good.
+      let last = 0;
+      for (let x = 0; x <= 1; x += over / 10) {
+        const at = washingIn(written, x, 0)!.in;
+        expect(at).toBeGreaterThanOrEqual(last);
+        expect(at - last).toBeLessThan(0.11);
+        last = at;
+      }
+      expect(washingIn(written, wet[0], dark[0])!.in).toBe(0);
+      expect(washingIn(written, wet[1], 0)!.in).toBeCloseTo(1, 6);
+      expect(washingIn(written, 0, dark[1])!.in).toBeCloseTo(1, 6);
+    }
+    // No other place in a texture is one.
+    for (const v of [0, 0.5, 1, 3]) expect(washingIn(v, 1, 1)).toBeNull();
   });
 
   it('lets the day through a greenhouse’s film, and shines no light of its own but a faint lamp’s (#194)', () => {

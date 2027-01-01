@@ -23,7 +23,7 @@ import {
   type HousePaint,
   type UvRect,
 } from './houseAtlas';
-import { EARLY, lampOnAt, lampU } from './surface';
+import { EARLY, lampOnAt, lampU, washingV } from './surface';
 import { YARD_SHAPES } from './yardThings';
 
 /*
@@ -356,6 +356,17 @@ export class HouseWriter {
   plain(part: Part, points: readonly P3[], paint: HousePaint, facing: P3): void {
     const uv = housePaint(paint);
     this.face(part, points, [uv, uv, uv, uv], facing);
+  }
+
+  /**
+   * A sheet of washing hung on a pole, upper edge first, seen from both sides: taken in as it rains or grows dark (surface.ts,
+   * washingV), this house's at its own moment, 0–1, and the `k`th of it a little after the one before.
+   */
+  sheet(part: Part, points: readonly [P3, P3, P3, P3], paint: HousePaint, moment: number, k: number): void {
+    const [u, v] = housePaint(paint);
+    const at = Math.min(0.78 * moment + 0.04 * k, 0.99);
+    const uv = points.map((p): P2 => [u, washingV(v, at, (points[0][1] - p[1]) * this.scale)]);
+    for (const s of [1, -1]) this.face(part, points, uv, [0, 0, s]);
   }
 
   /** An upright box of one colour, its front a cell of the atlas if given; without its underside unless `under`. */
@@ -1016,7 +1027,7 @@ function porch(w: HouseWriter, h: House): void {
   if (w.near) w.box(RELIEF, b.x0 + 0.4, b.x1 - 0.4, 0, 0.22, z, z + 0.8, 'stone');
 }
 
-/** Washing on two poles between their stands. */
+/** Washing on two poles between their stands, which stay out when it is taken in. */
 function washing(w: HouseWriter, h: House): void {
   const spot = h.laundry!;
   // The spot is laid out as the house stands, not mirrored with its plan.
@@ -1028,6 +1039,7 @@ function washing(w: HouseWriter, h: House): void {
   for (const s of [-1, 1]) w.box(FITTING, s * long - 0.03, s * long + 0.03, 0, high + 0.08, -0.03, 0.03, 'steel');
   w.bar(FITTING, [-long, high, 0.12], [long, high, 0.12], 0.04, 'steel');
   const cloths = ['washWhite', 'washBlue', 'washWhite', 'washPink', 'washYellow'] as const;
+  const moment = w.roll(560);
   let x = -long + 0.2;
   for (let k = 0; x < long - 0.45 && k < 8; k++) {
     const r = w.roll(500 + k);
@@ -1035,10 +1047,9 @@ function washing(w: HouseWriter, h: House): void {
     const drop = 0.55 + w.roll(510 + k) * 0.55;
     const end = Math.min(x + width, long - 0.1);
     const swing = (w.roll(520 + k) - 0.5) * 0.24;
-    const p: P3[] = [[x, high, 0.12], [end, high, 0.12], [end - 0.03, high - drop, 0.12 + swing], [x + 0.03, high - drop, 0.12 + swing]];
+    const p: [P3, P3, P3, P3] = [[x, high, 0.12], [end, high, 0.12], [end - 0.03, high - drop, 0.12 + swing], [x + 0.03, high - drop, 0.12 + swing]];
     const cloth = cloths[Math.floor(w.roll(530 + k) * cloths.length)]!;
-    w.plain(FITTING, p, cloth, [0, 0, 1]);
-    w.plain(FITTING, p, cloth, [0, 0, -1]);
+    w.sheet(FITTING, p, cloth, moment, k);
     x = end + 0.1 + 0.2 * w.roll(540 + k);
   }
   w.at(0, 0);
@@ -1226,13 +1237,16 @@ function twoStoreys(w: HouseWriter, h: House, b: Body, balcony = false): void {
   rustPatch(w, h, b);
 }
 
+/** How high a boarded storehouse's boards go, and its white frieze begins (m). */
+const STOREHOUSE_BOARDS_M = 3.7;
+
 /** A kura: thick walls, a boarded foot or boards all the way up to a white frieze, a heavy door and one small shuttered window. */
 function storehouse(w: HouseWriter, h: House): void {
   const s = HOUSE_SHAPES.storehouse;
   const { look } = h;
   const b = body(s.width, s.depth);
   const white = look.form === 'kura' ? look.walls : look.upper;
-  w.storey(b, 0, s.wallHeight, white, look.foot ?? look.walls, look.form === 'kura' ? 1.75 : 3.7);
+  w.storey(b, 0, s.wallHeight, white, look.foot ?? look.walls, look.form === 'kura' ? 1.75 : STOREHOUSE_BOARDS_M);
   gableRoof(w, b, { finish: look.roof, wall: s.wallHeight, pitch: s.pitch, eaves: s.overhang, verge: 0.4, cap: [0.6, 0.45] }, 'plaster');
   const n = SIDE_NORMALS[0]!;
   const panel = (side: Side, a: number, y0: number, y1: number, half: number, out: number, paint: HousePaint): void => w.plain(FACE, [onSide(b, side, a - half, y0, out), onSide(b, side, a + half, y0, out), onSide(b, side, a + half, y1, out), onSide(b, side, a - half, y1, out)], paint, SIDE_NORMALS[side]!);
@@ -1241,8 +1255,12 @@ function storehouse(w: HouseWriter, h: House): void {
   if (w.seen(n)) pent(w, w.far ? FACE : SOLID, b, 0, -1.2, 1.2, 2.85, 0.68, 0.27, look.roof);
   // A small window high in each gable, its shutters thrown open.
   if (w.far) return;
+  // On the boarded one up in the white frieze, a dark line round the shutters to tell them from it: half in the boards they were two notches in them (#349).
+  const boarded = look.form === 'board';
+  const y = boarded ? STOREHOUSE_BOARDS_M + 0.22 : 3.3;
   for (const side of [1, 3] as const) {
-    panel(side, 0, 3.3, 4.2, 0.36, 0.07, 'woodDark');
-    for (const t of [-1, 1]) panel(side, t * 0.62, 3.25, 4.25, 0.24, 0.12, 'white');
+    if (boarded) panel(side, 0, y - 0.11, y + 0.97, 0.94, 0.05, 'woodDark');
+    panel(side, 0, y, y + 0.9, 0.36, boarded ? 0.13 : 0.07, 'woodDark');
+    for (const t of [-1, 1]) panel(side, t * 0.62, y - 0.05, y + (boarded ? 0.91 : 0.95), 0.24, 0.12, 'white');
   }
 }

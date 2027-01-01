@@ -26,11 +26,13 @@ import { ACTIVE_PALETTE } from '../palette';
 import { seaWallPieces } from '../world/coast';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../world/generate';
 import { spurAt } from '../world/hills';
+import { standsIn } from '../world/gardens';
 import { generateRivers } from '../world/river';
 import { MAX_FENCE_POSTS, MAX_LINE_POSTS, MAX_TROUGHS } from '../world/verge';
 import { keptWireSpans, MAX_WIRE_OVERHANG } from '../world/wires';
 import { getBakedTextures } from './bake';
 import {
+  createChunkKit,
   FAR_CHUNK_LENGTH,
   type FarChunk,
   type FeatureLayer,
@@ -40,6 +42,7 @@ import {
   MAX_GROUND_STRIPS,
   MAX_POLES,
   MAX_WIRE_SPANS,
+  MiddleSlot,
   type FarSlot,
   type NearSlot,
 } from './ChunkBuilder';
@@ -53,9 +56,9 @@ import { createWorld, FAR_BAND, MIDDLE_BAND, NEAR_BAND, viewHalfWidth, World } f
 import { MAX_CONCRETE, MAX_GIRDERS, MAX_RAILING } from './bridgeLayer';
 import { MAX_WALL_PIECES } from './coastLayer';
 import { MAX_FAR_VALLEYS, MAX_VALLEYS } from './riverLayer';
-import { GroundWriter, MAX_LAND_QUADS, writeLandUse } from './roads';
+import { GROUND_KIND, GroundWriter, MAX_LAND_QUADS, writeLandUse } from './roads';
 import { MAX_BANK_QUADS, writeBank } from './banks';
-import { MAX_LEVEE_QUADS, MAX_LEVEED_PADDIES, MAX_LUMP_QUADS, QUADS_PER_PADDY, writeLevees } from './parcels';
+import { MAX_LEVEE_QUADS, MAX_YARD_QUADS, MAX_LEVEED_PADDIES, MAX_LUMP_QUADS, QUADS_PER_PADDY, writeLevees } from './parcels';
 
 /** How many quads a chunk's lanes, farm tracks and ditches are drawn with (render/roads.ts). */
 function landQuads(chunk: ChunkDescription): number {
@@ -164,6 +167,7 @@ describe('World', () => {
     let paddies = 0;
     let levees = 0;
     let banks = 0;
+    let yards = 0;
     for (const seed of [0, 1, 7, 42, 12345, 0xffffffff]) {
       for (let index = -40; index < 160; index++) {
         const chunk = generateChunk(seed, index);
@@ -178,6 +182,7 @@ describe('World', () => {
         levees = Math.max(levees, leveeQuads(chunk));
         quads = Math.max(quads, landQuads(chunk));
         banks = Math.max(banks, bankQuads(chunk));
+        yards = Math.max(yards, chunk.middle.yardGround.length);
         // River valleys, bridges and the coast (#30).
         const parts = chunk.near.bridgeParts;
         const ofKind = (...kinds: string[]) => parts.filter((p) => kinds.includes(p.kind));
@@ -212,6 +217,8 @@ describe('World', () => {
     expect(quads).toBeGreaterThan(0);
     expect(banks).toBeLessThanOrEqual(0.8 * MAX_BANK_QUADS);
     expect(banks).toBeGreaterThan(0);
+    expect(yards).toBeLessThanOrEqual(0.8 * MAX_YARD_QUADS);
+    expect(yards).toBeGreaterThan(100);
   });
 
   it('builds every pole, wire span, fence post and ground strip of a chunk', () => {
@@ -238,9 +245,34 @@ describe('World', () => {
       if (Number.isNaN(index)) continue;
       const chunk = generateChunk(77, index);
       const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank');
-      // The strips, the paddies' levees, the grassy banks, then the lanes, farm tracks and ditches.
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length + leveeQuads(chunk) + bankQuads(chunk) + landQuads(chunk));
+      // The strips, the paddies' levees, the grassy banks, the lanes, farm tracks and ditches, then the beds and the yards' ways (#350).
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(strips.length + leveeQuads(chunk) + bankQuads(chunk) + landQuads(chunk) + chunk.middle.yardGround.length);
     }
+  });
+
+  it('draws a garden nobody digs as mown grass, and tells its beds and its yard’s worn ways from their own ground by a shade below 0 (#350)', () => {
+    const chunk = Array.from({ length: 40 }, (_, i) => generateChunk(77007, 40 + i)).find(({ middle: m }) => m.groundStrips.some((s) => s.mown) && m.yardGround.some((g) => g.kind === 'bed' && g.painted) && m.yardGround.some((g) => g.kind === 'way' && g.stones) && m.yardGround.some((g) => g.kind === 'way' && !g.stones))!;
+    expect(chunk).toBeDefined();
+    const slot = new MiddleSlot(createChunkKit(createLook(ACTIVE_PALETTE), getBakedTextures()), GROUND_COVER_DRAW);
+    slot.build(chunk);
+    const of = (name: string): ArrayLike<number> => slot.ground.geometry.getAttribute(name).array;
+    const [kind, shade] = [of('aKind'), of('aShade')];
+    const strips = chunk.middle.groundStrips.filter((s) => GROUND_COVER_DRAW[s.cover] !== 'none' && GROUND_COVER_DRAW[s.cover] !== 'bank');
+    strips.forEach((s, q) => {
+      if (s.cover !== 'garden') return;
+      expect(kind[q * 4]).toBe(s.mown ? GROUND_KIND.grass : GROUND_KIND.garden);
+      expect(shade[q * 4]).toBeGreaterThanOrEqual(0);
+    });
+    const first = slot.ground.geometry.drawRange.count / 6 - chunk.middle.yardGround.length;
+    chunk.middle.yardGround.forEach((g, i) => {
+      const [k, s] = [kind[(first + i) * 4], shade[(first + i) * 4]!];
+      expect(k).toBe(g.kind === 'way' ? GROUND_KIND.yard : GROUND_KIND.garden);
+      // What grows on it only as its ground's greens; the earth of the others, and of a way with stones, is below −2.5 (worldMaterials.ts).
+      const green = g.kind === 'bed' && g.crop !== null && !standsIn(g);
+      if (green) expect(s).toBeCloseTo(-1 - g.tone, 5);
+      else expect(s < -2.5).toBe(g.kind === 'bed' || g.stones);
+      expect(s).toBeLessThanOrEqual(-1);
+    });
   });
 
   it('builds far ridges straight from the chunk descriptions, joined across far chunks', () => {
@@ -668,7 +700,7 @@ describe('World', () => {
       skipped += strips.filter((s) => s.cover === 'paddy' || s.cover === 'verge').length;
       // A paddy drawn by another layer draws its own levees too.
       expect(leveeQuads(chunk, { ...GROUND_COVER_DRAW, paddy: 'none' })).toBe(0);
-      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length + landQuads(chunk));
+      expect(slot.ground.geometry.drawRange.count / 6).toBe(drawn.length + landQuads(chunk) + chunk.middle.yardGround.length);
     }
     expect(skipped).toBeGreaterThan(0);
     // By default the band's own ground draws the paddies and dry fields.

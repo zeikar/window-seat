@@ -3234,17 +3234,36 @@ export const YARD_CROPS = {
   corn: { wide: 1.15, heightM: [1.95, 2.35], swayM: 0.3 },
   cucumber: { wide: 1.35, heightM: [1.75, 1.95], swayM: 0.04 },
   tomato: { wide: 1.3, heightM: [1.6, 1.85], swayM: 0.05 },
-  aubergine: { wide: 2, heightM: [0.85, 1.05], swayM: 0.08 },
-  taro: { wide: 1.7, heightM: [1.05, 1.35], swayM: 0.2 },
+  aubergine: { wide: 2, heightM: [1, 1.15], swayM: 0.08 },
+  taro: { wide: 1.7, heightM: [1.25, 1.45], swayM: 0.2 },
   himawari: { wide: 0.95, heightM: [1.9, 2.4], swayM: 0.12 },
   glory: { wide: 0.6, heightM: [1.25, 1.5], swayM: 0.03 },
+  greens: { wide: 3.4, heightM: [0.62, 0.7], swayM: 0.02 },
+  negi: { wide: 3, heightM: [0.92, 1.04], swayM: 0.05 },
+  imo: { wide: 3.6, heightM: [0.54, 0.62], swayM: 0.02 },
+  potted: { wide: 1.6, heightM: [0.7, 0.9], swayM: 0.02 },
+  ajisai: { wide: 1.4, heightM: [0.9, 1.2], swayM: 0.02 },
+  hana: { wide: 1.5, heightM: [0.75, 0.95], swayM: 0.06 },
+  tuft: { wide: 2, heightM: [0.3, 0.62], swayM: 0.1 },
 } as const;
 /**
- * A kitchen garden: the share of gardens with one, on a lot with a house and on one that is all garden, how many of its
- * rows are planted and how long they are (m, the least worth it first), its plants' room on either side of
- * a row, how far in from the garden's edge it keeps, and how far from the track one is still planted (m).
+ * A kitchen garden: the share of gardens dug as one, on a lot with a house and on one that is all garden; its plants'
+ * room on either side of a row, and how far in from a wall or a hedge it keeps, and from the lot's own yard (m). How far from the track one is
+ * still dug, its tall crops still stand plant by plant, and its low ones do (m): beyond, the ground of their bed is green. How often sunflowers stand at its back. The other gardens are mown grass.
  */
-export const KITCHEN_GARDEN = { share: [0.68, 0.85], rows: [2, 5], lengthM: [2.6, 11], halfM: 0.42, edgeM: 1, farM: 72, sunflowers: 0.2 } as const;
+export const KITCHEN_GARDEN = { share: [0.9, 0.92], halfM: 0.42, edgeM: 1, openM: 0.5, dugM: 74, farM: 56, lowM: 42, sunflowers: 0.2 } as const;
+/**
+ * Its beds (#350, world/gardens.ts): how deep one is out from the line and how long along it, the trodden path between two
+ * bands of them and between two in a band (m); from how wide a path runs through the whole of it (m); the share of beds dug and not
+ * yet sown, and of those left to the grass; how far back in a bed a tall crop's row stands (share of its depth), its dark earth seen before it, and how far a low one's ranks lie back over it (share of its depth): flat ones all the way, and those that stand upright less, as they would seem to lean at the window's ends; how much earth is seen before and behind them (m); and how far a row's pictures may be drawn out along it; and how much broader they lie past `KITCHEN_GARDEN.lowM`, and past its `farM`.
+ */
+export const GARDEN_BEDS = { depthM: [1.9, 3], lengthM: [2.2, 5.4], pathM: [0.8, 1.2], gapM: [0.55, 0.85], throughM: 7.5, bare: 0.08, left: 0.07, rowAt: 0.62, lies: { greens: 0.65, imo: 0.75, negi: 0.4, aubergine: 0.35, taro: 0.3 }, earthM: [0.3, 0.42], stretch: 1.7, broad: [1.8, 3.4] } as const;
+/**
+ * The ground of a yard (#350): the worn way from its gate to the door (m), the share of them with stepping stones in it, the share of houses
+ * with a bed of flowers at the wall, how deep and long it is (m), and with pots by the door; and the grass along the feet of the walls:
+ * a tuft every so many metres of a wall, taken by a share of them, and how far from the track any still stands (m).
+ */
+export const YARD_GROUND = { wayM: 1.5, stones: 0.45, flowers: 0.9, flowerBedM: { deep: 0.95, long: [2, 4.2] }, pots: 0.5, foot: { pitchM: 2.3, share: 0.62, farM: 46 } } as const;
 /**
  * What stands about in a yard: each thing's length, width and height (m), and the share of houses with one. All
  * keep `gapM` off anything else and `edgeM` inside the lot's edge, where its wall or hedge is, and none stands farther from the track than `farM`.
@@ -3532,8 +3551,8 @@ export const VERGE_SWAY_M = { susuki: 0.9, weeds: 0.35, kudzu: 0.1, hydrangea: 0
  */
 export const TREE_CARDS = { twoWithinM: 48, bulge: 0.42, back: 0.18, cells: 3 } as const;
 /**
- * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 60
- * seeds × 200 chunks is about 1290, in a village, where hedges' leaves are up to 867, and 138 near crowns; treeCards.test.ts keeps
+ * The most cards of each kind one chunk's trees draw: a slot's instance pools. The most over 30
+ * seeds × 200 chunks is about 1400, in a village, where hedges' leaves are up to 992, and 138 near crowns; treeCards.test.ts keeps
  * a sample within 80% of both. A chunk beyond them would drop its farthest trees, not fail.
  */
 export const MAX_TREE_CARDS = { flat: 1680, crowns: 240 } as const;

@@ -36,7 +36,7 @@ import { generateHamletEdges, type HamletEdge } from './hamletEdges';
 import type { FarmThing, Greenhouse } from './farmland';
 import { generateFieldPlants } from './crops';
 import { generateFieldThings, type FieldThing } from './fieldThings';
-import { cutByLand, generateLandUse, parcelRow, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
+import { cutByLand, generateLandUse, parcelRow, parcelShade, type LandBox, type LandDitch, type LandParcel, type LandRoad, type LandUse, type ParcelKind } from './landuse';
 import { hillsAt, lineAt, spurAt } from './hills';
 import { mountainShare, rangeBehind, withMountains } from './mountains';
 import { plainRidge } from './ridges';
@@ -54,6 +54,7 @@ import { trackCentreline } from './track';
 import { generateFence, generateLinePosts, generateTroughs, generateVergePlants, vergeGround, weedsAt, type FencePost, type LinePost, type Trough } from './verge';
 import { generateWayside } from './wayside';
 import { generateVillage, type House, type VendingMachine } from './villages';
+import { isDug, type YardGround } from './gardens';
 import { generateYards, type YardThing } from './yards';
 import { generateTunnelHills, generateTunnelNear, mountainRidgeScale, type TunnelHill, type TunnelLamp, type TunnelPortal, type TunnelWall } from './tunnel';
 
@@ -165,6 +166,8 @@ export interface GroundStrip {
   shade: number;
   /** The floor of a wood that closes like a wall (world/woods.ts): no sun comes in to it. */
   dark?: true;
+  /** A garden nobody digs: mown grass (world/gardens.ts). */
+  mown?: true;
   /** The floor of a bamboo grove: of the dark ones, but the light comes down to it through the leaves. */
   grove?: true;
   x0: number;
@@ -277,6 +280,8 @@ export interface ChunkDescription {
     /** What stands about in the hamlets' yards, and the leaves of the hedges, the kitchen gardens' crops and the yards' shrubs (world/yards.ts). */
     yardThings: YardThing[];
     yardPlants: Tree[];
+    /** The beds of the gardens and by the houses, and the worn ways over the yards (world/gardens.ts). */
+    yardGround: YardGround[];
     /** The gates and halls of the hamlets' shrine groves (world/shrine.ts). */
     shrines: ShrinePart[];
     /** The shrines' groves out in the fields: each one's walled rise and what stands there but its leaves, which are among `trees` (world/fieldGrove.ts). */
@@ -306,7 +311,6 @@ export interface ChunkDescription {
 const SALT_POLE = 0x1001;
 const SALT_EMBANKMENT = 0x3001;
 /** A parcel's shade, by its id. */
-const SALT_PARCEL_SHADE = 0x4901;
 /** Where a paddy strays in the turn of the rice's stages. */
 const SALT_PADDY_STAGE = 0x4902;
 /** A verge piece narrower or shorter than this (m) is a rounding sliver between items that meet, and is left out. */
@@ -460,7 +464,7 @@ function generateBiomes(seed: number, start: number, length: number): BiomeSampl
  */
 export function paddyShade(seed: number, p: LandParcel, start: number): number {
   const turn = (start + (p.x0 + p.x1) / 2) / RICE.stageM + parcelRow(p) / 3 + 0.25 * hash01(seed, p.id, SALT_PADDY_STAGE);
-  return (Math.floor(hash01(seed, p.id, SALT_PARCEL_SHADE) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
+  return (Math.floor(parcelShade(seed, p.id) * RICE.stages) + (turn - Math.floor(turn))) / RICE.stages;
 }
 
 /** How far through its stages a paddy of this shade is, 0–1 (render/vegetation/riceRows.ts, riceGrowth): open water before RICE.openShare. */
@@ -471,13 +475,13 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
   const strips: GroundStrip[] = [];
   // One strip per parcel in the chunk: the parcels lie between the roads, tracks and ditches,
   // and clear of the river valleys (world/landuse.ts).
-  const strip = (p: LandParcel, box: LandBox, cover: GroundCover): void => {
+  const strip = (p: LandParcel, box: LandBox, cover: GroundCover, mown = false): void => {
     const x0 = Math.max(box.x0, 0);
     const x1 = Math.min(box.x1, length);
     if (x1 <= x0) return;
     const wood = woodOf(seed, p, start);
     const { lateral0, lateral1 } = box;
-    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : hash01(seed, p.id, SALT_PARCEL_SHADE), ...(wood === 'bamboo' ? { dark: true, grove: true } : isDark(wood) ? { dark: true } : {}), x0, x1, lateral0, lateral1 });
+    strips.push({ parcel: p.id, row: parcelRow(p), parcelX0: box.x0, parcelX1: box.x1, cover, shade: cover === 'paddy' ? paddyShade(seed, p, start) : parcelShade(seed, p.id), ...(wood === 'bamboo' ? { dark: true, grove: true } : isDark(wood) ? { dark: true } : mown ? { mown } : {}), x0, x1, lateral0, lateral1 });
   };
   for (const p of land.parcels) {
     if (p.shrine) {
@@ -505,7 +509,7 @@ function generateGround(seed: number, start: number, end: number, land: LandUse,
       continue;
     }
     if (p.lot.yard) strip(p, p.lot.yard, 'yard');
-    strip(p, p.lot.garden, 'garden');
+    strip(p, p.lot.garden, 'garden', !isDug(seed, p, p.lot));
   }
   // The open ground the layout leaves out beside the line's features (world/landuse.ts,
   // exclusions): everything of the band the parcels, roads, tracks and ditches leave, but the
@@ -648,7 +652,7 @@ export function generateChunk(seed: number, index: number): ChunkDescription {
       greenhouses: village.greenhouses,
       farmThings: village.farmThings,
       fieldThings: generateFieldThings(s, land, length, (p) => riceStage(paddyShade(s, p, start)) >= RICE.openShare),
-      fieldPlants: generateFieldPlants(s, land, length, (p) => hash01(s, p.id, SALT_PARCEL_SHADE)),
+      fieldPlants: generateFieldPlants(s, land, length, (p) => parcelShade(s, p.id)),
       hamletEdges,
       ...generateYards(s, start, end, hamletEdges),
       shrines: generateShrines(s, start, end),

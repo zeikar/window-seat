@@ -157,6 +157,25 @@ export function lampOnAt(u: number): number | null {
   const moment = ((-Math.floor(u) - LAMP_U) % LAMP_STEPS) / LAMP_MOMENTS;
   return moment < 1 ? LAMPS_CAST_FROM + 0.95 * moment : 0.096 * moment - 0.093;
 }
+/**
+ * Washing on its pole (#348): at which wetness (`wet`) and, with the evening, at which of the hour's `lampsOn` (`dark`) it is taken in, each house at its own
+ * moment between the two and over `over` of either, its sheets one after another; all of it in well before dusk's `lampsOn` and under the thinnest rain, and none by a clear golden hour. So many
+ * moments there are, and so long a step its length is told in (m).
+ */
+export const WASHING_IN = { wet: [0.015, 0.16], dark: [0.1, 0.36], over: 0.02, moments: 32, stepM: 0.02 } as const;
+const WASH_V = 64;
+/** A `v` of the map with a sheet's moment (0–1) written into its whole part, and how far under its pole this corner of it hangs (m). */
+export function washingV(v: number, moment: number, drop: number): number {
+  return v - (WASH_V + Math.min(Math.floor(moment * WASHING_IN.moments), WASHING_IN.moments - 1) + WASHING_IN.moments * Math.round(drop / WASHING_IN.stepM));
+}
+/** How far in the washing written in a `v` is, 0–1, as the vertex shader has it, and how far under its pole this corner hangs when out (m); null for none. */
+export function washingIn(v: number, wet: number, lampsOn: number): { in: number; drop: number } | null {
+  if (v >= 1 - WASH_V) return null;
+  const sheet = -Math.floor(v) - WASH_V;
+  const moment = (sheet % WASHING_IN.moments) / WASHING_IN.moments;
+  const by = ([a, b]: readonly [number, number], x: number): number => Math.min(Math.max((x - a - (b - a - WASHING_IN.over) * moment) / WASHING_IN.over, 0), 1);
+  return { in: Math.max(by(WASHING_IN.wet, wet), by(WASHING_IN.dark, lampsOn)), drop: Math.floor(sheet / WASHING_IN.moments) * WASHING_IN.stepM };
+}
 /** How much a kind of a map's lamps shines that is no lamp but grown land: next to nothing, which keeps it out of the `wash`, and by which it is known (#300): no puddle lies on it, and a low light falls on it as on the open fields. */
 export const LAND = 1e-4;
 /**
@@ -340,6 +359,7 @@ uniform vec3 uBounce;
 // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
 uniform float uGlow;
 uniform float uLampsOn;
+uniform float uWet;
 uniform vec4 uLamps[${LAMP_KINDS}];
 uniform float uLampWash;
 uniform vec3 uPaneSky;
@@ -385,6 +405,18 @@ void main() {
   if (uMapped > 0.5) {
     // Lamps close over it light the whole of it, their light laid on by the way it faces.
     if (uLampWash > 0.0) vGlow = vec2(uLampWash * smoothstep(0.06, 0.2, uLampsOn) * (0.6 + 0.4 * vNormalW.y), 1.0);
+    if (vUv.y < -${WASH_V - 1}.0) {
+      // A sheet of washing (washingV): drawn up to its pole as it grows wet or dark, and once it is in, nothing.
+      float sheet = -floor(vUv.y) - ${WASH_V}.0;
+      vUv.y = fract(vUv.y);
+      const vec2 from = vec2(${WASHING_IN.wet[0]}, ${WASHING_IN.dark[0]});
+      const vec2 last = vec2(${WASHING_IN.wet[1]}, ${WASHING_IN.dark[1]}) - ${WASHING_IN.over};
+      vec2 taken = clamp((vec2(uWet, uLampsOn) - mix(from, last, mod(sheet, ${WASHING_IN.moments}.0) / ${WASHING_IN.moments}.0)) / ${WASHING_IN.over}, 0.0, 1.0);
+      float up = max(taken.x, taken.y);
+      world.y += up * floor(sheet / ${WASHING_IN.moments}.0) * ${WASHING_IN.stepM};
+      if (up >= 1.0) world.xyz = vec3(0.0);
+      vWorld = world.xyz;
+    }
     if (vUv.x < -${LAMP_U - 1}.0) {
       float lamp = -floor(vUv.x) - ${LAMP_U}.0;
       vUv.x = fract(vUv.x);

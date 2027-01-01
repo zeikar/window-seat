@@ -184,6 +184,9 @@ export interface LandUse {
 /** Item ids per segment: more than a segment can hold (checked as it is laid out). */
 export const LAND_ID_STRIDE = 8192;
 
+/** A parcel's own variation in [0, 1), for colour and texture offsets. */
+export const parcelShade = (seed: number, id: number): number => hash01(seed, id, SALT_PARCEL_SHADE);
+
 /** The character of the hamlet a lot lies in, by its id. */
 export const lotCharacter = (seed: number, lot: number): HamletCharacter => hamletCharacter(seed, Math.floor(lot / LAND_ID_STRIDE));
 
@@ -200,6 +203,7 @@ export const MAX_LAND_PARCELS_PER_CHUNK = 112;
 /** Where a crossing's lane starts across the line: the foot of its ramp off the embankment (m). */
 export const LANE_INNER = EMBANKMENT_CREST_HALF_WIDTH + CROSSING_RAMP_RUN_M;
 
+const SALT_PARCEL_SHADE = 0x4901;
 const SALT_BLOCK = 0xd001;
 const SALT_ROW_EDGE = 0xd101;
 const SALT_PARALLEL = 0xd201;
