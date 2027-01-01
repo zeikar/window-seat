@@ -2155,7 +2155,74 @@ const AUTUMN: SeasonColours = {};
 /** Spring (#367): mirror paddies, cherries among fresh green, a milder sky. */
 const SPRING: SeasonColours = {};
 
-/** Winter (#369): white land and blue shade, warm lamps at night. */
-const WINTER: SeasonColours = {};
+/** Snow (#368; render/snow.ts). Its shade is the hour's. */
+export const SNOW = 0xf6f9fd;
+
+/** Winter (#368, #369): white land and blue shade, warm lamps at night. The land under its snow is earth, straw and dark evergreens. */
+const WINTER: SeasonColours = {
+  ground: { gardenSoil: 0x5e4c40, floor: [0x6a6a5c, 0x8a7c68] },
+  leaves: [0xbcb4b8, 0xc4bcc0, 0xb8a488, 0xffffff, 0x3a5a50],
+  hours: {
+    day: {
+      clear: {
+        // Under a low white sun and over white land: no warmth in the light but where it falls on straw, and much of it thrown back up.
+        sun: 0xfcfcfc,
+        shadowTint: 0x8ca2ca,
+        ambient: 0x1e2026,
+        bounce: 0x4c5668,
+        woodLight: [0xa8b4bc, 0x4c5660],
+        mountain: 0xaccaec,
+        mountainSunward: 0xaccaec,
+        mountainLit: 0xf0f6fc,
+        ridge: [0x50708c, 0x6488ac, 0xa0c2e6, 0xb8d4f0],
+        ridgeSunward: [0x50708c, 0x6488ac, 0xa0c2e6, 0xb8d4f0],
+        ridgeLit: [0x84a4bc, 0xa0bcd4, 0xdceaf6, 0xe0eef8],
+        fieldTint: [0xf0b078, 0xf4b880, 0xf8c890],
+        fieldSoil: 0x7c6650,
+        stubble: 0xd0bc94,
+        cloudHeaps: 0,
+        cloudTorn: 1,
+        cloudWisps: 1,
+        cloudStreaks: 0.3,
+        cloudSoft: 1,
+        cloudSlant: 0.05,
+        cloudLift: -5,
+        skyAway: [0xe4f2fa, 0xcfe6f6, 0xaad2f2, 0x84bbec, 0x6aacea, 0x5496dc],
+      },
+      // Under cloud the land is the lightest thing in sight, and a cool grey in its shade.
+      rainy: { lampPool: 0.18, shadowTint: 0xb8c4d6, ambient: 0x12161c, bounce: 0x343c48, mountain: 0x88a0b0, mountainSunward: 0x88a0b0, mountainLit: 0xb0c0cc, ridge: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeSunward: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeLit: [0x688490, 0x7c98a4, 0x94acb8, 0xa4b8c4], fieldSoil: 0x6c5a4a, stubble: 0xb8aa90 },
+    },
+    golden: {
+      clear: {
+        sun: 0xffe0b4,
+        shadowTint: 0x8488b4,
+        bounce: 0x8c8088,
+        mountain: 0x7c90c4,
+        mountainSunward: 0xb898b4,
+        mountainLit: 0xf0c8b4,
+        ridge: [0x506c84, 0x6080ac, 0x849ccc, 0x9cb0d8],
+        ridgeSunward: [0xb88c70, 0xd09c7c, 0xe8ac84, 0xf8c090],
+        ridgeLit: [0xc0a890, 0xc8b0a4, 0xd4bcb4, 0xd8c4c0],
+        fieldTint: [0xc8b070, 0xd8b078, 0xe0b880],
+        fieldSoil: 0x74583f,
+        stubble: 0xd4b888,
+        cloudHeaps: 0,
+        cloudTorn: 1,
+        cloudWisps: 1,
+        cloudSoft: 1,
+        cloudLift: -5,
+      },
+      rainy: { lampPool: 0.3, shadowTint: 0xa09cac, bounce: 0x4c4c54, mountain: 0x8094a8, mountainSunward: 0xaca098, mountainLit: 0xb4b4b8, ridge: [0x485c68, 0x5c7080, 0x788c9c, 0x98a4b0], ridgeLit: [0x687880, 0x788890, 0x909ca8, 0xa8b0b4], fieldSoil: 0x64503f, stubble: 0xb4a488 },
+    },
+    dusk: {
+      clear: { bounce: 0x20222e, mountain: 0x38447c, mountainSunward: 0x563c64, mountainLit: 0x646498, ridgeLit: [0x505c7c, 0x5c6490, 0x606898, 0x626a9c], fieldTint: [0xb0a080, 0xb8a484, 0xc0ac8c], fieldSoil: 0x5c4a44, stubble: 0xb8a488, cloudHeaps: 0, cloudTorn: 1, cloudSoft: 1, cloudLift: -5, cloudShade: 0x4a4c94, cloudEdge: 0x6a5a98, cloudLit: 0x9a6a98, cloudTop: 0xe09088 },
+      rainy: { mountain: 0x2c4468, mountainSunward: 0x304870, mountainLit: 0x40587c, ridgeLit: [0x344c68, 0x3c5878, 0x486488, 0x547098], fieldSoil: 0x4c4440, stubble: 0x9c9080 },
+    },
+    night: {
+      clear: { lampPool: 0.5, mountain: 0x14346a, mountainSunward: 0x1c3e70, mountainLit: 0x2c5488, ridgeLit: [0x204a6c, 0x26547a, 0x2a5886, 0x2c5c8c], fieldTint: [0x989488, 0xa09a8c, 0xa8a094], fieldSoil: 0x54483f, stubble: 0xa89a80, cloudHeaps: 0, cloudTorn: 1, cloudSoft: 1, cloudLift: -5, cloudEdge: 0x2c5a92, cloudLit: 0x42709e, cloudTop: 0x6a94be },
+      rainy: { lampPool: 0.5, mountain: 0x182c4c, mountainSunward: 0x1a2e50, mountainLit: 0x243c60, ridgeLit: [0x22405e, 0x28486c, 0x30507a, 0x365684], fieldSoil: 0x443c38, stubble: 0x8c8474 },
+    },
+  },
+};
 
 export const SEASON_COLOURS: Readonly<Record<Season, SeasonColours>> = { summer: {}, autumn: AUTUMN, winter: WINTER, spring: SPRING };

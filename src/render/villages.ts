@@ -32,6 +32,7 @@ import { machineBody, machineFront } from './fronts/machineMesh';
 import type { MachineMake } from './fronts/machines';
 import type { GroundKind } from './roads';
 import { flatCell, paintCell } from './stationAtlas';
+import { SNOW_MARK } from './snow';
 import { PLINTH_M, STATION_LAMP_KIND, STATION_LAMPS } from './stationMesh';
 import { createOutlineMaterial, createSingle, createSurfaceMaterial, lampOnAt, lampU, surfaceNormalMaps } from './surface';
 
@@ -61,9 +62,9 @@ export class ShapeBuilder {
 
   /**
    * A flat polygon (3 or 4 corners in order round it) with a uv per corner. It faces `facing`:
-   * the winding is reversed if its normal points the other way.
+   * the winding is reversed if its normal points the other way. `mark`: what its normals' length says of the snow (snow.ts, SNOW_MARK).
    */
-  face(points: readonly V3[], uv: readonly (readonly [number, number])[], facing: V3): void {
+  face(points: readonly V3[], uv: readonly (readonly [number, number])[], facing: V3, mark = 1): void {
     const [a, b, c] = points as [V3, V3, V3];
     const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -79,7 +80,7 @@ export class ShapeBuilder {
     const base = this.positions.length / 3;
     points.forEach((p, i) => {
       this.positions.push(p[0], p[1], p[2]);
-      this.normals.push(n[0], n[1], n[2]);
+      this.normals.push(n[0] * mark, n[1] * mark, n[2] * mark);
       const t = uv[i] ?? [0, 0];
       this.uvs.push(t[0], t[1]);
     });
@@ -89,10 +90,10 @@ export class ShapeBuilder {
   }
 
   /** A flat swatch face: every corner samples the middle of an atlas band. */
-  swatch(points: readonly V3[], band: KawaraBand, facing: V3): void {
+  swatch(points: readonly V3[], band: KawaraBand, facing: V3, mark = 1): void {
     const [v0, v1] = kawaraBandV(band);
     const v = (v0 + v1) / 2;
-    this.face(points, points.map((_, i) => [0.25 + 0.1 * i, v] as const), facing);
+    this.face(points, points.map((_, i) => [0.25 + 0.1 * i, v] as const), facing, mark);
   }
 
   geometry(): BufferGeometry {
@@ -140,7 +141,7 @@ export function roofSlab(b: ShapeBuilder, points: readonly V3[], outer: readonly
     const p = points[i] as V3;
     const q = points[(i + 1) % points.length] as V3;
     const mid: V3 = [(p[0] + q[0]) / 2, 0, (p[2] + q[2]) / 2];
-    b.swatch([p, q, lower(q, ROOF_THICKNESS), lower(p, ROOF_THICKNESS)], 'ridge', [mid[0] - centroid[0], 0, mid[2] - centroid[2]]);
+    b.swatch([p, q, lower(q, ROOF_THICKNESS), lower(p, ROOF_THICKNESS)], 'ridge', [mid[0] - centroid[0], 0, mid[2] - centroid[2]], SNOW_MARK.edge);
   }
 }
 

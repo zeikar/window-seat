@@ -12,6 +12,7 @@ import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from '../atmosphere/aeria
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from '../light/shadows';
 import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
+import { SNOW_LEAVES_GLSL } from '../snow';
 import { BLOSSOM, LEAF_GLSL, LEAF_SHARE, type Leaf } from './leafStands';
 import { PALM_LOOKS } from './palmPicture';
 import { type Plant, PLANTS } from './plants';
@@ -427,6 +428,7 @@ varying vec3 vHeight;
 ${PICTURE_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${LEAF_GLSL}
+${SNOW_LEAVES_GLSL}
 void main() {
   float lod;
   vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
@@ -473,6 +475,8 @@ void main() {
   if (!inside) color = mix(color, mix(vWood[0], vWood[1], smoothstep(0.35, 0.8, turned) * sun), wood);
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, up));
+  // Snow lies on its masses, and on its boughs, where they are turned up (render/snow.ts).
+  if (uSnow > 0.0 && vKey.w > 0.0) color = snowOnLeaves(color, xy.y, t.b, light);
   // Inside a wood (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
   if (inside) {
     float far = t.r * t.r;
@@ -482,6 +486,8 @@ void main() {
       vec3 air = 0.5 * uShadowTint + 3.0 * vWood[0];
       within = mix(within, air * dot(within, vec3(1.0)) / dot(air, vec3(1.0)), ${f(WOOD_AIR)} * 4.0 * far * (1.0 - far));
     }
+    // In winter no leaves colour the light in there.
+    if (uSnow > 0.0) within = mix(within, dot(within, vec3(0.2126, 0.7152, 0.0722)) * uShadowTint / max(uShadowTint.g, 1e-3), 0.85); // palette-guard: not a colour
     color = mix(color, within * (0.5 + t.g), wood);
   }
   color = color * vKeep + vAir;

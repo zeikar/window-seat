@@ -939,3 +939,31 @@ export const WET = {
   ringAt: 8,
   rate: 1.1,
 } as const;
+
+/**
+ * The snow that lies on the land in winter (#368; render/snow.ts).
+ * - `bright`: how much lighter than its paint (palette.ts, SNOW) it is drawn, which the grade would leave a grey, and how much of that by night;
+ * - `hollow`: how much of the sun's light a hollow is out of;
+ * - `turn`: it lies on what is turned up by more than this (a normal's y; the step is at their middle); `thin`: not on what bends faster than this (1/m), a wire or a pipe;
+ * - `strokes`: its hollows, a painter's strokes: `longM` along the line, `rows` of them to each doubling of the distance out from `nearM`, drawn where their waves pass `step`; `tone`: how blue;
+ * - `eave`: how deep it lies on a roof (m), from how far up an edge (0–1, its foot to the snow's top) it covers it, below where it is round and blue, and how much its lip goes up and down;
+ * - `tracks`: a lane's two wheel tracks, their middles from the lane's and half as wide (m), how blue the trodden snow beside them is;
+ * - `swept`: a platform is clear as far back as this (m from its edge), by a border that goes in and out so much;
+ * - `stubble`: how plainly the straw of a cut field stands out of it; `tufts`: the verge's tufts of dead grass stand one to a `share` of its places, `everyM` along the line (a whole number to RAIN.rings.wrapM) and `rows` of them to a doubling of the distance out;
+ * - `leaves`: on a tree, what of its painted masses is turned up by this much; `hedge`: on leaves drawn on an upright face, those whose green is lighter than this (and no cat).
+ */
+export const SNOW_LIES = {
+  bright: 1.08,
+  night: 0.44,
+  hollow: 0.42,
+  turn: [0.3, 0.46],
+  thin: [9, 14],
+  strokes: { longM: 26, rows: 2.6, nearM: 6, step: [0.8, 0.92], tone: 0.55 },
+  eave: { deepM: 0.13, foot: 0.3, round: 0.56, wave: 0.045 },
+  tracks: { atM: 0.78, halfM: 0.2, packed: 0.35 },
+  swept: { fromM: 3.5, wave: 0.28 },
+  stubble: 0.8,
+  tufts: { everyM: 2.56, rows: 3.5, share: 0.3 },
+  leaves: { turn: [0.12, 0.3] },
+  hedge: [0.24, 0.32],
+} as const;

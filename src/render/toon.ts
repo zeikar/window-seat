@@ -164,6 +164,8 @@ export interface LookUniforms extends SeasonUniforms {
   uRainAt: IUniform<number>;
   uShelter: IUniform<Vector4>;
   uShelterTop: IUniform<number>;
+  /** How far out from its place beside the line the platform near us stands (world/shelter.ts), for the snow swept from it (snow.ts). */
+  uDeckAt: IUniform<number>;
 }
 
 /** The shared look: uniforms and the ramp texture, created once and reused by every material. */
@@ -328,6 +330,7 @@ export function createLook(palette: Palette, season: Season = 'summer'): Look {
     uRainAt: { value: 0 },
     uShelter: { value: new Vector4() },
     uShelterTop: { value: 0 },
+    uDeckAt: { value: 0 },
     ...createSeasonUniforms(),
   };
   const look: Look = { uniforms, ramp, palette, changes: 0, season };

@@ -2,6 +2,7 @@ import type { BufferGeometry } from 'three';
 import { FARM_SHED, MARKER_STONE } from '../config';
 import type { PropKind } from '../world/props';
 import { BLOCK_COPING_U, kawaraBandV } from './bake';
+import { SNOW_MARK } from './snow';
 import { ShapeBuilder, type V3 } from './villages';
 
 /*
@@ -59,8 +60,8 @@ function shedGeometry(): BufferGeometry {
     const top: V3[] = [[-ex, low + thick, ez * s], [ex, low + thick, ez * s], [ex, ridge + thick, 0], [-ex, ridge + thick, 0]];
     b.swatch(top, 'footing', [0, 1, 0]);
     b.swatch(top.map(([x, y, z]) => [x, y - thick, z] as const), 'soffit', [0, -1, 0]);
-    b.swatch([[-ex, low, ez * s], [ex, low, ez * s], [ex, low + thick, ez * s], [-ex, low + thick, ez * s]], 'ridge', [0, 0, s]);
-    for (const e of [1, -1]) b.swatch([[ex * e, low, ez * s], [ex * e, low + thick, ez * s], [ex * e, ridge + thick, 0], [ex * e, ridge, 0]], 'ridge', [e, 0, 0]);
+    b.swatch([[-ex, low, ez * s], [ex, low, ez * s], [ex, low + thick, ez * s], [-ex, low + thick, ez * s]], 'ridge', [0, 0, s], SNOW_MARK.edge);
+    for (const e of [1, -1]) b.swatch([[ex * e, low, ez * s], [ex * e, low + thick, ez * s], [ex * e, ridge + thick, 0], [ex * e, ridge, 0]], 'ridge', [e, 0, 0], SNOW_MARK.edge);
   }
   return b.geometry();
 }

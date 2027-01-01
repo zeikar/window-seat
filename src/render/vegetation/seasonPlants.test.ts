@@ -63,7 +63,11 @@ describe('what stands in a season (#361)', () => {
   });
 
   it('turns nothing where no stand has a leaf, and a wood by the line in stands a window shows several of', () => {
-    for (const season of ['summer', 'winter'] as const) for (let x = 0; x < 2000; x += 7) expect(woodLeaf(7, x, 20, season)).toBe(0);
+    for (let x = 0; x < 2000; x += 7) {
+      expect(woodLeaf(7, x, 20, 'summer')).toBe(0);
+      // No green of summer's is left in a winter's wood (#368).
+      expect(woodLeaf(7, x, 20, 'winter')).toBeGreaterThan(0);
+    }
     const leaves = [10, 20, 30, 40].flatMap((lateral) => Array.from({ length: 4000 }, (_, i) => woodLeaf(7, 4 * i, lateral, 'autumn')));
     expect(leaves).toContain(EVERGREEN);
     // Thirty metres of it have a few leaves, and next to most trees stands one in the same.
@@ -210,7 +214,7 @@ describe('the slots from season to season (#361)', () => {
     const [summer, buffers, atlas, boxes] = [made.holds(), made.buffers(), painter.texture.value, JSON.stringify(painter.pictures)];
     for (const season of ['autumn', 'winter', 'spring'] as const) {
       made.put(season);
-      expect(made.holds().some((m, i) => m.cards.some((v, j) => v !== summer[i]!.cards[j])), season).toBe(season !== 'winter');
+      expect(made.holds().some((m, i) => m.cards.some((v, j) => v !== summer[i]!.cards[j])), season).toBe(true);
       for (const m of made.holds()) expect(m.count).toBeLessThan(MAX_TREE_CARDS.flat * 1.5);
       made.put('summer');
       expect(made.holds()).toEqual(summer);
@@ -293,5 +297,25 @@ describe('the slots from season to season (#361)', () => {
     const a = world(turned);
     a.put('autumn');
     expect(a.holds()).toEqual(world(made).holds());
+  });
+});
+
+describe('what the snow covers (#368)', () => {
+  it('stands out of no field or verge, but the dry susuki and what keeps its leaves, darker than in summer', () => {
+    const left = new Set<string>();
+    let pines = 0;
+    for (const chunk of SAMPLE) {
+      for (const t of all(seasonTrees(chunk, 'winter'))) {
+        const name = nameOf(t);
+        expect(SEASON_PLANTS.winter.out?.has(name as never) ?? false, name).toBe(false);
+        if (t.verge) left.add(name);
+        if (t.pine || t.kind === 'cedar') {
+          pines++;
+          expect(t.leaf, name).toBe(EVERGREEN);
+        }
+      }
+    }
+    expect(pines).toBeGreaterThan(50);
+    expect([...left]).toEqual(['susuki']);
   });
 });

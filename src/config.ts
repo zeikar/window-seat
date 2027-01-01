@@ -3641,7 +3641,8 @@ export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, 
 export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'spring', { readonly hills: readonly [number, number, number, number]; readonly woods: readonly [number, number, number] }>> = {
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   autumn: { hills: [0.14, 0.24, 0.24, 0], woods: [0.36, 0.3, 0.28] },
-  winter: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
+  // Until its broadleaves stand bare (#369) the white of them is in their paint.
+  winter: { hills: [0.2, 0.2, 0.1, 0.1], woods: [0.3, 0.4, 0.3] },
   spring: { hills: [0.38, 0.28, 0, 0.1], woods: [0.5, 0.35, 0] },
 };
 /**

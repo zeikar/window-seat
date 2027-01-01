@@ -60,6 +60,7 @@ import { createGlowMaterial } from './lampGlow';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { INK_LEVELS } from './post/edges';
 import { WET_GLSL } from './rain/wet';
+import { SNOW_GLSL } from './snow';
 import { CELL_HASH_GLSL, CREEP_GLSL } from './relief';
 import { createOutline, createOutlineMaterial, LOOK_UNIFORMS_GLSL, RAMP_GLSL, TREE_GREENS } from './surface';
 import { skyColorUniforms, TREETOPS_DEFINES, TREETOPS_GLSL, treetopUniforms } from './worldMaterials';
@@ -568,6 +569,7 @@ uniform vec3 uBaseColor;
 uniform vec3 uStone;
 uniform float uStoneInk;
 uniform vec3 uGrassTint;
+uniform vec3 uStubble;
 uniform vec3 uGrassMid;
 uniform vec3 uFieldTint[3];
 uniform vec3 uVergeTint[2];
@@ -583,6 +585,7 @@ flat varying vec3 vKey;
 ${RAMP_GLSL}
 ${AERIAL_GLSL}
 ${WET_GLSL}
+${SNOW_GLSL}
 ${CELL_HASH_GLSL}
 ${CREEP_GLSL}
 ${TREETOPS_GLSL}
@@ -684,10 +687,13 @@ void main() {
   vec3 light = mix(uShadowTint, uSunColor, level) + uAmbient;
   vec3 lift = (1.0 - level) * uShadowLift * uShadowTint;
   vec3 color = vec3(0.0); // palette-guard: not a colour
+  float woods = 0.0;
   float ink = 0.0;
   if (vStone > 0.5) {
     float moss;
     vec3 base = vStone > 1.5 ? rubbleFace(vFace, moss) : stoneFace(vFace, moss);
+    // In winter it is thin and brown (render/snow.ts).
+    if (uSnow > 0.0) moss *= 0.35;
     if (moss > 0.0) base = mix(base, 0.8 * uBaseColor * uGrassTint * texture2D(uMap, vFace.xy * 0.21).rgb, 0.85 * moss);
     color = mix(base, verge, grown) * light + lift;
     ink = uStoneInk * (1.0 - grown);
@@ -710,6 +716,7 @@ void main() {
     // In the shade of the trees before them; they thin to grass at the field and at the edge of the cutting.
     float wander = 1.1 * sin(0.21 * vOnHill.x) + 0.7 * sin(0.47 * vOnHill.x + 0.13 * vOnHill.z);
     float wood = smoothstep(${f(HILL_WOODS.edgeM[0])}, ${f(HILL_WOODS.edgeM[1])}, vOnHill.y + 0.5 * wander) * smoothstep(${f(PORTAL_FACE_LATERAL)}, ${f(PORTAL_FACE_LATERAL + 5)}, vOnHill.z + wander);
+    woods = wood;
     if (wood < 1.0) color = uBaseColor * uGrassTint * grassAt(vOnHill * ${f(1 / FIELD_TILE_M)}, n) * light + lift;
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
@@ -717,6 +724,18 @@ void main() {
       vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3, vec3(${f(LEAF_STANDS.near)} * vOnHill.xy, 0.0), vec2(${f(1.4 * HILL_WOODS.topsM * LEAF_STANDS.near)}, ${f(HILL_WOODS.topsM * LEAF_STANDS.near)})) * ${f(HILL_WOODS.shade)};
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
+  }
+  // Under the snow of winter (render/snow.ts), where the rain would reach: on the banks and the grass, as far as they are not too steep, and blue where it
+  // runs out. Its woods have their own (TREETOPS_GLSL), and dressed stone stands upright.
+  if (uSnow > 0.0 && vStone < 0.5) {
+    float steep = n.y + 1.1 * tuft;
+    float bared = vFace.z < 0.0 ? 0.0 : woods;
+    float lies = smoothstep(0.34, 0.42, steep) * (1.0 - bared);
+    float hollow = 1.0 - smoothstep(0.46, 0.56, steep);
+    // What grass it leaves bare is dead.
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722); // palette-guard: not a colour
+    color = mix(color, 0.8 * dot(color, luma) / dot(uStubble, luma) * uStubble, 0.9 * (1.0 - bared));
+    color = mix(color, snowIn(level, hollow, vec3(1.0)), lies); // palette-guard: not a colour
   }
   // A cutting's stones and moss are wet by the rain (render/rain/wet.ts); where it is the verge's grass, as that is.
   if (uWet > 0.0) {

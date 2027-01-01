@@ -40,7 +40,7 @@ import {
   WIND_WAVES,
   TRACK_RUTS,
 } from '../config';
-import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, RIPE_HOLD, RIPE_TONES, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
+import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, RIPE_HOLD, RIPE_TONES, SNOW_LIES, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
 import { ALBEDO, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -51,6 +51,7 @@ import { SKY_LIGHT_GLSL, skyLightUniforms } from './light/ibl';
 import { receiveShadows, SHADOW_FRAGMENT_GLSL, SHADOW_VERTEX_GLSL } from './light/shadows';
 import { CREEP_GLSL, RELIEF_GLSL, SLOPE_TILES_GLSL } from './relief';
 import { WET_GLSL } from './rain/wet';
+import { SNOW_GLSL, SNOW_LEAVES_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL } from './snow';
 import { ROAD_DRY_SHADE } from './roads';
 import { DRY_ROWS_GLSL, RICE_ROWS_GLSL, RICE_TUFTS, RICE_TUFTS_GLSL, riceRange, RIPE_TUFTS } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
@@ -191,6 +192,9 @@ ${DRY_ROWS_GLSL}
 ${WIND_WAVES_GLSL}
 ${SHADOW_FRAGMENT_GLSL}
 ${WET_GLSL}
+${SNOW_GLSL}
+${SNOW_TRACKS_GLSL}
+${SNOW_OPEN_GLSL}
 
 // 1 within about a pixel of an edge e metres away, fading out beyond: a constant-width line.
 float inkLine(float e) {
@@ -344,6 +348,8 @@ void main() {
     float rows = gardenRow() - 0.5;
     if (vShade < 0.0) form = FORM_FURROW * rowsSeen(rows) * landForm(vec2(0.0, rowSlope(rows)));
   }
+  // What of it stands out of the snow in winter (0–1): stubble, a garden's greens.
+  float stands0 = 0.0;
   float level = clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + form) * sunLit, 0.0, 1.0);
   // Along the railway the verge's grass has grown in under the first trees, in tongues ragged with its
   // grain, in the near band's smaller tiles as it is there: neither ends on a line.
@@ -415,6 +421,7 @@ void main() {
       vec3 soil = mix(mix(uFieldSoil, uGardenSoil, 0.5) * (1.0 + 0.6 * grain), uStubble, clamp(0.1 + 0.15 * stubble + 0.6 * grain, 0.0, 0.3));
       vec2 straw = riceStubble(vLocal, eye, -ray.y, vShade, px);
       color = mix(soil * (1.0 - 0.25 * straw.x), uStubble * straw.y, straw.x) * light + lift;
+      stands0 = straw.x;
     } else {
       float tone = riceTone(vShade);
       vec3 gold = mix(RIPE_DEEP, RIPE_LIT, tone);
@@ -596,6 +603,7 @@ void main() {
         float leaves = bare ? 0.0 : mix(0.5, 1.0 - smoothstep(0.4 - fw, 0.4 + fw, clump), seenRow);
         vec3 green = mix(uGardenRow[0], uGardenRow[1], clamp(-1.0 - vShade, 0.0, 1.0)) * (0.72 + 0.55 * grain);
         soil = mix(soil, green, leaves);
+        stands0 = leaves;
         // Its near side stands in its own shade: a bed is dug a hand high.
         soil *= 1.0 - 0.34 * (1.0 - smoothstep(0.1, 0.24, vLocal.y + 0.2 * (grain - 0.42)));
         float reach = edge + 0.28 * (grain - 0.42) + 0.06 * sin(3.1 * vLocal.x + 5.0 * vShade);
@@ -716,6 +724,90 @@ void main() {
     gapTakes = mix(gapTakes, 1.0, levee);
   }
 
+  // Under the snow of winter (render/snow.ts), all but the water in a ditch.
+  if (uSnow > 0.0 && !ditch) {
+    float open = snowOn(n.y) * snowOpen(vWorld);
+    vec2 at = linePlace(vWorld);
+    float hollow = vKind > 7.5 && vKind < 9.5 ? 0.0 : SNOW_STROKES * snowStrokes(at);
+    // How much of it lies there: what is bare of it is the ground's own colour.
+    float lies = 1.0;
+    // It lies smooth over what the ground's relief was.
+    float even = vKind > 9.5 ? level : clamp((rampLevel(clamp(dot(n, uSunDir), 0.0, 1.0)) + 0.3 * form) * sunLit, 0.0, 1.0);
+    if (vKind < 1.5) {
+      vec2 in0 = min(vLocal, vSize - vLocal);
+      float e = min(in0.x, in0.y);
+      float aa = max(fwidth(e), 0.02);
+      // The levee stands over the field, blue along its foot.
+      float foot = smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e) * (1.0 - smoothstep(uLeveeWidth + 0.34 - aa, uLeveeWidth + 0.34 + aa, e));
+      hollow = mix(max(hollow, 0.85 * foot * min(1.0, 0.34 / aa)), 0.0, 1.0 - smoothstep(uLeveeWidth - aa, uLeveeWidth + aa, e));
+      if (dry) lies = 1.0 - SNOW_STUBBLE * smoothstep(0.3, 0.7, stands0) * smoothstep(uLeveeWidth, uLeveeWidth + 0.2, e);
+      else {
+        // A field's rows, soft under it, out to where they are too narrow to draw.
+        float row = (vLocal.x - riceOffset(vLocal.y, vShade)) / (2.0 * RICE_ROW);
+        float rw = fwidth(row);
+        float low = smoothstep(0.3 - rw, 0.3 + rw, abs(fract(row) - 0.5)) * (1.0 - smoothstep(0.12, 0.3, rw));
+        hollow = max(hollow, 0.5 * low * smoothstep(uLeveeWidth, uLeveeWidth + 0.4, e));
+      }
+    } else if (vKind < 2.5) {
+      hollow = SNOW_PACKED;
+      lies = 1.0 - snowTracks(vLocal.x - 0.5 * vSize.x, vLocal.y);
+    } else if (vKind < 3.5) {
+      float across = vLocal.x / max(vSize.x, 1e-3) - 0.5;
+      lies = 1.0 - 0.9 * trackEarth(across, vLocal.y, 0.36);
+      hollow = max(hollow, SNOW_PACKED * band(across, TRACK_RUT + 0.1));
+    } else if (vKind > 5.5 && vKind < 6.5 && vShade > 1.0) {
+      // The verge runs by close: here and there a tuft of dead grass stands out of it, a fan of blades drawn out from the eye as it would stand,
+      // in a hollow of its own. Farther out their places are wider apart, by the distance.
+      vec2 cells = vec2(at.x * ${(1 / SNOW_LIES.tufts.everyM).toFixed(6)}, SNOW_TUFT_ROWS * log2(max(at.y, 1.0)));
+      vec2 cell = floor(cells);
+      float roll = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+      if (roll < SNOW_TUFT_SHARE) {
+        float wide = 0.13 + 0.12 * fract(7.0 * roll / SNOW_TUFT_SHARE);
+        // Along the line (m), leaning with the eye's own ray, and up from its foot, in its own height's.
+        vec2 to = cells - cell - vec2(0.3 + 0.4 * fract(13.0 * roll / SNOW_TUFT_SHARE), 0.12 + 0.3 * fract(5.0 * roll / SNOW_TUFT_SHARE));
+        to = vec2((to.x * ${SNOW_LIES.tufts.everyM.toFixed(2)} - ray.x / min(ray.z, -1.0) * at.y * (1.0 - exp2(-to.y / SNOW_TUFT_ROWS))) / wide, 2.0 * to.y);
+        float px = length(dFdx(vWorld.xz)) / wide;
+        float fan = to.x / (0.35 + max(to.y, 0.0));
+        float blade = floor(3.0 * fan + 0.5);
+        float tall = (0.62 + 0.38 * fract(sin(blade * 91.7 + roll * 37.0) * 437.5)) * (1.0 - 0.09 * blade * blade);
+        float thin = 0.2 * (1.0 - smoothstep(0.35 * tall, tall, to.y));
+        float off = abs(3.0 * fan - blade);
+        float drawn = (1.0 - smoothstep(thin, thin + 0.16 + 2.0 * px, off)) * step(0.0, to.y) * step(to.y, tall) * step(abs(blade), 2.5) * (1.0 - smoothstep(0.35, 0.9, px));
+        float foot = length(to * vec2(0.62, 3.2));
+        hollow = max(hollow, 0.9 * (1.0 - smoothstep(0.8, 0.9 + 2.0 * px, foot)));
+        color = mix(color, uStubble * (0.75 + 0.35 * fract(blade * 0.37 + roll)) * light + lift, drawn);
+        lies = 1.0 - drawn;
+      }
+    } else if (vKind > 9.5) {
+      // Under the trees it lies in patches.
+      float patch0 = 0.75 * clumps.y + 0.5 * clumps.x + 0.5 * (stubbleCover(clumps.yx) - 0.4);
+      lies = mix(1.0 - 0.7 * smoothstep(0.46, 0.56, patch0), 1.0, grown);
+      hollow = max(hollow, 0.6 * smoothstep(0.26, 0.34, patch0) * (1.0 - grown));
+    } else if (vKind > 8.5) {
+      if (vShade < 0.0) {
+        // A bed's rows are soft ridges, blue between them, the winter greens in their caps.
+        float rows = gardenRow();
+        float rw = max(fwidth(rows), 1e-4);
+        float off = abs(fract(rows) - 0.5) * 2.0;
+        float near = 1.0 - smoothstep(0.35, 0.8, rw);
+        vec2 in0 = min(vLocal, vSize - vLocal);
+        float bed = smoothstep(0.05, 0.15, min(in0.x, in0.y));
+        hollow = 0.9 * bed * near * smoothstep(0.66 - 2.0 * rw, 0.66 + 2.0 * rw, off);
+        lies = 1.0 - 0.9 * bed * near * stands0 * smoothstep(0.16 - rw, 0.16 + rw, off);
+      } else hollow = 0.0;
+    } else if (vKind > 7.5 && vShade < 0.0) {
+      // The way to the door, trodden down.
+      float across = abs(vLocal.x / vSize.x - 0.5) * 2.0 + 0.1 * sin(5.0 * vLocal.y);
+      float aa = max(fwidth(across), 0.04);
+      float way = 1.0 - smoothstep(0.7 - aa, 0.7 + aa, across);
+      hollow = 0.8 * way;
+      lies = 1.0 - 0.5 * (1.0 - smoothstep(0.42 - aa, 0.42 + aa, across));
+    }
+    vec3 snow = snowIn(even, hollow, vSky) * (1.0 - step(vKind, 9.5) * uEdgeLight * ${EDGE_LIGHT.landShade.toFixed(2)} * (1.0 - sunLit));
+    color = mix(color, snow, open * lies);
+    gapTakes = mix(gapTakes, 1.0, open * lies);
+  }
+
   // Wet by the rain (render/rain/wet.ts): roads, ballast and bare earth shine, grass and soil only darken.
   if (uWet > 0.0 && (dry || vKind > 0.5) && (vKind < 4.5 || vKind > 5.5)) {
     float wet = uWet * rainOn(vWorld);
@@ -767,6 +859,11 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       GROUND_TILE: GROUND_TILE_M.toFixed(1),
       LEVEE_HEIGHT: LEVEE_HEIGHT_M.toFixed(2),
       RICE_ROW: RICE.rowM.toFixed(3),
+      SNOW_STROKES: SNOW_LIES.strokes.tone.toFixed(2),
+      SNOW_PACKED: SNOW_LIES.tracks.packed.toFixed(2),
+      SNOW_TUFT_ROWS: SNOW_LIES.tufts.rows.toFixed(2),
+      SNOW_TUFT_SHARE: SNOW_LIES.tufts.share.toFixed(2),
+      SNOW_STUBBLE: SNOW_LIES.stubble.toFixed(2),
       SUNFLOWERS_TO: DRY_CROPS.himawari.toM.toFixed(1),
       POTATOES_WIDE: POTATOES.wide.toFixed(3),
       POTATOES_CLOSE: `vec2(${POTATOES.closeM.map((m) => m.toFixed(1)).join(', ')})`,
@@ -1007,6 +1104,7 @@ vec4 treetops(float along, float round, float row, float up, float lod, out vec2
   return textureLod(uTrees, place.xy + place.zw * at, lod);
 }
 
+${SNOW_LEAVES_GLSL}
 // The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it. Its place on the hill (m: along, up, out),
 // and how wide and high a picture is there, say which leaves the season has given each (vegetation/leafStands.ts).
 vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm, vec3 place, vec2 wide) {
@@ -1035,7 +1133,10 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
     if (before < 1.0) turned = mix(leafTurned(color, leafStand(place + vec3(0.0, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
     color = turned;
   }
-  return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));
+  color *= mix(uTones[0], uTones[1], mix(other.y, which.y, before));
+  // Snow on the heads that no season bares (render/snow.ts), on what of them is turned up.
+  if (uSnow > 0.0) color = snowOnLeaves(color, n.y, tone, light);
+  return color;
 }
 `;
 
