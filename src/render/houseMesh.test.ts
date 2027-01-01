@@ -267,6 +267,23 @@ describe('the houses’ mesh', () => {
     expect(moments.size).toBeGreaterThan(10);
   });
 
+  it('takes in what hangs on a yard’s drying poles, too, each yard’s at its own moment (#348)', () => {
+    const from = new Set<number>();
+    for (let k = 0; k < 120; k++) {
+      for (const t of generateChunk(7, k).middle.yardThings.filter((t) => t.kind === 'poles' && t.look <= 0.55)) {
+        fillHouses(geometry, writer, [], [], [], [], [{ ...t, lateral: 30 }]);
+        const v = Array.from({ length: writer.vertices }, (_, i) => writer.uv[i * 2 + 1]!).filter((v) => washingIn(v, 0, 0) !== null);
+        expect(v.length).toBeGreaterThanOrEqual(4);
+        for (const w of v) {
+          expect(washingIn(w, 0, SUMMER_DAY.lampsOn)!.in).toBe(0);
+          expect(washingIn(w, 1, 0)!.in).toBe(1);
+        }
+        from.add([...Array(200).keys()].find((x) => washingIn(v[0]!, x / 1000, 0)!.in > 0)!);
+      }
+    }
+    expect(from.size).toBeGreaterThan(3);
+  });
+
   it('has a boarded storehouse’s window whole in the white over its boards, with a dark line round its shutters (#349)', () => {
     const paintOf = (i: number): string => `${writer.uv[i * 2]!} ${writer.uv[i * 2 + 1]!}`;
     const of = (name: 'white' | 'woodDark'): string => housePaint(name).map(Math.fround).join(' ');

@@ -43,8 +43,8 @@ export function writeStrip(w: GroundWriter, s: GroundStrip, kind: GroundKind): v
   w.quad('up', s.x0, s.x1, s.lateral0, s.lateral1, 0, 0, kind, s.shade, s.x0 - s.parcelX0, 0, s.x1 - s.x0, dl, dx, dl);
 }
 
-/** The most beds and worn ways of a chunk's gardens and yards, a quad each (#350): the most over 30 seeds × 200 chunks is 439, and render/World.test.ts holds a sample to 80% of it. */
-export const MAX_YARD_QUADS = 560;
+/** The most beds and worn ways of a chunk's gardens and yards, a quad each (#350): the most over 180 seeds × 200 chunks is 238, and render/World.test.ts holds a sample to 80% of it. */
+export const MAX_YARD_QUADS = 320;
 /** How far over the yard's own ground they lie (m): enough to be told from it as far out as one is seen. */
 const YARD_LIFT_M = 0.035;
 

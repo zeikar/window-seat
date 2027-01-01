@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET } from '../../materials';
 import { BLOSSOM, RAIN_BLOOMS, VERGE, YARD_CROP } from '../../palette';
@@ -30,7 +30,7 @@ import type { Wind } from './wind';
  */
 
 /** How many trees of each style there are. */
-const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, palm: PALM_LOOKS, reeds: 2, ...WAYSIDE_VARIANTS, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 2, cucumber: 2, tomato: 2, aubergine: 1, taro: 1, himawari: 2, glory: 1, greens: 2, negi: 1, imo: 1, ajisai: 1, potted: 1 };
+const VARIANTS: Record<TreeStyle, number> = { round: 2, tall: 2, wide: 2, fruit: 1, sugi: 3, hinoki: 1, bamboo: 2, pine: PINES, bush: 1, under: 3, canopy: 3, susuki: 2, weeds: 2, kudzu: 2, hydrangea: 1, daylilies: 1, stand: 3, boles: 3, cane: 2, sugiWall: 2, caneWall: 2, ferns: 2, willow: 2, bough: 4, boughShade: 2, palm: PALM_LOOKS, reeds: 2, ...WAYSIDE_VARIANTS, trim: 3, trimEnd: 3, grown: 3, grownEnd: 3, corn: 1, cucumber: 1, tomato: 1, aubergine: 1, taro: 1, himawari: 2, glory: 1, greens: 1, negi: 1, imo: 1, ajisai: 1, potted: 1 };
 /** The verge's plants (world/verge.ts) and the gardens' crops (world/yards.ts), by the number an instance gives. */
 /** And a bush in flower far out by a village (world/farVillages.ts), in the hydrangea's picture. */
 type Plant = VergePlant | YardCrop | 'blossom';
@@ -44,6 +44,8 @@ export const plantSway = (p: Plant): number => p === 'blossom' ? 0.06 : (p in YA
 const PLANT_TEXELS: Record<VergePlant, readonly [low: number, rest: number]> = { susuki: [0.5, 0.75], weeds: [0.5, 0.5], kudzu: [0.5, 0.75], hydrangea: [0.5, 0.5], daylilies: [0.25, 0.375], reeds: [0.5, 0.75], grasses: [0.375, 0.5], broadleaves: [0.25, 0.375], shoots: [0.5, 0.75], goldenrod: [0.5, 0.75], daisies: [0.375, 0.5], dayflowers: [0.25, 0.25], horsetails: [0.25, 0.375], foxtails: [0.375, 0.5] };
 /** The hedges' and the crops': a hedge is little over a metre high, and seen from as far as a near tree. */
 const YARD_TEXELS: readonly [low: number, rest: number] = [0.25, 0.5];
+/** A bed of a low crop (#350): its card is half a metre to a metre high, and lies back. */
+const BED_TEXELS: readonly [low: number, rest: number] = [0.25, 0.375];
 
 /** Those a wood is closed with, painted whole: whether they have the texels a near tree's crown has, where the preset has any; or else their share of a far tree's, which on Low a great tree's clumps have less of. */
 const WOOD_NEAR: Record<WoodCard, true | readonly [low: number, rest: number]> = { stand: true, boles: true, cane: true, sugiWall: true, caneWall: true, ferns: [0.5, 0.5], willow: true, bough: [0.75, 1], boughShade: [0.5, 0.75], palm: true };
@@ -67,7 +69,7 @@ export interface TreeDetail {
 export function treePictures(detail: TreeDetail): TreePicture[] {
   const pictures: TreePicture[] = [];
   for (const style of Object.keys(VARIANTS) as TreeStyle[]) {
-    const plant = (PLANT_TEXELS[style as VergePlant] ?? (style in YARD_CROPS || style in HEDGE_CARDS ? YARD_TEXELS : undefined))?.[detail.twoCards ? 1 : 0];
+    const plant = (PLANT_TEXELS[style as VergePlant] ?? (style in GARDEN_BEDS.lies ? BED_TEXELS : style in YARD_CROPS || style in HEDGE_CARDS ? YARD_TEXELS : undefined))?.[detail.twoCards ? 1 : 0];
     const share = plant ?? (style === 'canopy' || style === 'bush' || style === 'under' ? 0.5 : 1);
     const near = WOOD_NEAR[style as WoodCard];
     for (let v = 0; v < VARIANTS[style]; v++) {

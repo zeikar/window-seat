@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, HEDGE_CARDS, KITCHEN_GARDEN, YARD_ROOM, YARD_THINGS } from '../config';
 import { type Tree, treeDepth } from './forests';
-import { FLOWERS, LOW } from './gardens';
+import { FLOWERS, LOW, standsIn } from './gardens';
 import { generateChunk, type ChunkDescription } from './generate';
 import { generateHamletEdges, hedgeLook } from './hamletEdges';
 import { landUseIn, overlapsAny, type LandBox } from './landuse';
@@ -131,6 +131,7 @@ describe('the yards of a hamlet (#222)', () => {
     const low = new Set<string>(LOW);
     const flowers = new Set<string>(FLOWERS);
     let gardens = 0;
+    let shaded = 0;
     for (let seed = 1; seed <= 12; seed++) {
       for (const p of landUseIn(seed, 0, 6000).parcels) {
         if (!p.lot || p.lateral0 > KITCHEN_GARDEN.farM) continue;
@@ -138,6 +139,11 @@ describe('the yards of a hamlet (#222)', () => {
         const beds = yardGround.filter((g) => g.kind === 'bed');
         const crops = yardPlants.filter((t) => t.crop && t.crop !== 'glory' && t.crop !== 'potted');
         if (crops.length > 0) gardens++;
+        // Where a tree leaves no room for a bed's plants, its ground is green instead of bare.
+        for (const b of beds) {
+          if (b.crop && !crops.some((t) => t.x > b.x0 && t.x < b.x1 && t.lateral > b.lateral0 && t.lateral < b.lateral1)) expect(standsIn(b), `bed at ${b.x0}, ${b.lateral0}`).toBe(false);
+          if (b.painted) shaded++;
+        }
         for (const t of crops) {
           const bed = beds.find((b) => t.x > b.x0 && t.x < b.x1 && t.lateral > b.lateral0 && t.lateral < b.lateral1);
           expect(bed, `${t.crop} at ${t.x}, ${t.lateral}`).toBeDefined();
@@ -147,6 +153,7 @@ describe('the yards of a hamlet (#222)', () => {
       }
     }
     expect(gardens).toBeGreaterThan(50);
+    expect(shaded).toBeGreaterThan(5);
   });
 
   it('have a worn way from the gate to the door of every house near the line, over its own yard (#350)', () => {

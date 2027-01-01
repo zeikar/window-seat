@@ -3233,9 +3233,9 @@ export const KITCHEN_GARDEN = { share: [0.9, 0.92], halfM: 0.42, edgeM: 1, openM
 /**
  * Its beds (#350, world/gardens.ts): how deep one is out from the line and how long along it, the trodden path between two
  * bands of them and between two in a band (m); from how wide a path runs through the whole of it (m); the share of beds dug and not
- * yet sown, and of those left to the grass; how far back in a bed a tall crop's row stands (share of its depth), its dark earth seen before it, and how far a low one's ranks lie back over it (share of its depth): flat ones all the way, and those that stand upright less, as they would seem to lean at the window's ends; how much earth is seen before and behind them (m); and how far a row's pictures may be drawn out along it.
+ * yet sown, and of those left to the grass; how far back in a bed a tall crop's row stands (share of its depth), its dark earth seen before it, and how far a low one's ranks lie back over it (share of its depth): flat ones all the way, and those that stand upright less, as they would seem to lean at the window's ends; how much earth is seen before and behind them (m); and how far a row's pictures may be drawn out along it; and how much broader they lie past `KITCHEN_GARDEN.lowM`, and past its `farM`.
  */
-export const GARDEN_BEDS = { depthM: [1.9, 3], lengthM: [2.2, 5.4], pathM: [0.8, 1.2], gapM: [0.55, 0.85], throughM: 7.5, bare: 0.08, left: 0.07, rowAt: 0.62, lies: { greens: 0.65, imo: 0.75, negi: 0.4, aubergine: 0.35, taro: 0.3 }, earthM: [0.3, 0.42], stretch: 1.7 } as const;
+export const GARDEN_BEDS = { depthM: [1.9, 3], lengthM: [2.2, 5.4], pathM: [0.8, 1.2], gapM: [0.55, 0.85], throughM: 7.5, bare: 0.08, left: 0.07, rowAt: 0.62, lies: { greens: 0.65, imo: 0.75, negi: 0.4, aubergine: 0.35, taro: 0.3 }, earthM: [0.3, 0.42], stretch: 1.7, broad: [1.8, 3.4] } as const;
 /**
  * The ground of a yard (#350): the worn way from its gate to the door (m), the share of them with stepping stones in it, the share of houses
  * with a bed of flowers at the wall, how deep and long it is (m), and with pots by the door; and the grass along the feet of the walls:

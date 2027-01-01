@@ -26,14 +26,22 @@ describe('the gardens of a hamlet (#350)', () => {
         expect(b.lateral0, where).toBeGreaterThan(g.lateral0 + KITCHEN_GARDEN.openM - EPS);
         expect(b.lateral1, where).toBeLessThan(g.lateral1 - KITCHEN_GARDEN.openM + EPS);
         // Never one sheet: no bed as long or as deep as a garden of any size.
-        expect(b.x1 - b.x0, where).toBeLessThan(GARDEN_BEDS.lengthM[1] * 2);
-        expect(b.lateral1 - b.lateral0, where).toBeLessThan(GARDEN_BEDS.depthM[1] + 0.31);
+        // (Out where the low ones are only painted on the ground they lie broader, for their two triangles each.)
+        const broad = b.lateral0 < KITCHEN_GARDEN.lowM ? 1 : GARDEN_BEDS.broad[b.lateral0 < KITCHEN_GARDEN.farM ? 0 : 1];
+        expect(b.x1 - b.x0, where).toBeLessThan(GARDEN_BEDS.lengthM[1] * 2 * broad);
+        expect(b.lateral1 - b.lateral0, where).toBeLessThan((GARDEN_BEDS.depthM[1] + 0.31) * broad);
         for (const c of beds.slice(i + 1)) {
           const apart = Math.max(b.x0 - c.x1, c.x0 - b.x1, b.lateral0 - c.lateral1, c.lateral0 - b.lateral1);
           expect(apart, where).toBeGreaterThan(path - EPS);
         }
       }
     }
+  });
+
+  it('are never dug and left without a bed, however little of the lot its yard leaves', () => {
+    const narrow = GARDENS.filter(({ lot }) => lot.garden.x1 - lot.garden.x0 < 4);
+    expect(narrow.length).toBeGreaterThan(5);
+    for (const { seed, p, lot, beds } of GARDENS) expect(beds.length > 0, `lot ${p.id} of ${seed}`).toBe(isDug(seed, p, lot));
   });
 
   it('differ from bed to bed and from garden to garden', () => {

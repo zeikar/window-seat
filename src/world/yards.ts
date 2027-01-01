@@ -278,8 +278,8 @@ function flowers(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: L
     const bed = places.find(free);
     if (bed) {
       taken.push(bed);
-      out.yardGround.push({ kind: 'bed', ...bed, crop: null, tone });
       if (p.lateral0 < KITCHEN_GARDEN.farM) {
+        out.yardGround.push({ kind: 'bed', ...bed, crop: null, tone });
         const { wide, heightM } = YARD_CROPS[crop];
         const n = Math.max(1, Math.round((bed.x1 - bed.x0) / (heightM[0] * wide * 1.15)));
         // No two as broad or as tall, each grown a little way into the next, and a little before or behind it.
@@ -317,7 +317,8 @@ function flowers(seed: number, p: LandParcel, lot: HamletLot, h: House, taken: L
   // To a storehouse's great door too.
   const to = door ?? spotBox(h, { x: 0, z: HOUSE_SHAPES[h.type].depth / 2 + 0.3, halfWidth: 0, halfDepth: 0 });
   const way = yardWay(lot, { x: (to.x0 + to.x1) / 2, lateral: (to.lateral0 + to.lateral1) / 2 }, r(SALT_WAY), parcelShade(seed, p.id));
-  if (way) out.yardGround.push(way);
+  // Past the last plants one is a line of a pixel or two, behind a wall.
+  if (way && Math.min(way.lateral0, way.lateral1) < KITCHEN_GARDEN.farM) out.yardGround.push(way);
 }
 
 /** A row of one crop (world/gardens.ts): as many plants' cards as fill it, each where there is room; whether there was for any. */

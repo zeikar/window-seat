@@ -42,13 +42,16 @@ export const YARD_OUTLINES: Readonly<Record<YardStyle, { readonly up: readonly [
   potted: { up: [0, 0.5, 0.92], half: [0.67, 0.81, 0.74] },
 };
 
+/** How much broader the strokes of the dark at the foot are in a low crop's ranks, which are drawn half as large and more than once: fine ones cost the start of the ride its time (TREE_PAINT_BUDGET_MS) and are not seen. */
+const IN_RANK = 3;
+
 /** What meets the ground: dark growth cut off at the foot, so no light shows under it. */
-function foot(out: Stroke[], half: number, high: number, tone: number, rng: Random): void {
-  const n = Math.max(3, Math.round(half * 26));
-  const long = 0.055;
+function foot(out: Stroke[], half: number, high: number, tone: number, rng: Random, broad = 1): void {
+  const n = Math.max(3, Math.round((half * 26) / broad));
+  const long = 0.055 * broad;
   for (let i = 0; i < n; i++) {
     const x = (((i + 0.5) / n) * 2 - 1) * (half - long * 1.25);
-    for (const y of [0.02, high * 0.5, high]) out.push({ x, y: y + rng.range(-0.01, 0.01), hl: long, hw: 0.04, turn: rng.range(-0.5, 0.5), nx: 0, ny: -0.7, tone, z: -0.95, rooted: true });
+    for (const y of broad > 1 ? [0.5 * high] : [0.02, high * 0.5, high]) out.push({ x, y: y + rng.range(-0.01, 0.01), hl: long, hw: broad > 1 ? 0.5 * high + 0.05 : 0.04, turn: rng.range(-0.5, 0.5) / broad, nx: 0, ny: -0.7, tone, z: -0.95, rooted: true });
   }
 }
 
@@ -63,11 +66,11 @@ function rod(out: Stroke[], [x0, y0]: readonly [number, number], [x1, y1]: reado
 }
 
 /** The dark a row of stalks stands in, `high` up. */
-function gloom(out: Stroke[], half: number, high: number, rng: Random): void {
-  const n = Math.round(half * 20);
+function gloom(out: Stroke[], half: number, high: number, rng: Random, broad = 1): void {
+  const n = Math.round((half * 20) / broad);
   for (let i = 0; i < n; i++) {
-    const x = ((i / (n - 1)) * 2 - 1) * (half - 0.12);
-    for (let y = 0.03; y < high; y += 0.1) out.push({ x: x + rng.range(-0.02, 0.02), y: y + rng.range(-0.02, 0.02), hl: 0.1, hw: 0.05, turn: Math.PI / 2 + rng.range(-0.3, 0.3), nx: 0, ny: -0.5, tone: 0.25 + rng.range(-0.02, 0.04), z: -0.9, rooted: y < 0.1 });
+    const x = ((i / (n - 1)) * 2 - 1) * (half - 0.07 - 0.05 * broad);
+    for (let y = 0.03; y < high; y += broad > 1 ? 0.15 : 0.1) out.push({ x: x + rng.range(-0.02, 0.02), y: y + rng.range(-0.02, 0.02), hl: broad > 1 ? 0.13 : 0.1, hw: 0.05 * broad, turn: Math.PI / 2 + rng.range(-0.3, 0.3), nx: 0, ny: -0.5, tone: 0.25 + rng.range(-0.02, 0.04), z: -0.9, rooted: y < 0.1 });
   }
 }
 
@@ -268,7 +271,7 @@ function plot(rank: (half: number, rng: Random) => TreePlan, of: YardStyle, rows
 function aubergine(half: number, rng: Random): TreePlan {
   const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
-  foot(strokes, half * 0.9, 0.06, 0.24, rng);
+  foot(strokes, half * 0.9, 0.06, 0.24, rng, IN_RANK);
   const n = Math.round(half * 4);
   for (let i = 0; i < n; i++) {
     const x = (((i + 0.5 + rng.range(-0.1, 0.1)) / n) * 2 - 1) * (half - 0.1);
@@ -286,7 +289,7 @@ function aubergine(half: number, rng: Random): TreePlan {
 /** Taro: great leaves on long stalks, each hanging by its middle with its tip down, light on the upper ones and dark under them. */
 function taro(half: number, rng: Random): TreePlan {
   const strokes: Stroke[] = [];
-  gloom(strokes, half * 0.88, 0.4, rng);
+  gloom(strokes, half * 0.88, 0.4, rng, IN_RANK);
   const n = 2 * Math.round(half * 9) + 1;
   for (let i = 0; i < n; i++) {
     const u = ((0.5 + i * 0.618) % 1) * 2 - 1;
@@ -294,11 +297,12 @@ function taro(half: number, rng: Random): TreePlan {
     const long = rng.range(0.15, 0.19);
     const x = clamp(u * (half - 0.12), long - half + 0.02, half - long - 0.02);
     // The far ones high, the near ones lower.
-    const y = clamp(mix(0.78, 0.34, t) + 0.06 * Math.sin(9 * u) + rng.range(-0.05, 0.05), 0.24, 0.79);
+    const y = clamp(mix(0.78, 0.34, t) + 0.06 * Math.sin(9 * u) + rng.range(-0.05, 0.05), 0.24, 0.765);
     const side = u < 0 ? -1 : 1;
     const tone = clamp(mix(0.5, 0.62, rng.next()) - (y < 0.45 ? 0.12 : 0), 0.3, 0.8);
     const z = -0.5 + t;
-    rod(strokes, [x * 0.84, 0], [x, y], 0.013, 0.42, z - 0.01);
+    // The far ones' stalks are behind the near ones' leaves.
+    if (t > 0.4) rod(strokes, [x * 0.84, 0], [x, y], 0.013, 0.42, z - 0.01);
     // Two lobes and the blade between them, tip down and out.
     const down = -Math.PI / 2 + side * rng.range(0.35, 0.8);
     for (const s of [-1, 1]) strokes.push({ x: x + Math.cos(down + s * 0.45) * long * 0.22, y: y + Math.sin(down + s * 0.45) * long * 0.22, hl: long * 0.8, hw: long * 0.42, turn: down + s * 0.22, nx: 0.4 * side + 0.25 * s, ny: 0.45, tone: tone + 0.06 * s, z: z + 0.001 * (s + 1) });
@@ -357,7 +361,7 @@ function glory(rng: Random): TreePlan {
 /** Cabbages and young greens: a row of heads, the outer leaves thrown open round a pale heart. */
 function greens(half: number, rng: Random): TreePlan {
   const strokes: Stroke[] = [];
-  foot(strokes, half * 0.93, 0.08, 0.24, rng);
+  foot(strokes, half * 0.93, 0.08, 0.24, rng, IN_RANK);
   const n = Math.round(half * 2.1);
   for (let i = 0; i < n; i++) {
     const wide = (half * 2) / n;
@@ -366,7 +370,7 @@ function greens(half: number, rng: Random): TreePlan {
     const r = wide * 0.5;
     const z = 0.02 * ((i * 3) % n);
     // The outer leaves, low and dark, first; then a ring of lighter ones, and the heart.
-    for (const [count, long, lift, tone, broad, at] of [[9, 1, 0.02, 0.33, 0.13, 0], [7, 0.84, 0.16, 0.5, 0.14, 0.2], [5, 0.62, 0.34, 0.68, 0.13, 0.4]] as const) {
+    for (const [count, long, lift, tone, broad, at] of [[7, 1, 0.02, 0.33, 0.15, 0], [6, 0.84, 0.16, 0.5, 0.15, 0.2], [4, 0.62, 0.34, 0.68, 0.14, 0.4]] as const) {
       for (let k = 0; k < count; k++) {
         const u = ((k + 0.5) / count) * 2 - 1 + rng.range(-0.06, 0.06);
         const a = Math.PI / 2 - u * 1.35;
@@ -384,34 +388,39 @@ function greens(half: number, rng: Random): TreePlan {
 /** Spring onions: a close rank of upright blades, each bent over a little at its tip. */
 function negi(half: number, rng: Random): TreePlan {
   const strokes: Stroke[] = [];
-  gloom(strokes, half * 0.95, 0.3, rng);
-  const n = Math.round(half * 26);
+  gloom(strokes, half * 0.95, 0.3, rng, IN_RANK);
+  const n = Math.round(half * 15);
   for (let i = 0; i < n; i++) {
     const near = (i * 17) % n / n;
-    const x = (((i + 0.5 + rng.range(-0.4, 0.4)) / n) * 2 - 1) * (half - 0.14);
+    const x = (((i + 0.5 + rng.range(-0.4, 0.4)) / n) * 2 - 1) * (half - 0.17);
     const long = rng.range(0.62, 0.86) * (1 - 0.22 * near);
     const lean = rng.range(-0.2, 0.2);
-    sword(strokes, x, 0.02, long, clamp(lean, -(half - 0.06 + x) / long, (half - 0.06 - x) / long), lean * 1.3, 0.021, 0.34 + 0.16 * near, 0.32, near);
+    sword(strokes, x, 0.02, long, clamp(lean, -(half - 0.06 + x) / long, (half - 0.06 - x) / long), lean * 1.3, 0.03, 0.34 + 0.16 * near, 0.32, near);
   }
   return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
 }
 
 /** Sweet potatoes: their runners in a dark mat over the ridge, heart-shaped leaves lit one by one on it. */
 function imo(half: number, rng: Random): TreePlan {
+  const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
-  foot(strokes, half * 0.94, 0.14, 0.24, rng);
-  const n = Math.round(half * 38);
+  foot(strokes, half * 0.94, 0.12, 0.24, rng, IN_RANK);
+  // The mat, in masses of leaves, its top uneven.
+  const n = Math.round(half * 3.3);
   for (let i = 0; i < n; i++) {
-    const t = i / n;
-    const u = rng.range(-1, 1);
-    const swell = 0.78 + 0.1 * Math.sin(5.3 * u + 1) + 0.06 * Math.sin(13 * u);
-    const x = u * (half - 0.15);
-    const y = clamp(mix(swell, 0.14, t) + rng.range(-0.08, 0.05), 0.1, 0.86) * (1 - 0.35 * clamp((Math.abs(u) - 0.8) / 0.2));
-    const r = rng.range(0.085, 0.12);
-    const about = -Math.PI / 2 + rng.range(-0.9, 0.9);
-    for (const s of [-1, 1]) strokes.push({ x: x + s * r * 0.34, y: Math.max(y, r), hl: r, hw: r * 0.62, turn: about + s * 0.35, nx: 0.35 * s + 0.2 * u, ny: 0.2 + 0.5 * y, tone: clamp(0.3 + 0.42 * y + 0.07 * s + rng.range(-0.1, 0.1), 0.24, 0.85), z: t + 0.002 * s });
+    const u = ((i + 0.5) / n) * 2 - 1;
+    const end = 1 - 0.3 * clamp((Math.abs(u) - 0.75) / 0.25);
+    for (const [v, deep] of [[0.3, 0.75], [0.56 + 0.07 * Math.sin(5.3 * u + 1), 0.25]] as const) clumps.push({ x: clamp(u * half + rng.range(-0.05, 0.05), 0.26 - half, half - 0.26), y: v * end, z: -0.4 + v, rx: 0.24, ry: 0.19, deep, leaf: 0.07, hang: 0, tone: rng.range(-0.05, 0.05) });
   }
-  return { clumps: [], limbs: [], strokes, crown: { x: 0, y: 0.4, rx: half, ry: 0.5 } };
+  const lit = Math.round(half * 8);
+  for (let i = 0; i < lit; i++) {
+    const u = (((i * 0.618) % 1) * 2 - 1);
+    const y = rng.range(0.2, 0.74) * (1 - 0.3 * clamp((Math.abs(u) - 0.75) / 0.25));
+    const r = rng.range(0.1, 0.135);
+    const about = -Math.PI / 2 + rng.range(-0.9, 0.9);
+    for (const s of [-1, 1]) strokes.push({ x: u * (half - 0.17) + s * r * 0.34, y: Math.max(y, r), hl: r, hw: r * 0.62, turn: about + s * 0.35, nx: 0.35 * s + 0.2 * u, ny: 0.2 + 0.5 * y, tone: clamp(0.34 + 0.4 * y + 0.07 * s + rng.range(-0.1, 0.1), 0.24, 0.85), z: 1 + 0.01 * i + 0.002 * s });
+  }
+  return { clumps, limbs: [], strokes, crown: { x: 0, y: 0.4, rx: half, ry: 0.5 } };
 }
 
 /** A garden's hydrangea: a low broad bush, its leaves down to the ground on all sides so that two run together, and great heads of blossom over it, each lit on its own. */
@@ -420,11 +429,11 @@ function ajisai(rng: Random): TreePlan {
   const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
   // Grass has come up about its foot, so that it stands on no line.
-  for (let i = 0; i < 26; i++) sword(strokes, ((i + rng.range(0.1, 0.9)) / 13 - 1) * (half - 0.1), 0.01, rng.range(0.1, 0.2), rng.range(-0.5, 0.5), rng.range(-0.3, 0.3), 0.017, 0.4, 0.3, 0.5 + 0.01 * i);
+  for (let i = 0; i < 18; i++) sword(strokes, ((i + rng.range(0.1, 0.9)) / 9 - 1) * (half - 0.1), 0.01, rng.range(0.1, 0.2), rng.range(-0.5, 0.5), rng.range(-0.3, 0.3), 0.017, 0.4, 0.3, 0.5 + 0.01 * i);
   for (const [u, v, r, deep, z] of [[-0.56, 0.36, 0.21, 0.75, -0.4], [0.58, 0.34, 0.2, 0.75, -0.4], [-0.15, 0.62, 0.25, 0.55, -0.35], [0.3, 0.6, 0.23, 0.6, -0.3], [-0.74, 0.17, 0.15, 0.4, 0], [0.76, 0.16, 0.14, 0.4, 0], [-0.3, 0.3, 0.23, 0.45, 0.05], [0.28, 0.28, 0.23, 0.45, 0.1], [0, 0.13, 0.18, 0.6, 0.2], [-0.5, 0.12, 0.15, 0.6, 0.2], [0.5, 0.11, 0.15, 0.6, 0.2]] as const) {
     clumps.push({ x: clamp(u * half, r * 1.05 - half, half - r * 1.05), y: v, z, rx: r, ry: r * 0.78, deep, leaf: 0.055, hang: 0, tone: rng.range(-0.03, 0.03) });
   }
-  const heads: readonly (readonly [u: number, v: number, r: number])[] = [[-0.2, 0.8, 0.13], [0.26, 0.76, 0.14], [-0.5, 0.64, 0.12], [0.56, 0.54, 0.12], [0.02, 0.55, 0.15], [-0.34, 0.42, 0.12], [0.38, 0.4, 0.13], [-0.74, 0.34, 0.1], [0.76, 0.28, 0.1], [0.06, 0.28, 0.1]];
+  const heads: readonly (readonly [u: number, v: number, r: number])[] = [[-0.2, 0.785, 0.13], [0.26, 0.755, 0.14], [-0.5, 0.64, 0.12], [0.56, 0.54, 0.12], [0.02, 0.55, 0.15], [-0.34, 0.42, 0.12], [0.38, 0.4, 0.13], [-0.74, 0.34, 0.1], [0.76, 0.28, 0.1], [0.06, 0.28, 0.1]];
   heads.forEach(([u, v, r], i) => {
     const x = u * half + rng.range(-0.02, 0.02);
     const y = v + rng.range(-0.02, 0.02);

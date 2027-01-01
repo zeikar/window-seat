@@ -22,6 +22,10 @@ function panel(w: HouseWriter, part: typeof FACE | typeof FITTING, points: reado
 
 const round = (x: number, y: number, r: number, n = 8): P2[] => Array.from({ length: n }, (_, k) => [x + Math.cos(((k + 0.5) / n) * 2 * Math.PI) * r, y + Math.sin(((k + 0.5) / n) * 2 * Math.PI) * r] as const);
 
+/** From how far out (m from the track) a round thing has six sides instead of eight: a water butt is ten pixels wide there. */
+const SIX_SIDED_M = 42;
+const sides = (t: YardThing): 6 | 8 => (t.lateral < SIX_SIDED_M ? 8 : 6);
+
 /** Wheels on both sides, their hubs pale. */
 function wheels(w: HouseWriter, axles: readonly number[], half: number): void {
   for (const s of [-1, 1]) {
@@ -100,7 +104,12 @@ const SHEDS = ['aircon', 'tin', 'mortar'] as const satisfies readonly HousePaint
 function shed(w: HouseWriter, { look }: YardThing): void {
   const { length, width, height } = YARD_THINGS.shed;
   const [x, z] = [length / 2 - 0.05, width / 2 - 0.05];
-  w.box(SOLID, -x, x, 0.1, height - 0.1, -z, z, SHEDS[Math.floor(look * SHEDS.length)]!);
+  // Its walls alone: its top is under the roof, and the sun's shadow maps would draw it twice more.
+  const paint = SHEDS[Math.floor(look * SHEDS.length)]!;
+  for (const s of [-1, 1]) {
+    w.plain(SOLID, [[-x, 0.1, s * z], [x, 0.1, s * z], [x, height - 0.1, s * z], [-x, height - 0.1, s * z]], paint, [0, 0, s]);
+    w.plain(SOLID, [[s * x, 0.1, -z], [s * x, 0.1, z], [s * x, height - 0.1, z], [s * x, height - 0.1, -z]], paint, [s, 0, 0]);
+  }
   w.box(SOLID, -x - 0.05, x + 0.05, height - 0.1, height, -z - 0.05, z + 0.05, 'gutterGrey');
   // The gap between its doors, their rail, and the dark under it.
   for (const [x0, x1, y0, y1] of [[-0.03, 0.03, 0.2, height - 0.2], [-x + 0.06, -x + 0.12, 0.2, height - 0.2], [x - 0.12, x - 0.06, 0.2, height - 0.2], [-x, x, height - 0.24, height - 0.18], [-x, x, 0, 0.12]] as const) {
@@ -126,14 +135,16 @@ function poles(w: HouseWriter, { look }: YardThing): void {
 const FRAMES = ['tin', 'capTinRed', 'steel', 'capTinBlue'] as const satisfies readonly HousePaint[];
 
 /** A bicycle on its stand, with a basket: two dark rings and a few lines. */
-function bicycle(w: HouseWriter, { look }: YardThing): void {
+function bicycle(w: HouseWriter, t: YardThing): void {
+  const { look } = t;
+  const n = sides(t);
   const paint = FRAMES[Math.floor(look * FRAMES.length)]!;
   const [back, front, r] = [-0.53, 0.53, 0.33];
   for (const s of [-1, 1]) {
     for (const x of [back, front]) {
-      const outer = round(x, r, r);
-      const inner = round(x, r, r - 0.06);
-      for (let k = 0; k < 8; k++) panel(w, FITTING, [outer[k]!, outer[(k + 1) % 8]!, inner[(k + 1) % 8]!, inner[k]!], 0, s, 'solar');
+      const outer = round(x, r, r, n);
+      const inner = round(x, r, r - 0.06, n);
+      for (let k = 0; k < n; k++) panel(w, FITTING, [outer[k]!, outer[(k + 1) % n]!, inner[(k + 1) % n]!, inner[k]!], 0, s, 'solar');
     }
     const line = ([x0, y0]: P2, [x1, y1]: P2, thick: number, colour: HousePaint): void => {
       const run = Math.hypot(x1 - x0, y1 - y0);
@@ -154,17 +165,19 @@ function bicycle(w: HouseWriter, { look }: YardThing): void {
   w.box(FITTING, 0.42, 0.74, 0.7, 0.94, -0.16, 0.16, 'steel');
 }
 
-/** A water butt, eight-sided, with its lid. */
-function butt(w: HouseWriter, { look }: YardThing): void {
+/** A water butt, eight-sided, or six far out, with its lid. */
+function butt(w: HouseWriter, t: YardThing): void {
+  const { look } = t;
+  const n = sides(t);
   const { length, height } = YARD_THINGS.butt;
-  const ring = round(0, 0, length / 2);
+  const ring = round(0, 0, length / 2, n);
   const paint: HousePaint = look < 0.6 ? 'capTinBlue' : 'gas';
-  for (let k = 0; k < 8; k++) {
-    const [p, q] = [ring[k]!, ring[(k + 1) % 8]!];
+  for (let k = 0; k < n; k++) {
+    const [p, q] = [ring[k]!, ring[(k + 1) % n]!];
     const facing: P3 = [p[0] + q[0], 0, p[1] + q[1]];
     w.plain(SOLID, [[p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], height, q[1]], [p[0], height, p[1]]], paint, facing);
   }
-  for (const [i, j, k, l] of [[0, 1, 2, 3], [0, 3, 4, 7], [4, 5, 6, 7]] as const) w.plain(SOLID, [i, j, k, l].map((n) => [ring[n]![0], height, ring[n]![1]] as const), 'steel', [0, 1, 0]);
+  for (const lid of n === 8 ? [[0, 1, 2, 3], [0, 3, 4, 7], [4, 5, 6, 7]] : [[0, 1, 2, 3], [0, 3, 4, 5]]) w.plain(SOLID, lid.map((i) => [ring[i]![0], height, ring[i]![1]] as const), 'steel', [0, 1, 0]);
 }
 
 /** How each thing is written. */

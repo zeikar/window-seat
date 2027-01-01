@@ -145,6 +145,9 @@ describe('the painted trees (#136)', () => {
     const tall = crops.find((t) => t.crop === 'tomato')!;
     expect(tall.deep).toBeUndefined();
     expect(of(tall)[1]).toBeLessThan(0.9);
+    // In the sun's shadow too: the line stands in the part all its programs share.
+    const { card, depth } = createTreeCardMaterials(createLook(GOLDEN_HOUR), { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 });
+    for (const m of [card, depth]) expect(m.vertexShader).toMatch(/\n {2}if \(plant >= 0 && c\.y > 0\.9\) local\.z \+= c\.x \* at\.y;\n/);
   });
 
   it('cast a lone tree’s shadow as wide as its crown and from its foot at a low sun, and as painted at any other hour (#313)', () => {

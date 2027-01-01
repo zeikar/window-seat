@@ -60,10 +60,18 @@ const TONES: Readonly<Partial<Record<YardCrop, number>>> = { greens: 0.95, imo: 
 
 const between = ([a, b]: readonly [number, number], r: number): number => a + (b - a) * r;
 
+/** The shortest bed there is (m), in the narrow strip of garden beside some yards: the least of GARDEN_BEDS' lengths has no room there, and the strip would lie bare. */
+const SHORTEST_M = 1.9;
+/** And the shallowest (m), in front of a yard that leaves little behind it. */
+const SHALLOWEST_M = 1.1;
+/** How much farther in from its front edge a garden's first bed may begin (m). */
+const FRONT_M = 0.4;
+
 /** Whether a lot's garden is dug, or grass. */
 export function isDug(seed: number, p: LandParcel, lot: HamletLot): boolean {
   const g = lot.garden;
-  if (g.lateral0 >= KITCHEN_GARDEN.dugM || g.x1 - g.x0 < 2.6 || g.lateral1 - g.lateral0 < 2.6) return false;
+  // Where there is no room for a bed it is grass too.
+  if (g.lateral0 >= KITCHEN_GARDEN.dugM || g.x1 - g.x0 < SHORTEST_M + KITCHEN_GARDEN.edgeM + KITCHEN_GARDEN.openM || g.lateral1 - g.lateral0 < SHALLOWEST_M + KITCHEN_GARDEN.edgeM + KITCHEN_GARDEN.openM + FRONT_M) return false;
   // Most are, whoever lives there: in a fading hamlet fewer.
   return hash01(seed, p.id, SALT_DUG) < KITCHEN_GARDEN.share[lot.built ? 0 : 1]! * (0.4 + 0.6 * Math.min(lotCharacter(seed, p.id).rows, 1));
 }
@@ -72,7 +80,7 @@ export function isDug(seed: number, p: LandParcel, lot: HamletLot): boolean {
 export function gardenBeds(seed: number, p: LandParcel, lot: HamletLot, taken: readonly LandBox[]): GardenBed[] {
   if (!isDug(seed, p, lot)) return [];
   const { edgeM, openM, sunflowers } = KITCHEN_GARDEN;
-  const { depthM, lengthM, pathM, gapM, throughM, bare, left } = GARDEN_BEDS;
+  const { depthM, lengthM, pathM, gapM, throughM, bare, left, broad } = GARDEN_BEDS;
   const band = (k: number): number => hash01(seed, p.id, SALT_BAND + k);
   const g = lot.garden;
   // In from the lot's walls and hedges; less from its own yard, where there is none.
@@ -80,17 +88,20 @@ export function gardenBeds(seed: number, p: LandParcel, lot: HamletLot, taken: r
   const x0 = g.x0 + inset(g.x0, p.x0);
   const x1 = g.x1 - inset(g.x1, p.x1);
   const l1 = g.lateral1 - inset(g.lateral1, p.lateral1);
-  const from = g.lateral0 + inset(g.lateral0, p.lateral0) + 0.4 * band(0);
-  if (x1 - x0 < lengthM[0]) return [];
+  const from = g.lateral0 + inset(g.lateral0, p.lateral0) + FRONT_M * band(0);
+  if (x1 - x0 < SHORTEST_M) return [];
+  // Farther out they lie broader: a bed there is a few pixels deep, and each is two triangles.
+  const broader = (l: number): number => (l < KITCHEN_GARDEN.lowM ? 1 : l < KITCHEN_GARDEN.farM ? broad[0] : broad[1]);
   const bands: [number, number][] = [];
-  for (let l = from, k = 1; l1 - l >= 1.1; k++) {
-    const depth = between(depthM, band(4 * k));
+  for (let l = from, k = 1; l1 - l >= SHALLOWEST_M; k++) {
+    const by = broader(l);
+    const depth = by * between(depthM, band(4 * k));
     // The last takes what is left, unless that is too little for one.
-    const end = l1 - l - depth < depthM[0] + pathM[0] ? Math.min(l1, l + depthM[1] + 0.3) : l + depth;
+    const end = l1 - l - depth < by * (depthM[0] + pathM[0]) ? Math.min(l1, l + by * (depthM[1] + 0.3)) : l + depth;
     bands.push([l, end]);
-    l = end + between(pathM, band(4 * k + 1));
+    l = end + by * between(pathM, band(4 * k + 1));
   }
-  // The path through it from front to back.
+  // The path through it from front to back, as far out as one is seen.
   const wide = x1 - x0;
   const mid = x0 + wide * (0.34 + 0.32 * band(1));
   const spans: readonly (readonly [number, number])[] = wide > throughM ? [[x0, mid - pathM[0] / 2], [mid + pathM[0] / 2, x1]] : [[x0, x1]];
@@ -106,9 +117,9 @@ export function gardenBeds(seed: number, p: LandParcel, lot: HamletLot, taken: r
     return of[at]!;
   };
   bands.forEach(([a, b], k) => {
-    for (const [s0, s1] of spans) {
+    for (const [s0, s1] of a < KITCHEN_GARDEN.lowM ? spans : [[x0, x1] as const]) {
       const long = s1 - s0;
-      const want = between(lengthM, band(4 * k + 2));
+      const want = broader(a) * between(lengthM, band(4 * k + 2));
       const count = Math.max(1, Math.min(Math.round(long / want), Math.floor((long + gapM[0]) / (lengthM[0] + gapM[0]))));
       const gap = between(gapM, band(4 * k + 3));
       // Cut unevenly: each has its own share of the length.
@@ -122,7 +133,7 @@ export function gardenBeds(seed: number, p: LandParcel, lot: HamletLot, taken: r
         const box: LandBox = { x0: at, x1: at + width, lateral0: a + 0.16 * r(1), lateral1: b - 0.28 * r(2) };
         at += width + gap;
         n++;
-        if (r(3) < left || overlapsAny(taken, box.x0 - 0.2, box.x1 + 0.2, box.lateral0 - 0.2, box.lateral1 + 0.2)) continue;
+        if ((out.length > 0 && r(3) < left) || overlapsAny(taken, box.x0 - 0.2, box.x1 + 0.2, box.lateral0 - 0.2, box.lateral1 + 0.2)) continue;
         const back = k >= tall;
         const crop: YardCrop | null = r(4) < bare ? null : back ? (k === bands.length - 1 && r(6) < sunflowers ? 'himawari' : pickOf(TALL, r(5))) : pickOf(LOW, r(5));
         last = crop;
