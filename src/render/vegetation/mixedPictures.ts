@@ -143,11 +143,11 @@ export function sapling(variant: number, rng: Random): TreePlan {
 /** The edge's tall trees: trunk and forks (each from a point to a point, and how thick), and where its crown's boughs hang their leaves, the highest first and the lowest over the line, no two as large. */
 const OAKS: readonly { readonly limbs: readonly (readonly [x0: number, y0: number, x1: number, y1: number, w0: number, w1: number, bow: number])[]; readonly sprays: readonly Spot[] }[] = [
   {
-    limbs: [[0, 0.008, 0.005, 0.27, 0.031, 0.024, 0.008], [0, 0.25, -0.17, 0.55, 0.019, 0.009, -0.03], [0.004, 0.25, 0.03, 0.6, 0.02, 0.01, 0.012], [0.01, 0.27, 0.21, 0.52, 0.015, 0.007, 0.035], [-0.1, 0.42, -0.32, 0.58, 0.009, 0.004, -0.02], [0.14, 0.43, 0.34, 0.6, 0.008, 0.003, 0.02]],
+    limbs: [[0, 0.008, 0.005, 0.27, 0.031, 0.024, 0.008], [0, 0.25, -0.17, 0.55, 0.019, 0.009, -0.03], [0.004, 0.25, 0.03, 0.6, 0.02, 0.01, 0.012], [0.01, 0.27, 0.21, 0.52, 0.015, 0.007, 0.035], [-0.124, 0.42, -0.31, 0.56, 0.008, 0.004, -0.02], [0.168, 0.43, 0.34, 0.58, 0.007, 0.003, 0.015]],
     sprays: [[0.03, 0.9, 0.15], [-0.19, 0.83, 0.17], [0.24, 0.79, 0.16], [0.02, 0.73, 0.2], [-0.33, 0.67, 0.13], [0.34, 0.62, 0.14], [-0.13, 0.57, 0.17], [0.16, 0.53, 0.13], [-0.34, 0.47, 0.12], [0.35, 0.43, 0.1]],
   },
   {
-    limbs: [[0, 0.008, -0.01, 0.33, 0.028, 0.021, -0.01], [-0.008, 0.31, 0.15, 0.62, 0.017, 0.008, 0.02], [-0.01, 0.32, -0.09, 0.66, 0.016, 0.008, -0.015], [-0.006, 0.24, -0.25, 0.49, 0.013, 0.006, -0.03], [0.07, 0.46, 0.33, 0.6, 0.009, 0.004, 0.025]],
+    limbs: [[0, 0.008, -0.01, 0.33, 0.028, 0.021, -0.01], [-0.008, 0.31, 0.15, 0.62, 0.017, 0.008, 0.02], [-0.01, 0.32, -0.09, 0.66, 0.016, 0.008, -0.015], [-0.006, 0.24, -0.25, 0.49, 0.013, 0.006, -0.03], [0.088, 0.46, 0.33, 0.58, 0.008, 0.004, 0.02]],
     sprays: [[-0.06, 0.91, 0.14], [0.17, 0.85, 0.18], [-0.24, 0.79, 0.17], [0.35, 0.69, 0.12], [0.06, 0.7, 0.2], [-0.34, 0.62, 0.14], [0.24, 0.57, 0.16], [-0.1, 0.56, 0.13], [-0.32, 0.44, 0.13], [0.34, 0.45, 0.11]],
   },
 ];
@@ -159,7 +159,7 @@ export function oak(variant: number, rng: Random): TreePlan {
   const strokes: Stroke[] = [];
   const { limbs: lines, sprays: spots } = OAKS[variant % OAKS.length]!;
   // Each fork ends within leaves of its own.
-  lines.slice(1).forEach(([, , x, y], i) => spray(clumps, x + rng.range(-0.02, 0.02), y + 0.01, rng.range(0.085, 0.11), -0.02 + 0.001 * i, half, rng, 0.45, 0.6));
+  lines.slice(1).forEach(([, , x, y], i) => spray(clumps, x + rng.range(-0.01, 0.01), y - 0.005, rng.range(0.095, 0.115), -0.02 + 0.001 * i, half, rng, 0.45, 0.8));
   const limbs: Limb[] = lines.map(([x0, y0, x1, y1, w0, w1, bow], i) => ({ x0, y0, w0, x1, y1, w1: i ? w1 * 0.4 : w1, bow, z: -0.3, dim: 0.2 }));
   // Its roots, spread, and the bark's own lights along the trunk.
   for (const [u, up] of [[-0.055, 0.07], [0.05, 0.08], [0.022, 0.055]] as const) limbs.push({ x0: u, y0: 0.011, w0: 0.009, x1: 0, y1: up, w1: 0.027, bow: 0, z: -0.31, dim: 0.2 });
@@ -173,10 +173,10 @@ export function oak(variant: number, rng: Random): TreePlan {
     const near = Math.exp(-(((y - middle) / 0.045) ** 2));
     strokes.push({ x: (kx * y) / 0.3 + side * (0.017 - 0.012 * near * rng.next()), y, hl: rng.range(0.012, 0.03), hw: mix(0.0015, 0.0045, near), turn: Math.PI / 2 + rng.range(-0.1, 0.1), nx: side * 0.35, ny: rng.range(0.36, 0.56), tone: 0.06, z: -0.285 });
   }
-  const [fx, fy, tx, ty] = lines[side > 0 ? 3 : 1]!;
+  const [fx, fy, tx, ty, , , bend] = lines[side > 0 ? 3 : 1]!;
   for (let i = 0; i < 5; i++) {
     const t = rng.range(0.2, 0.6);
-    strokes.push({ x: mix(fx, tx, t), y: mix(fy, ty, t) + 0.006, hl: rng.range(0.012, 0.026), hw: 0.0025, turn: Math.atan2(ty - fy, tx - fx), nx: side * 0.2, ny: rng.range(0.36, 0.56), tone: 0.06, z: -0.285 });
+    strokes.push({ x: mix(fx, tx, t) + bend * Math.sin(t * Math.PI), y: mix(fy, ty, t) + 0.005, hl: rng.range(0.012, 0.026), hw: 0.0025, turn: Math.atan2(ty - fy, tx - fx + bend * Math.PI * Math.cos(t * Math.PI)), nx: side * 0.2, ny: rng.range(0.36, 0.56), tone: 0.06, z: -0.285 });
   }
   // The crown's inside, dark, with the wood to be seen through it here and there.
   spots.forEach(([x, y, r], i) => {
