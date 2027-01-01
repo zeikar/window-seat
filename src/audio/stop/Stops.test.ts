@@ -269,7 +269,7 @@ describe('the sounds of a stop, against the ride', () => {
     expect(begun(stood).shut).toBeCloseTo(STATION_DWELL_S - 2.95, 1);
   });
 
-  it('are made anew when another hour comes on the way, but never once the train brakes', () => {
+  it('are made anew when another hour comes on the way, and while the train brakes (#346)', () => {
     const { ride, run, seconds, outside, requests, heard, wrong } = aboard();
     run(() => ride.state === 'RUNNING');
     const { station } = requests.at(-1)!;
@@ -279,15 +279,91 @@ describe('the sounds of a stop, against the ride', () => {
     seconds(5);
     expect(requests.filter((r) => r.station === station).map((r) => r.hour)).toEqual(['day', 'golden']);
     run(() => ride.state === 'BRAKING');
-    const before = requests.length;
+    started.length = 0;
     outside.hour = 'dusk';
     run(() => ride.state === 'STOPPED');
+    expect(requests.at(-1)).toMatchObject({ station, hour: 'dusk', opening: false });
+    const before = requests.length;
     seconds(3);
     expect(requests).toHaveLength(before);
+    // The dusk was there before the train stood: nothing of the golden hour is laid out.
+    expect(started.filter((s) => s.name === 'outside')).toHaveLength(1);
     expect(heard()).toContain('outside');
     run(() => ride.state === 'RUNNING');
     expect(requests.at(-1)!.hour).toBe('dusk');
     expect(wrong).toEqual([]);
+  });
+
+  it('change only the insects over when another hour comes while the train stands, and cut and repeat nothing (#346)', () => {
+    // Asked for in the stand, or already while it braked and made late; over the melody, and over the shutting doors.
+    for (const [from, asks, comes] of [['BRAKING', 0, 5], ['STOPPED', 4, 1], ['STOPPED', 14, 1.5]] as const) {
+      const { ride, run, seconds, outside, requests, waiting, heard, wrong } = aboard({ late: true });
+      const hand = (): void => { while (waiting.length > 0) waiting.shift()!(); };
+      run(() => ride.state === 'RUNNING' && hasMelody(SEED, requests.at(-1)!.station));
+      hand();
+      run(() => ride.state === 'BRAKING');
+      started.length = 0;
+      run(() => ride.state === from);
+      seconds(asks);
+      outside.hour = 'night';
+      run(() => ride.state === 'STOPPED');
+      seconds(comes);
+      expect(requests.at(-1)!.hour).toBe('night');
+      expect(started.map((s) => s.name)).toEqual(['open', 'melody', 'whistle', 'chime', 'shut', 'outside']);
+      const before = [...started];
+      const ends = before.map((s) => s.until);
+      const at = clock.currentTime;
+      hand();
+      // The new loop alone is begun, from nothing, and where the old one is in its round.
+      const now = started.filter((s) => !before.includes(s));
+      expect(now.map((s) => s.name)).toEqual(['outside']);
+      expect(now[0]!.from).toBe(at);
+      for (const [i, s] of before.entries()) {
+        if (s.loop) {
+          expect(s.until).toBeLessThan(at + 4);
+          const rounds = (now[0]!.offset - s.offset - (at - s.from)) / SECONDS.outside;
+          expect(rounds).toBeCloseTo(Math.round(rounds), 6);
+        } else expect(s.until).toBe(ends[i]);
+      }
+      run(() => ride.state === 'DEPARTING');
+      for (const s of started) if (!s.loop) expect(s.until).toBeLessThan(clock.currentTime);
+      expect(started.filter((s) => s.loop && s.until === Infinity)).toEqual([]);
+      seconds(5);
+      expect(heard()).toEqual([]);
+      expect(wrong).toEqual([]);
+    }
+  });
+
+  it('change the insects over smoothly, one hour after another, and leave none behind a pause (#346)', () => {
+    started.length = 0;
+    clock.currentTime = 100;
+    const sound = new StopSound(clock as unknown as BaseAudioContext, new FakeNode() as unknown as AudioNode);
+    const stop = { dwell: STATION_DWELL_S, opening: false, melody: true };
+    const request: StopRequest = { seed: SEED, station: 3, stop: 9000, doors: 'right', hour: 'day', opening: false };
+    sound.station(stop, sounds(request));
+    const at = (gone: number, paused = false): void => {
+      clock.currentTime = 100 + gone;
+      sound.frame({ state: 'STOPPED', dwellRemaining: STATION_DWELL_S - gone, paused });
+    };
+    const fades = (): [string, number, number][][] => (sound as unknown as { playing: { source: FakeSource; fade: FakeNode }[] }).playing.filter((p) => p.source.loop).map((p) => p.fade.gain.told);
+    at(0);
+    at(5);
+    const { outside } = sound as unknown as { outside: FakeNode };
+    const doors = outside.gain.told.length;
+    sound.station(stop, sounds(request));
+    sound.station(stop, sounds(request));
+    // The first goes; the second came and goes; the third comes. None without a glide, and the doors' course untouched.
+    expect(fades().map((told) => told.map(([how, to]) => `${how} ${to}`))).toEqual([['target 0', 'target 0'], ['target 1', 'target 0'], ['target 1']]);
+    for (const [, , when] of fades().flat()) expect(when).toBe(105);
+    expect(outside.gain.told).toHaveLength(doors);
+    at(5.1, true);
+    expect(started.filter((s) => s.until > 105.1 + 0.12)).toEqual([]);
+    // Another hour comes in the pause: it is laid out when the ride goes on.
+    started.length = 0;
+    sound.station(stop, sounds(request));
+    expect(started).toEqual([]);
+    at(5.1);
+    expect(started.filter((s) => s.loop)).toHaveLength(1);
   });
 
   it('have no melody where a train runs through (#184), and nothing that changes while the train stands starts or cuts one', () => {

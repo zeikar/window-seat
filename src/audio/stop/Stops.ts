@@ -73,9 +73,10 @@ export class Stops {
     // Left, run through, or the ride was put elsewhere.
     if (station === null || station.stop <= past || distance < this.at) {
       this.options.sound.station(null, null);
+      this.settled = false;
       this.order(this.options.stationAfter(past));
-    } else if (state === 'RUNNING' && this.options.hour() !== this.hour) {
-      // Another hour has come on the way: what sings there is made anew, in good time before the brakes.
+    } else if (this.options.hour() !== this.hour) {
+      // Another hour has come: what sings there is made anew. Until it is, and where the train stands already, the old one's are heard.
       this.order(station);
     }
     this.at = distance;
@@ -96,7 +97,6 @@ export class Stops {
     const { seed, opensAt, sound, maker } = this.options;
     const nth = ++this.nth;
     this.station = station;
-    this.settled = false;
     this.hour = this.options.hour();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };

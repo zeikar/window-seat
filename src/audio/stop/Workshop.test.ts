@@ -24,14 +24,29 @@ describe('the workshop', () => {
     workshop.make(request(1), first);
     workshop.make(request(2), second);
     expect(hired).toHaveLength(1);
-    const [a, b] = hired[0]!.jobs;
-    expect(b!.request.station).toBe(2);
-    hand(0, a!.nth);
+    const { jobs } = hired[0]!;
+    hand(0, jobs[0]!.nth);
     expect(first).not.toHaveBeenCalled();
     expect(second).not.toHaveBeenCalled();
+    const b = jobs[1];
+    expect(b!.request.station).toBe(2);
     hand(0, b!.nth);
     hand(0, b!.nth);
     expect(second).toHaveBeenCalledExactlyOnceWith(sounds);
+  });
+
+  it('makes none of those a rider went past: the last waits only for the one in hand (#346)', () => {
+    const { workshop, hired, hand } = shop();
+    const done = vi.fn();
+    for (let station = 1; station <= 5; station++) workshop.make(request(station), done);
+    const { jobs } = hired[0]!;
+    expect(jobs.map((job) => job.request.station)).toEqual([1]);
+    hand(0, jobs[0]!.nth);
+    expect(jobs.map((job) => job.request.station)).toEqual([1, 5]);
+    hand(0, jobs[1]!.nth);
+    expect(done).toHaveBeenCalledOnce();
+    workshop.make(request(6), done);
+    expect(jobs.at(-1)!.request.station).toBe(6);
   });
 
   it('lets a worker that broke go, and hires another for the next stop', () => {

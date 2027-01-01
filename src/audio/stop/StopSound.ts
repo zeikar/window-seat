@@ -19,6 +19,8 @@ const OPEN_HZ = 14000;
 const CUT = 0.012;
 /** The sky closes over: the insects outside fall silent this smoothly (a time constant, s). */
 const HUSH = 0.1;
+/** Another hour comes while the train stands: its insects come up, and the last one's go, this smoothly (a time constant, s). */
+const TURN = 0.4;
 /** The sound may be this far from the ride (s) before it is put right. */
 const APART = 0.15;
 
@@ -60,9 +62,13 @@ export class StopSound {
     this.doorway.connect(this.outside).connect(this.out).connect(into);
   }
 
-  /** What the station the train comes to, or stands at, sounds like; null while it is not made yet. */
+  /**
+   * What the station the train comes to, or stands at, sounds like; null while it is not made yet. Given again while that
+   * station is heard, it is the same in another hour: what goes on outside changes over, and all else is left as it is.
+   */
   station(stop: Stop | null, sounds: StopSounds | null): void {
-    this.leave();
+    const again = stop !== null && sounds !== null && !Number.isNaN(this.stood);
+    if (!again) this.leave();
     this.buffers.clear();
     this.scene = null;
     if (stop === null || sounds === null) return;
@@ -74,6 +80,7 @@ export class StopSound {
       buffer.copyToChannel(right, 1);
       this.buffers.set(part, buffer);
     }
+    if (again) this.turn();
   }
 
   /** A frame of the ride. Allocates nothing but as the train comes to stand. */
@@ -131,10 +138,7 @@ export class StopSound {
       // The melody and the whistle are out there; the doors and their chime are in here.
       if (sound && (part !== 'melody' || this.melody)) this.play(sound, at - gone, part === 'melody' || part === 'whistle' ? doorway : this.out);
     }
-    for (const [name, into] of [['outside', this.fair], ['overcast', this.grey]] as const) {
-      const beyond = buffers.get(name);
-      if (beyond) this.play(beyond, -(gone % beyond.duration), into, true);
-    }
+    this.layOutside(gone);
 
     const level = (doors: number): number => SHUT_OUT.level * (1 / SHUT_OUT.level) ** doors;
     const hz = (doors: number): number => SHUT_OUT.hz * (OPEN_HZ / SHUT_OUT.hz) ** doors;
@@ -156,14 +160,33 @@ export class StopSound {
     }
   }
 
-  /** Plays a sound `ahead` seconds from now, or from the middle where that is past. */
-  private play(buffer: AudioBuffer, ahead: number, into: AudioNode, loop = false): void {
+  /** What goes on and on outside, `gone` seconds into the stop; it comes up over `up` (a time constant, s), at once by default. */
+  private layOutside(gone: number, up = 0): void {
+    for (const [name, into] of [['outside', this.fair], ['overcast', this.grey]] as const) {
+      const beyond = this.buffers.get(name);
+      if (beyond) this.play(beyond, -(gone % beyond.duration), into, true, up);
+    }
+  }
+
+  /** What goes on outside gives way to the new hour's. The doors' own course, and what is played once, go on. */
+  private turn(): void {
+    const now = this.context.currentTime;
+    for (const { source, fade } of this.playing) {
+      if (!source.loop) continue;
+      fade.gain.setTargetAtTime(0, now, TURN);
+      source.stop(now + TURN * 8);
+    }
+    this.layOutside(now - this.stood, TURN);
+  }
+
+  /** Plays a sound `ahead` seconds from now, or from the middle where that is past; it comes up over `up` (a time constant, s). */
+  private play(buffer: AudioBuffer, ahead: number, into: AudioNode, loop = false, up = ahead < 0 && !loop ? CUT : 0): void {
     const { context } = this;
     if (!loop && ahead + buffer.duration <= 0) return;
     const source = new AudioBufferSourceNode(context, { buffer, loop });
     const now = context.currentTime;
-    const fade = new GainNode(context, { gain: ahead < 0 && !loop ? 0 : 1 });
-    if (ahead < 0) fade.gain.setTargetAtTime(1, now, CUT);
+    const fade = new GainNode(context, { gain: up > 0 ? 0 : 1 });
+    if (up > 0) fade.gain.setTargetAtTime(1, now, up);
     source.connect(fade).connect(into);
     const playing = { source, fade };
     this.playing.push(playing);
