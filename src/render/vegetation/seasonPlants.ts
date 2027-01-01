@@ -1,11 +1,12 @@
-import { LEAF_STANDS, SEASON_LEAVES } from '../../config';
+import { LEAF_STANDS, PERSIMMONS, SEASON_LEAVES } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { Season } from '../../sim/season';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
 import type { ChunkDescription } from '../../world/generate';
 import type { HillTree } from '../../world/hillWoods';
 import type { VergePlant } from '../../world/verge';
-import { BLOSSOM, type Leaf, leafStand } from './leafStands';
+import { type FieldPiece, leveeLilies, racksIn } from '../../world/racks';
+import { BLOSSOM, EVERGREEN, type Leaf, leafStand } from './leafStands';
 import type { TreeStyle } from './treePictures';
 
 /*
@@ -41,6 +42,8 @@ export interface Standing {
 export interface SeasonPlants {
   /** What doesn't stand. Its boxes in the atlas are free for the season's own pictures. */
   readonly out?: ReadonlySet<PlantName>;
+  /** What stands in the place of a plant that is out, where that grew: what of it is otherwise (its name, its size). */
+  readonly instead?: Readonly<Partial<Record<PlantName, (t: Readonly<Tree>) => Partial<Tree>>>>;
   /** What has one leaf wherever it stands: an evergreen that turns, a grass gone dry, an oak that is ochre and never red. Hedges, conifers, camphors and small plants have summer's without. The cedars' is also the far villages' and the headlands' dark trees'. */
   readonly leaves?: Readonly<Partial<Record<PlantName, Leaf>>>;
   /** Which of the trees that turn (no conifer, hedge or small plant) are in blossom. */
@@ -54,18 +57,37 @@ export interface SeasonPlants {
   readonly more?: (chunk: ChunkDescription) => readonly SeasonTree[];
 }
 
+const SALT_LEAF = 0x9d40;
+/** Half a card's width over the crown it is drawn with (treeCards.ts, putCard). */
+const CARD_HALF = 1.06;
+
+/** What autumn stands in the fields (#366): the racks' sheaves in the kudzu's box, spider lilies in the daylilies'. */
+function autumnFields(chunk: ChunkDescription): SeasonTree[] {
+  const piece = (verge: VergePlant) => ({ x, lateral, height, half, tone }: FieldPiece): SeasonTree => ({ kind: 'bush', verge, x, lateral, height, crown: half / CARD_HALF, rotation: 0, tone });
+  return [...racksIn(chunk).map(piece('kudzu')), ...leveeLilies(chunk).map(piece('daylilies'))];
+}
+
 /** Each season's own. (Tests put rows of theirs in.) */
 export const SEASON_PLANTS: Record<Season, SeasonPlants> = {
   summer: {},
   /** #366 */
-  autumn: {},
+  autumn: {
+    // Midsummer's: what flowers then, and the gardens' crops that are over.
+    out: new Set(['himawari', 'corn', 'cucumber', 'tomato', 'glory', 'kudzu'] as const),
+    // Where the kudzu has died back, silver grass.
+    instead: { kudzu: (t) => ({ verge: 'susuki', height: t.height * 1.15, crown: t.height * 0.8 }) },
+    leaves: { cedar: EVERGREEN, bough: EVERGREEN, boughShade: EVERGREEN, bamboo: EVERGREEN, cane: EVERGREEN, caneWall: EVERGREEN, willow: 3, oak: 3, fruit: BLOSSOM, kudzu: 3, foxtails: 3 },
+    // A persimmon here and there among the gardens' trees, as in the farmyards and the orchards: its fruit has the blossom's paint.
+    kept: { round: 1 },
+    blossoms: (t, chunk) => t.kind === 'broadleaf' && !t.card && t.height < PERSIMMONS.toM && chunk.middle.houses.length > 0 && hash01(chunk.seed, Math.round((chunk.start + t.x) * 10), SALT_LEAF + 2) < PERSIMMONS.share,
+    more: autumnFields,
+  },
   /** #369 */
   winter: {},
   /** #367 */
   spring: {},
 };
 
-const SALT_LEAF = 0x9d40;
 /**
  * Whether a tree's leaves go by its stand: no conifer's or bamboo's, nor a palm's, a hedge's or a small plant's. Nor those of the great trees by the platforms
  * and in the shrines' groves, which are camphors: many cards are one tree there, and would turn each by itself.
@@ -116,7 +138,9 @@ export function seasonTrees(chunk: ChunkDescription, season: Season): Standing {
   const leafOf = leavesOf(chunk, season, row);
   const inSeason = <T extends Tree>(list: readonly T[]): (T & SeasonTree)[] => {
     const out: (T & SeasonTree)[] = [];
-    for (const t of list) {
+    for (const own of list) {
+      const other = row.instead?.[nameOf(own)];
+      const t = other ? { ...own, ...other(own) } : own;
       if (row.out?.has(nameOf(t))) continue;
       const leaf = leafOf(t);
       out.push(leaf ? { ...t, leaf } : t);
