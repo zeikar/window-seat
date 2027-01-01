@@ -4,6 +4,7 @@ import type { WoodCard } from '../../world/forests';
 import { fibres, inside, scrub, sprays, upright } from './insidePaint';
 import { brush, mixedWall, oak, sapling } from './mixedPictures';
 import { palm } from './palmPicture';
+import { sword } from './waysidePictures';
 import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
 /*
@@ -11,7 +12,7 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
  * of trunks and leaves behind them that the eye goes into and not through, and the ferns at their feet. And the leaves of a great tree by a platform (#300), clump by clump.
  *
  * A wall is one card for some fifteen metres of wood, and is seen into. A plantation's (#289) far edge stands
- * open to the light, in broad patches, and the trunks before it are the fainter and the closer the farther in
+ * open to the light in a few places (#352), and the trunks before it are the fainter, the bluer and the closer the farther in
  * they stand. Nearer than it, on cards of their own (`boles`), so that they pass before it, stand the
  * trees between it and the edge. In a grove (#297) the light is everywhere, for it comes down through the leaves
  * too: its culms are green on it, the farthest little darker than it is, for they go by fast, and a hard
@@ -21,9 +22,9 @@ import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePl
 export const STAND_ASPECT = Object.fromEntries(Object.entries(WOOD_CARDS).map(([card, { wide }]) => [card, wide])) as Record<WoodCard, number>;
 
 export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number] }>> = {
-  stand: { up: [0, 0.55, 1], half: [0.13, 0.97, 0.74] },
+  stand: { up: [0, 0.55, 1], half: [0.42, 0.97, 0.74] },
   cane: { up: [0, 0.5, 0.96], half: [0.56, 0.97, 0.93] },
-  boles: { up: [0, 0.45, 1], half: [0.86, 0.95, 0.78] },
+  boles: { up: [0, 0.62, 1], half: [0.82, 0.98, 0.52] },
   sugiWall: { up: [0, 0.65, 1], half: [1, 1, 0.38] },
   caneWall: { up: [0, 0.72, 1], half: [1, 1, 0.33] },
   ferns: { up: [0, 0.2, 0.91], half: [0.82, 0.97, 0.48] },
@@ -37,6 +38,22 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   brush: { up: [0, 0.44, 0.91], half: [0.94, 0.97, 0.57] },
 };
 
+/** Where a trunk `w` thick at its foot goes into the ground: roots running out from it to either side, unevenly, and a tuft of leaves, `tone` light, against it. `root` is their paint. */
+function footing(strokes: Stroke[], root: Pick<Stroke, 'nx' | 'ny' | 'tone'>, x: number, w: number, tone: number, half: number, rng: Random): void {
+  for (const [side, high] of [[-1, 3.6], [1, 4.6], [0.3, 2.4]] as const) {
+    const out = side * w * rng.range(1.5, 2.2);
+    const up = w * high;
+    strokes.push({ x: clamp(x + out * 0.52, -half + w, half - w), y: up * 0.5, hl: Math.hypot(out, up) * 0.62, hw: w * 0.5, turn: Math.atan2(up, -out), ...root, z: -0.02 });
+  }
+  const lean = rng.next() < 0.5 ? -1 : 1;
+  for (let i = 0; i < 15; i++) {
+    const u = ((i * 4) % 15) / 7 - 1;
+    const at = clamp(x + lean * w * 1.1 + u * w * 2.4, -half + 0.012, half - 0.012);
+    const turn = u * 0.75;
+    sword(strokes, at, 0.001, Math.min(w * rng.range(1.7, 3.2) * (1 - 0.4 * u * u), (half - Math.abs(at) - 0.004) / Math.max(Math.abs(Math.sin(turn)) * 1.3, 0.1)), turn, 0.5 * Math.sign(u), w * 0.2, tone * rng.range(0.87, 1.13), tone * 0.25, 0.3 + 0.002 * i, false);
+  }
+}
+
 /** One of a plantation's sugi: a straight trunk in the shade, the light only in streaks along its bark (all of it lit, it would flash by against the dark), bare for half its height but for a few dead stubs, under a narrow crown of hanging boughs. */
 function stand(rng: Random): TreePlan {
   const half = STAND_ASPECT.stand / 2;
@@ -47,6 +64,7 @@ function stand(rng: Random): TreePlan {
     { x0: 0, y0: 0.05, w0: w, x1: 0, y1: 0.88, w1: w * 0.35, bow: 0, z: 0, dim: 0.3 },
   ];
   const strokes: Stroke[] = [];
+  footing(strokes, { nx: -0.2, ny: -0.3, tone: 0.03 }, 0, w * 1.15, 0.44, half, rng);
   fibres(strokes, 0, w, 0.02, base + 0.06, 40, 0.04, 0.001, rng);
   for (let i = 0; i < 7; i++) {
     const y = rng.range(base - 0.16, base + 0.06);
@@ -107,8 +125,9 @@ function boles(variant: number, rng: Random): TreePlan {
     const deep = 0.08 * ((i + variant) % 3);
     if (base > 0.2) {
       upright(strokes, x, 0.05, base + 0.14, w * 1.1, w * 0.8, half, inside(deep, 0.4), -0.5 + 0.01 * i);
-      // Down to its foot, spread and round, it goes into the shade.
-      for (let k = 0; k < 7; k++) strokes.push({ x, y: 0.034 + 0.03 * k, hl: 0.032, hw: w * mix(1.75, 1.15, Math.min(k / 3, 1)), turn: Math.PI / 2, ...inside(deep * (k / 7), 0.4 * (k / 7)), z: -0.45 - 0.001 * k, rooted: true });
+      // Down to its foot it goes into the shade.
+      for (let k = 0; k < 7; k++) strokes.push({ x, y: 0.034 + 0.03 * k, hl: 0.032, hw: w * mix(1.3, 1.12, Math.min(k / 3, 1)), turn: Math.PI / 2, ...inside(deep * (k / 7), 0.4 * (k / 7)), z: -0.45 - 0.001 * k, rooted: true });
+      footing(strokes, inside(0, 0.1), x, w * 1.15, 0.2, half, rng);
     } else {
       // One with boughs to the ground stands in their own dark: their tips hang round it, lowest in its middle.
       for (let k = 0; k < 15; k++) {
@@ -129,30 +148,53 @@ function sugiWall(rng: Random): TreePlan {
   const clumps: Clump[] = [];
   const strokes: Stroke[] = [];
   const across = (n: number, i: number, stray: number): number => (((i + 0.5 + rng.range(-stray, stray)) / n) * 2 - 1) * half * 0.96;
-  // The light, more of it here and less there, but alike at the picture's sides, where the next one overlaps it; it goes out up under the boughs.
   const phase = rng.range(0, 6.28);
   const columns = 40;
+  // Far in it is the air between ever more trunks, alike at the picture's sides, where the next one overlaps it; and the light stands in it in a few openings, no two as wide or as high.
+  const openings = [[-0.6, 0.07, 0.36], [-0.27, 0.15, 0.56], [0.14, 0.06, 0.3], [0.5, 0.12, 0.46]].map(([u, wide, top]) => [u! + rng.range(-0.09, 0.09), wide! * rng.range(0.8, 1.25), top! + rng.range(-0.05, 0.05)] as const);
   for (let i = 0; i < columns; i++) {
     const u = (i + 0.5) / columns * 2 - 1;
     const top = mix(0.6, 0.34, clamp((Math.abs(u) - 0.86) / 0.14)) + rng.range(-0.03, 0.03);
-    const more = clamp(0.75 * Math.sin(u * 6.5 + phase) + 0.6 * Math.sin(u * 15 + 2.3 * phase), -0.6, 1) * clamp((0.75 - Math.abs(u)) * 5);
-    upright(strokes, u * (half - 0.035), 0.05, top, 0.03, 0.03, half, inside(0.62 + 0.33 * more, 0.5 + 0.25 * more), -1 + 0.0002 * ((i * 7) % columns));
+    upright(strokes, u * (half - 0.035), 0.05, top, 0.03, 0.03, half, inside(0.6 + rng.range(-0.04, 0.04), 0.34), -1 + 0.0002 * ((i * 7) % columns));
   }
-  // The floor going back, the light lying across it here and there, and what grows at its far edge.
-  for (let i = 0; i < 66; i++) strokes.push({ x: across(66, i, 0.5), y: [0.02, 0.045, 0.07][i % 3]!, hl: 0.07, hw: 0.024, turn: 0, ...inside([0.1, 0.2, 0.34][i % 3]!), z: -0.95, rooted: true });
-  for (let i = 0; i < 9; i++) strokes.push({ x: across(9, i, 0.4), y: rng.range(0.055, 0.09), hl: rng.range(0.03, 0.055), hw: 0.004, turn: 0, ...inside(0.85, 0.6), z: -0.94 });
-  for (let i = 0; i < 12; i++) scrub(strokes, across(12, i, 0.4), 0.085, rng.range(0.03, 0.08), i % 4 === 1 ? rng.range(0.09, 0.15) : rng.range(0.015, 0.06), 0.46, -0.9, half, rng);
-  const ranks = [{ n: 11, w: 0.0038, deep: 0.52, foot: 0.1, z: -0.8 }, { n: 8, w: 0.006, deep: 0.34, foot: 0.07, z: -0.7 }, { n: 4, w: 0.0085, deep: 0.18, foot: 0.03, z: -0.6 }] as const;
-  for (const { n, w, deep, foot, z } of ranks) {
-    for (let i = 0; i < n; i++) {
-      const thick = w * rng.range(0.75, 1.25);
-      upright(strokes, across(n, i, 0.45), foot + rng.range(-0.012, 0.012), 0.66, thick * 1.1, thick * 0.75, half, inside(deep + rng.range(-0.05, 0.05)), z);
+  for (const [u, wide, top] of openings) {
+    for (let k = 0; k < 7; k++) {
+      const v = k / 3 - 1;
+      // The brightest in its middle, and highest there.
+      upright(strokes, (u + v * wide) * half, 0.06, Math.max(top * (1 - 0.3 * v * v) + rng.range(-0.04, 0.03), 0.14), 0.024, 0.02, half, inside(0.98 - 0.24 * Math.abs(v), 0.58), -0.97 - 0.001 * Math.abs(v));
     }
   }
-  // Nearer undergrowth, dark, where the painted floor meets the one it stands on.
-  for (let i = 0; i < 15; i++) {
-    const rx = i % 3 === 0 ? rng.range(0.07, 0.1) : rng.range(0.025, 0.05);
-    clumps.push({ x: clamp(across(15, i, 0.45), -half + rx * 1.4, half - rx * 1.4), y: rng.range(0, 0.012) + rx * 0.45, z: -0.4 + 0.001 * i, rx, ry: rx * rng.range(0.55, 0.8), deep: rng.range(0.55, 0.95), leaf: 0.013, hang: 0, tone: 0, of: { x: 0, y: 0.4, rx: 1, ry: 0.5 }, turn: [0.5, 0.6] });
+  // Boughs far in, hanging into it from above, and round the head of each opening.
+  for (const [u, wide, top] of openings) for (const v of [-0.8, 0.1, 0.9]) sprays(strokes, (u + v * wide) * half, top - 0.05 * Math.abs(v) + rng.range(-0.01, 0.03), wide * half * 0.75 + 0.015, 0.56, -0.935, half, rng);
+  for (let i = 0; i < 16; i++) sprays(strokes, across(16, i, 0.5), rng.range(0.34, 0.6), rng.range(0.04, 0.075), rng.range(0.48, 0.58), -0.93, half, rng);
+  // The ground there rises and falls, and what grows on it with it.
+  const swell = (x: number): number => 0.5 + 0.5 * clamp(0.75 * Math.sin((x / half) * 4.3 + phase) + 0.5 * Math.sin((x / half) * 10 + 1.7 * phase), -1, 1);
+  // The floor going back, and the light from the openings lying across it.
+  for (let i = 0; i < 66; i++) {
+    const x = across(66, i, 0.5);
+    strokes.push({ x, y: [0.02, 0.045, 0.07][i % 3]! + 0.045 * swell(x), hl: 0.06, hw: 0.026, turn: 0, ...inside([0.1, 0.2, 0.34][i % 3]!), z: -0.95, rooted: true });
+  }
+  for (const [u, wide] of openings) for (let k = 0; k < 2; k++) strokes.push({ x: (u + rng.range(-0.06, 0.06)) * half, y: 0.07 + 0.045 * swell(u * half) - 0.02 * k, hl: wide * half * rng.range(1, 1.6), hw: 0.004, turn: 0, ...inside(0.82, 0.55), z: -0.94 });
+  const ranks = [{ n: 13, w: 0.0034, deep: 0.49, foot: 0.1, z: -0.8 }, { n: 8, w: 0.006, deep: 0.33, foot: 0.06, z: -0.7 }, { n: 4, w: 0.0095, deep: 0.13, foot: 0.02, z: -0.6 }] as const;
+  for (const { n, w, deep, foot, z } of ranks) {
+    // Scrub about the feet of each: high in the swells, and none at all in the dips between.
+    for (let i = 0; i < 10; i++) {
+      const x = across(10, i, 0.45);
+      const more = swell(x + foot * 3);
+      if (more > 0.3) scrub(strokes, x, foot - 0.03 + 0.035 * more, rng.range(0.035, 0.08), more * rng.range(0.05, 0.14), deep + 0.02, z - 0.01, half, rng);
+    }
+    for (let i = 0; i < n; i++) {
+      const thick = w * rng.range(0.75, 1.25);
+      const x = across(n, i, 0.45);
+      upright(strokes, x, foot + 0.035 * swell(x) + rng.range(-0.01, 0.01), 0.66, thick * 1.1, thick * 0.75, half, inside(deep + rng.range(-0.04, 0.04), 0.34), z);
+    }
+  }
+  // Nearer undergrowth, dark, where the painted floor meets the one it stands on: low all along, and heaped up in the swells.
+  for (let i = 0; i < 20; i++) {
+    const x = across(20, (i * 7) % 20, 0.45);
+    const more = swell(x);
+    const rx = mix(0.025, 0.09, more ** 2) * rng.range(0.8, 1.2);
+    clumps.push({ x: clamp(x, -half + rx * 1.4, half - rx * 1.4), y: rng.range(0, 0.012) + rx * 0.45 + (i % 3 === 0 ? 0.04 * more : 0), z: -0.4 + 0.001 * i, rx, ry: rx * rng.range(0.55, 0.85), deep: rng.range(0.55, 0.95), leaf: 0.013, hang: 0, tone: 0, of: { x: 0, y: 0.4, rx: 1, ry: 0.5 }, turn: [0.5, 0.6] });
   }
   // The crowns: a dark hem of hanging boughs, and tops of all heights, the tallest off its middle.
   const tops = [-0.82, -0.47, -0.14, 0.22, 0.52, 0.84];

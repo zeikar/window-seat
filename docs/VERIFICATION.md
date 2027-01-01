@@ -134,7 +134,9 @@ The guard reads the table below, so keep to this format:
     low where it ends and its plants with it (src/world/cutting.test.ts), each river its own
     mix, its stones and plants on the valley's ground, and the step beside a weir overgrown on Low
     too (#332, src/world/riverside.test.ts), the reeds in upright canes of differing height
-    (src/render/vegetation/treePictures.test.ts), and no sliver in the valley's mesh, which would
+    and a plantation's depth lit in a few openings of uneven height over uneven ground (#352,
+    src/render/vegetation/treePictures.test.ts), its light under the verge's at every hour
+    (src/palette.test.ts), and no sliver in the valley's mesh, which would
     glow (src/render/waterside.test.ts). By eye, in motion, on High and Low: near trunks pass calmly
     at 60 and 100 km/h, sky shows over a dark wood at golden hour and dusk, a cutting is wet in the
     rain and runs out into the grass at its ends with no line between them (#273), and no wall shows

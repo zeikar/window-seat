@@ -3317,8 +3317,8 @@ export const FOREST_MIX = 0.12;
 export const WOOD_CARDS = {
   stand: { wide: 0.26, heightM: [17, 22], dark: [4, 0.55] },
   cane: { wide: 0.46, heightM: [9.5, 13], dark: [3.5, 0.6] },
-  boles: { wide: 0.75, heightM: [10, 15], dark: [7.5, 0.24] },
-  sugiWall: { wide: 1.25, heightM: [11.5, 13.5], dark: [7.5, 0.24] },
+  boles: { wide: 0.75, heightM: [10, 15], dark: [7.5, 0.22] },
+  sugiWall: { wide: 1.25, heightM: [11.5, 13.5], dark: [7.5, 0.22] },
   caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [7, 0.24] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },

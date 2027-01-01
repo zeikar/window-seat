@@ -119,6 +119,8 @@ const CLEAR_M = 4;
 const CANE_BARE = 0.4;
 /** How much of the light a grove's leaves let through to their shaded side: how far its second green goes towards its middle one. The darkest, between its plumes, stays as dark as any wood's, or they would run into one sheet. */
 const CANE_THIN = 0.2;
+/** How far the air half way into a plantation goes over to the hue of the hour's shade (#352). */
+const WOOD_AIR = 0.7;
 /** How much nearer than it stands a verge plant is held to be, where one hides another (m). */
 const PLANT_NEARER_M = 0.45;
 /** What the card of a tree by itself in the fields has for its kind (Tree.lone): a broadleaf's, under the 0.5 of a pine's greens. */
@@ -432,7 +434,16 @@ void main() {
   // A tree's foot stands in its own shade, a conifer's hanging boughs higher up: it grows out of the dark ground.
   color *= mix(abs(vKey.w), 1.0, smoothstep(0.0, 1.0, up));
   // Inside a wood (render/vegetation/standPictures.ts, inside): how far in, and how light it is there.
-  if (inside) color = mix(color, mix(vWood[0], vWood[1], t.r * t.r) * (0.5 + t.g), wood);
+  if (inside) {
+    float far = t.r * t.r;
+    vec3 within = mix(vWood[0], vWood[1], far);
+    // In a plantation the air thickens between the trunks: half way to its light they are as light as ever, but in the hue of the hour's shade and of their own (#352).
+    if (vKey.w < PLANTATION_FOOT) {
+      vec3 air = 0.5 * uShadowTint + 3.0 * vWood[0];
+      within = mix(within, air * dot(within, vec3(1.0)) / dot(air, vec3(1.0)), ${f(WOOD_AIR)} * 4.0 * far * (1.0 - far));
+    }
+    color = mix(color, within * (0.5 + t.g), wood);
+  }
   color = color * vKeep + vAir;
   gl_FragColor = vec4(color, coverage);
   #include <tonemapping_fragment>
@@ -444,7 +455,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
   const card = receiveShadows(look, new ShaderMaterial({
     name: 'painted-trees',
     uniforms: { ...skyColorUniforms(look), ...wind.uniforms, uGustOrigin: gustOrigin, uTrees, uGreens: look.uniforms.uTreeGreens, uBark: look.uniforms.uTreeBark, uWoodLight: look.uniforms.uWoodLight, uCaneLight: look.uniforms.uCaneLight, uTones: look.uniforms.uTreeTones, uPlantLeaves: { value: PLANTS.map((p) => new Color(PLANT_PAINT[p].leaves)) }, uPlantBlooms: { value: PLANTS.flatMap((p) => PLANT_PAINT[p].bloom.map((c) => new Color(c))) }, uRainBlooms: { value: RAIN_BLOOMS.map((c) => new Color(c)) }, uRidges: { value: RIDGE_CROWNS.map(({ calm, blue }, i) => new Vector4(ridgeFogDepth(i), ridgeFootHeight(i), calm, blue)) }, uRidge: { value: look.uniforms.uRidge.value.slice(0, RIDGE_CROWNS.length) } },
-    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), MIXED_WALL: OUTLINE_NAMES.indexOf('mixedWall'), MIXED_PALE: WOOD_WALLS.mixed.pale.toFixed(2), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1], WOOD_CARDS.mixedWall.dark[1]) + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, HYDRANGEA: PLANTS.indexOf('hydrangea'), LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
+    defines: { SUGI_WALL: OUTLINE_NAMES.indexOf('sugiWall'), BOLES: OUTLINE_NAMES.indexOf('boles'), CANE_WALL: OUTLINE_NAMES.indexOf('caneWall'), CANE: OUTLINE_NAMES.indexOf('cane'), MIXED_WALL: OUTLINE_NAMES.indexOf('mixedWall'), MIXED_PALE: WOOD_WALLS.mixed.pale.toFixed(2), INSIDE_FOOT: (Math.max(WOOD_CARDS.sugiWall.dark[1], WOOD_CARDS.boles.dark[1], WOOD_CARDS.caneWall.dark[1], WOOD_CARDS.mixedWall.dark[1]) + 0.01).toFixed(3), PLANTATION_FOOT: (WOOD_CARDS.sugiWall.dark[1] + 0.01).toFixed(3), WALL_FOOT: (HEDGE_DARK[1] + 0.01).toFixed(3), RIDGES: RIDGE_CROWNS.length, PLANTS: PLANTS.length, HYDRANGEA: PLANTS.indexOf('hydrangea'), LEVELS: (ATLAS_LEVELS - 1).toFixed(1) },
     vertexShader: VERTEX, fragmentShader: FRAGMENT, side: DoubleSide,
     blendEquation: AddEquation, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
   }));

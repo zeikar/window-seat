@@ -339,4 +339,13 @@ describe('palette', () => {
       expect([...luma].sort((a, b) => a - b), name).toEqual(luma);
     }
   });
+
+  it('keeps the light in a plantation’s depth under that on the leaves at its edge, at every hour and in rain, and brighter low down than up under the boughs (#352)', () => {
+    const luma = (c: number): number => ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11;
+    for (const hour of [GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT]) {
+      const [low, high] = hour.woodLight;
+      expect(luma(low)).toBeLessThan(luma(hour.treeBroad[3]!));
+      expect(luma(high)).toBeLessThan(luma(low));
+    }
+  });
 });
