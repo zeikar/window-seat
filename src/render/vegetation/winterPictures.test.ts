@@ -32,11 +32,13 @@ describe('winter’s pictures (#369)', () => {
     const crown = { x: 0, y: 0.62, rx: 0.42, ry: 0.34, z: 0 };
     const { strokes = [] } = WINTER_PICTURES.round!.plan(createRandom(3), 0, () => ({ clumps: [crown], limbs: [], crown }) as never);
     const snow = strokes.flatMap((s, i) => (s.tone === 0.9 && s.ny === 0.8 ? [i] : []));
-    expect(snow.length).toBeGreaterThan(150);
+    expect(snow.length).toBeGreaterThan(70);
     for (const i of snow) {
-      const on = strokes.slice(0, i).reverse().find((s) => s.turn === strokes[i]!.turn && s.ny < 0.5)!;
+      const on = strokes.slice(0, i).reverse().find((s) => s.turn === strokes[i]!.turn && s.ny < 0.5 && s.tone !== 0.09)!;
       expect(strokes[i]!.y).toBeGreaterThan(on.y);
       expect(strokes[i]!.z).toBeGreaterThan(on.z);
+      // None on the finest twigs, which would flicker white and dark.
+      expect(on.hw).toBeGreaterThan(0.004);
     }
     const widest = (from: number, to: number): number => Math.max(...strokes.filter((s) => Math.hypot(s.x, s.y - 0.25) >= from && Math.hypot(s.x, s.y - 0.25) < to).map((s) => s.hw));
     expect(widest(0.3, 0.45)).toBeLessThan(0.6 * widest(0.05, 0.2));

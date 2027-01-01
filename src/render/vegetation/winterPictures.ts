@@ -96,8 +96,9 @@ function grow(masses: readonly Mass[], half: number, { fork, tip, apart, step, p
 interface Wood extends Growth {
   /** How thick (half) a bough is from which on it is painted as bark: the thinner ones are paler, and go over into the twigs' haze. */
   readonly bark: number;
-  /** How thick its snow lies at the least. */
+  /** How thick its snow lies at the least, and from how many times a twig's thickness on a bough carries any: on the finest it would be a flicker of white and dark as they go by. */
   readonly snow: number;
+  readonly laden: number;
   /** How much farther apart the boughs of its far side are. */
   readonly far: number;
   /** In a wall's picture, where bark is told by how deep in the wood it stands (insidePaint.ts). */
@@ -130,10 +131,10 @@ function bare(masses: readonly Mass[], half: number, crown: TreePlan['crown'], w
       return;
     }
     const thin = w < wood.bark;
-    dab(x, y, Math.max(long, w * 1.2), w, turn, ...(thin ? [0, 0, 0.36] as const : [bark.nx, bark.ny, bark.tone] as const), z);
+    dab(x, y, Math.max(long, w * 1.2), w, turn, ...(thin ? [0.1, 0, 0.56] as const : [bark.nx, bark.ny, bark.tone] as const), z);
     if (!thin) dab(x + w * 0.5 * Math.sin(turn), y, long * 1.1, w * 0.36, turn, lit.nx, lit.ny, lit.tone, z + 0.001);
     const flat = Math.abs(Math.cos(turn));
-    if (flat > 0.25) {
+    if (flat > 0.25 && w > wood.tip * wood.laden) {
       const side = Math.cos(turn) < 0 ? -1 : 1;
       const off = (w * 0.5 + 0.001) * side;
       dab(x - Math.sin(turn) * off, y + Math.cos(turn) * off, long * 0.95, Math.max(w * 0.62, wood.snow) * mix(0.62, 1.1, flat), turn, 0.1, 0.8, 0.9, z + 0.002);
@@ -143,13 +144,13 @@ function bare(masses: readonly Mass[], half: number, crown: TreePlan['crown'], w
     for (const way of ends ? [-0.4, 0.45] : [i % 2 ? 0.8 : -0.8]) {
       const b = turn + way + rng.range(-0.2, 0.2);
       const l = rng.range(0.015, 0.028);
-      dab(kept(x + Math.cos(b) * l, l, half), Math.min(y + Math.sin(b) * l, 0.975 - l), l, wood.tip, b, 0.1, 0.25, 0.62, -0.5);
+      dab(kept(x + Math.cos(b) * l, l, half), Math.min(y + Math.sin(b) * l, 0.975 - l), l, wood.tip, b, 0.1, 0.0, 0.66, -0.5);
     }
   });
   return { clumps: [], limbs: [], strokes, crown };
 }
 
-const WOOD: Wood = { fork: 0.25, tip: 0.0023, apart: 0.041, step: 0.024, power: 2.1, bark: 0.0052, snow: 0.0021, far: 1.35 };
+const WOOD: Wood = { fork: 0.25, tip: 0.0029, apart: 0.046, step: 0.024, power: 2.1, bark: 0.0052, snow: 0.0021, laden: 1.45, far: 1.35 };
 /** A bare tree in the outline of summer's. */
 const tree = (of: Partial<Wood> = {}): SeasonPicture => ({
   plan(rng, _variant, summer) {
@@ -340,7 +341,7 @@ const canopy: SeasonPicture = {
 };
 
 export const WINTER_PICTURES: SeasonPictures = {
-  round: tree(), tall: tree(), wide: tree({ fork: 0.23 }), fruit: tree({ fork: 0.2 }),
+  round: tree(), tall: tree(), wide: tree({ fork: 0.23 }), fruit: tree({ fork: 0.2, tip: 0.0034, apart: 0.064, step: 0.03, snow: 0.0034, laden: 1.1, far: 1.6 }),
   oak: tree({ fork: 0.3, apart: 0.036 }),
   sapling: tree({ fork: 0.14, tip: 0.0026, apart: 0.046, step: 0.026, bark: 0.007 }),
   willow,
