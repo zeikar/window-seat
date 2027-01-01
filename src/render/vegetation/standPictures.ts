@@ -1,6 +1,8 @@
 import { WOOD_CARDS } from '../../config';
 import type { Random } from '../../sim/random';
 import type { WoodCard } from '../../world/forests';
+import { fibres, inside, scrub, sprays, upright } from './insidePaint';
+import { brush, mixedWall, oak, sapling } from './mixedPictures';
 import { palm } from './palmPicture';
 import { clamp, type Clump, type Crown, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
 
@@ -29,16 +31,11 @@ export const STAND_OUTLINES: Readonly<Record<WoodCard, { readonly up: readonly [
   bough: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
   boughShade: { up: [0, 0.5, 1], half: [0.62, 1, 0.56] },
   palm: { up: [0, 0.62, 1], half: [0.46, 1, 0.67] },
+  mixedWall: { up: [0, 0.77, 1], half: [0.98, 0.98, 0.31] },
+  oak: { up: [0, 0.44, 1], half: [0.1, 0.97, 0.9] },
+  sapling: { up: [0, 0.38, 0.99], half: [0.55, 1.04, 0.42] },
+  brush: { up: [0, 0.44, 0.91], half: [0.94, 0.97, 0.57] },
 };
-
-/** Bark's long fibres along an upright trunk: darker and lighter runs, by how the light takes them. */
-function fibres(out: Stroke[], x: number, w: number, y0: number, y1: number, n: number, dim: number, z: number, rng: Random): void {
-  for (let i = 0; i < n; i++) {
-    const u = rng.range(-0.8, 0.8);
-    const long = rng.range(0.02, 0.05);
-    out.push({ x: x + u * w, y: mix(y0 + long, y1 - long, rng.next()), hl: long, hw: w * rng.range(0.1, 0.22), turn: Math.PI / 2, nx: clamp(0.5 * u + rng.range(-0.35, 0.35), -0.9, 0.9), ny: -dim, tone: rng.range(0.02, 0.1), z });
-  }
-}
 
 /** One of a plantation's sugi: a straight trunk in the shade, the light only in streaks along its bark (all of it lit, it would flash by against the dark), bare for half its height but for a few dead stubs, under a narrow crown of hanging boughs. */
 function stand(rng: Random): TreePlan {
@@ -80,34 +77,6 @@ function stand(rng: Random): TreePlan {
   }
   clumps.push({ x: 0, y: 0.957, z: 0.3, rx: 0.016, ry: 0.028, deep: 0.1, leaf: 0.0075, hang: 0.9, tone: 0 });
   return { clumps, limbs, strokes, crown: { x: 0, y: 0.72, rx: half, ry: 0.4 } };
-}
-
-/**
- * A wood's inside is painted in one step from its trunks' shade to the light between them (palette.ts,
- * `woodLight` and `caneLight`): `deep` 0 stands at the eye's side, 1 is the open light at the wood's far edge. `lit` makes it brighter
- * or darker than its height has it (0.5: as it is). A dab under WOOD_TONE in a wall's picture is read so (treeCards.ts).
- */
-const inside = (deep: number, lit = 0.5): Pick<Stroke, 'nx' | 'ny' | 'tone'> => ({ nx: deep * 2 - 1, ny: lit * 2 - 1, tone: 0.04 });
-
-/** An upright run of paint from `y0` to `y1`, `w0` wide at its foot and `w1` at its head, in dabs short enough to stay inside a picture `half` wide either way. */
-function upright(out: Stroke[], x: number, y0: number, y1: number, w0: number, w1: number, half: number, paint: Pick<Stroke, 'nx' | 'ny' | 'tone'>, z: number, rooted = false): void {
-  const long = Math.min((y1 - y0) / 3, 0.13, half - Math.abs(x) - 0.012);
-  if (long < 0.01) return;
-  // Short ones, by a picture's side, lie closer: their ends would notch the edge that shows before the next card, and it would glitter going by.
-  const n = Math.ceil((y1 - y0 - 2 * long) / (long * (long < 0.07 ? 0.3 : 0.7)));
-  for (let i = 0; i <= n; i++) out.push({ x, y: mix(y0 + long, y1 - long, i / n), hl: long, hw: mix(w0, w1, i / n), turn: Math.PI / 2, ...paint, z });
-  if (rooted) out.push({ x, y: y0 + long * 0.4, hl: long, hw: w0, turn: Math.PI / 2, ...paint, z, rooted });
-}
-
-/** Undergrowth inside a wood: a low mound of leaves against the light, `r` half as wide and `high`. */
-function scrub(out: Stroke[], x: number, y: number, r: number, high: number, deep: number, z: number, half: number, rng: Random): void {
-  const n = 26;
-  for (let i = 0; i < n; i++) {
-    const u = ((i + 0.5) / n) * 2 - 1;
-    const top = high * (1 - u * u) ** 0.6 * rng.range(0.75, 1.1) + 0.006;
-    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + top * 0.45, hl: top * 0.62, hw: Math.max(r * 0.16, 0.008), turn: Math.PI / 2 - u * 0.4, ...inside(deep), z, rooted: true });
-    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + top, hl: rng.range(0.009, 0.016), hw: rng.range(0.006, 0.01), turn: rng.range(-0.8, 0.8), ...inside(deep), z });
-  }
 }
 
 /** A crown of hanging boughs from `base` to `top`, narrow, darkest underneath, where single boughs hang lower than the rest. */
@@ -273,17 +242,6 @@ function innerCulm(out: Stroke[], x: number, lean: number, foot: number, top: nu
     // The side towards the light is paler, all the way up: the light lies along a culm as on a pipe.
     if (w > 0.003) out.push({ x: px + wide * 0.45, y: mix(foot, top, at), hl: long * 0.8, hw: wide * 0.4, turn, ...inside(deep + 0.24, 0.56), z: z + 0.0001 });
     if (i > 0 && w > 0.0026) out.push({ x: x + (lean * i) / joints, y: mix(foot, top, i / joints) + rng.range(-0.004, 0.004), hl: wide * 1.5, hw: Math.max(wide * 0.4, 0.0014), turn: 0, ...inside(deep - 0.16), z: z + 0.0002 });
-  }
-}
-
-/** Sprays of leaves hanging into the light from the crowns, `y` their middle: soft ones, `deep` in. */
-function sprays(out: Stroke[], x: number, y: number, r: number, deep: number, z: number, half: number, rng: Random): void {
-  const n = 18;
-  for (let i = 0; i < n; i++) {
-    const u = rng.range(-1, 1);
-    const v = rng.range(-1, 1) * Math.sqrt(1 - u * u);
-    const side = u < 0 ? -1 : 1;
-    out.push({ x: clamp(x + u * r, -half + 0.05, half - 0.05), y: y + v * r * 0.6, hl: rng.range(0.016, 0.03), hw: rng.range(0.006, 0.01), turn: side * rng.range(-1.35, -0.75), ...inside(deep + rng.range(-0.06, 0.06)), z: z + 0.0001 * i });
   }
 }
 
@@ -465,4 +423,8 @@ function boughLeaves(variant: number, shade: boolean, rng: Random): TreePlan {
 export const STAND_PLANS: Record<WoodCard, (rng: Random, variant: number) => TreePlan> = {
   stand, boles: (rng, v) => boles(v, rng), cane: (rng, v) => cane(v, rng), sugiWall, caneWall, ferns: (rng, v) => rosette(v, rng), willow,
   bough: (rng, v) => boughLeaves(v, false, rng), boughShade: (rng, v) => boughLeaves(v, true, rng), palm: (rng, v) => palm(v, rng),
+  mixedWall: (rng, v) => mixedWall(v, rng),
+  oak: (rng, v) => oak(v, rng),
+  sapling: (rng, v) => sapling(v, rng),
+  brush: (rng, v) => brush(v, rng),
 };

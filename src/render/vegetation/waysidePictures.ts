@@ -25,7 +25,7 @@ export const WAYSIDE_OUTLINES: Readonly<Record<WaysidePlant, { readonly up: read
 };
 
 /** How far along a clump stands how high: its highest off its middle, lower to either side. */
-type Rise = (u: number) => number;
+export type Rise = (u: number) => number;
 const rise = (peak: number, least: number, wide: number): Rise => (u) => (least + (1 - least) * Math.exp(-((u - peak) ** 2) / wide)) * (1 - 0.72 * clamp((Math.abs(u) - 0.6) / 0.4) ** 2);
 
 /** A blade or a stem out of (x, y): `long`, setting out at `lean` from the upright and bowing on over by `bend`, in three pieces, each lighter than the one below. */
@@ -45,7 +45,7 @@ export function sword(out: Stroke[], x: number, y: number, long: number, lean: n
 }
 
 /** A leaf from (x, y) towards `turn`, its upper half lit and its lower in its own shade. */
-function leaf(out: Stroke[], x: number, y: number, long: number, wide: number, turn: number, tone: number, z: number): void {
+export function leaf(out: Stroke[], x: number, y: number, long: number, wide: number, turn: number, tone: number, z: number): void {
   const cx = x + Math.cos(turn) * long * 0.5;
   const cy = y + Math.sin(turn) * long * 0.5;
   const up = Math.cos(turn) >= 0 ? 1 : -1;
@@ -54,7 +54,7 @@ function leaf(out: Stroke[], x: number, y: number, long: number, wide: number, t
 }
 
 /** The dark a clump stands in, to `high` of its rise and well within its sides, and along its foot short young growth leaning out over the ground: neither a gap under it nor a straight edge. */
-function depths(out: Stroke[], half: number, tall: Rise, high: number, rng: Random): void {
+export function depths(out: Stroke[], half: number, tall: Rise, high: number, rng: Random): void {
   const n = Math.round(half * 26);
   for (let i = 0; i < n; i++) {
     const u = ((i + rng.next()) / n) * 1.4 - 0.7;

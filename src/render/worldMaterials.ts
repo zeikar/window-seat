@@ -346,7 +346,15 @@ void main() {
     grown = 1.0 - smoothstep(-0.35, 0.35, -vWorld.z - MIDDLE_FROM - reach + 4.0 * (turf.g - uGrassMid.g) + 0.8 * clumps.y);
   }
   // Under the trees the sun comes in low between the trunks and lies in pools on the drifts.
-  if (vKind > 9.5) level = mix(level, 1.0, (1.0 - grown) * FORM_POOLS * smoothstep(0.15, 0.6, clumps.x));
+  // In a bright wood (vShade a half) it comes down through the leaves, in dapples with edges of their own, the more the stronger it is (#351).
+  float dapple = 0.0;
+  if (vKind > 9.5) {
+    if (abs(vShade - 0.5) < 0.1) {
+      dapple = (1.0 - grown) * smoothstep(0.04, 0.12, 0.6 * clumps.x * clumps.y + 0.35 * clumps.x + 1.6 * (texture2D(uGrass, vUv * 0.61 + 0.2).g / uGrassMid.g * uGrassTint.g - 1.0));
+      level *= mix(DAPPLE_SHADE, 1.0, grown);
+    }
+    level = mix(level, 1.0, max((1.0 - grown) * FORM_POOLS * smoothstep(0.15, 0.6, clumps.x), DAPPLES * min(uSunColor.g, 1.0) * dapple));
+  }
   vec3 light = (mix(uShadowTint * vSky, uSunColor, level) + uAmbient * vSky) * (1.0 + FORM_TONE * form);
   // A low sun's long shadows lie deep over the open land, as on the grass that stands in it.
   if (vKind < 9.5) light *= 1.0 - uEdgeLight * ${EDGE_LIGHT.landShade.toFixed(2)} * (1.0 - sunLit);
@@ -475,7 +483,10 @@ void main() {
     // The floor of a forest or a grove (10): moss and fern, with drifts of leaf litter.
     float grain = (grass.r + grass.g + grass.b) / 3.0;
     float litter = smoothstep(-0.35, 0.45, clumps.y + 1.6 * (grain - 0.4));
-    color = mix(mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain), mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
+    vec3 floor0 = mix(uForest[0], uForest[1], litter) * (0.7 + 0.7 * grain);
+    // A bright wood's is moss and seedlings in green shade, the litter seen for the most part where the light falls on it.
+    if (abs(vShade - 0.5) < 0.1) floor0 = mix(floor0, mix(uGrassMid, grass, 0.7) * uFieldTint[1] * MOSS, 0.85 - 0.25 * litter - 0.5 * dapple);
+    color = mix(floor0, mix(uGrassMid, turf, 0.7) * uFieldTint[1], grown) * light + lift;
     // Under bamboo it is green with what the light through the leaves lets grow, over straw-coloured litter.
     float grove = step(0.7, vShade) * step(vShade, 0.8);
     color = mix(color, mix(uGrassMid, grass, 0.6) * uFieldTint[1] * (light + 0.25 * uSunColor) + lift, grove * (1.0 - grown) * mix(0.7, 0.15, litter));
@@ -699,6 +710,9 @@ export function createGroundMaterial(look: Look, waves: Texture, grass: Texture)
       TRACK_RUT_HALF: TRACK_RUTS.half.toFixed(3),
       FORM_TONE: LAND_FORM.tone.toFixed(3),
       FORM_POOLS: LAND_FORM.pools.toFixed(3),
+      DAPPLES: LAND_FORM.dapples.toFixed(3),
+      DAPPLE_SHADE: LAND_FORM.dappleShade.toFixed(3),
+      MOSS: LAND_FORM.moss.toFixed(3),
       FOREST_SWELL: FOREST_SWELL.toFixed(1),
       WOOD_FLOOR_FROM: WOOD_FLOOR.darkM[0].toFixed(1),
       WOOD_FLOOR_TO: WOOD_FLOOR.darkM[1].toFixed(1),

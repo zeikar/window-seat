@@ -3325,6 +3325,11 @@ export const WOOD_CARDS = {
   // The leaves of the great tree by a platform (world/greatTree.ts), many to a tree: a clump in the light, and one in the shade behind.
   bough: { wide: 1.6, heightM: [0.7, 3], dark: [1.5, 0.86] },
   boughShade: { wide: 1.6, heightM: [0.9, 3.4], dark: [1.5, 0.8] },
+  // The bright mixed wood by the line (#351): its wall, the tall trees of its edge, young ones in its light, and the brush at their feet.
+  mixedWall: { wide: 1.25, heightM: [13.5, 17], dark: [2.2, 0.24] },
+  oak: { wide: 0.95, heightM: [11, 16], dark: [3, 0.66] },
+  sapling: { wide: 0.95, heightM: [3.2, 6], dark: [1.5, 0.7] },
+  brush: { wide: 1.7, heightM: [1.1, 2.3], dark: [1.1, 0.5] },
   // The palm in a station's yard (world/forecourt.ts), whole on one.
   palm: { wide: 0.8, heightM: [5, 6.8], dark: [1.2, 0.62] },
 } as const;
@@ -3333,7 +3338,7 @@ export const WOOD_CARDS = {
  * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
  * in from the parcel's near edge they stand (m). Behind the last of them is the wall (WOOD_WALLS), beyond which nothing is
  * planted but the parcel's ends, where one looks in from beside it (WOOD_ENDS, WOOD_MANTLE). These are the nearest row's; the rows farther out
- * have WOOD_EDGES.
+ * have WOOD_EDGES. A mixed wood's brush stands in layers, the higher the farther in.
  */
 export const WOOD_RANKS = {
   sugi: [
@@ -3355,6 +3360,13 @@ export const WOOD_RANKS = {
   mixed: [
     { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6 },
     { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3 },
+    { plant: 'brush', pitchM: 2.3, stray: 0.45, share: 0.9, from: 1, to: 4, heightM: [1, 2] },
+    { plant: 'brush', pitchM: 2.9, stray: 0.45, share: 0.85, from: 5.5, to: 9, heightM: [1.2, 2.3] },
+    { plant: 'brush', pitchM: 3.1, stray: 0.45, share: 0.85, from: 11, to: 15, heightM: [1.3, 2.6] },
+    { plant: 'brush', pitchM: 3.2, stray: 0.45, share: 0.95, from: 17, to: 21, heightM: [1.5, 2.9] },
+    { plant: 'brush', pitchM: 3.4, stray: 0.45, share: 0.8, from: 8, to: 12.5, heightM: [1.1, 2] },
+    { plant: 'sapling', pitchM: 9, stray: 0.45, share: 0.75, from: 2, to: 6, heightM: [2.8, 4.6] },
+    { plant: 'sapling', pitchM: 7.5, stray: 0.45, share: 0.8, from: 9, to: 18, heightM: [3.8, 7] },
   ],
 } as const;
 /**
@@ -3381,7 +3393,16 @@ export const WOOD_EDGES = {
 export const WOOD_WALLS = {
   sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
   bamboo: { card: 'caneWall', at: [13, 7], sunkM: 1.6, strayM: 0.7, light: { outM: [48, 70], left: 0.5 } },
+  mixed: { card: 'mixedWall', at: [23.5, 23.5], hill: { at: 14.5, sunkM: 2.8 }, strayM: 1.1, pale: 0.5 },
 } as const;
+/**
+ * How the bright mixed wood by the line stands (#351; world/woods.ts): its trees keep the places of their cells (FOREST_TREE_PITCH_M) but
+ * draw together in clumps some `clumpM` apart, each `pull` of the way to its middle along the line, and a clump is of one height (`tall`, times its
+ * trees' own, the lower the farther from its middle) and mostly of one kind: of cedar in the share `cedar` of them, in a cedar parcel and in a
+ * broadleaved one. An `open` share of them is an opening instead, with only low trees in it. Within `edgeM` of its near edge its broadleaves are the tall ones (WOOD_CARDS, oak).
+ * Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
+ */
+export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, endsM: 15, wallInM: 2.2 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
 /**
