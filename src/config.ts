@@ -1227,7 +1227,8 @@ export const PADDY_SHARE = 0.65;
  * minHeight and maxHeight · (1 + MOUNTAIN_RIDGE_RAISE[layer]) (world/generate.ts, ridgeHeight). Along
  * some stretches the two farther ones rise into MOUNTAINS, whose crests their short steps are for.
  * A layer's `swell` varies its rise above minHeight over long stretches: between `low` of it and
- * all of it, over noise of its own wavelength.
+ * all of it, over noise of its own wavelength. The two nearer ones are wooded hills (WOODED_HILLS, below), and this is no more
+ * than the bound they keep to before a range.
  */
 export const RIDGE_LAYERS: readonly {
   readonly depth: number;
@@ -1237,13 +1238,33 @@ export const RIDGE_LAYERS: readonly {
   readonly maxHeight: number;
   readonly swell?: { readonly wavelength: number; readonly low: number };
 }[] = [
-  // The nearest slope: bumpy and dark, hiding the far plain. In places a wooded hill over the
-  // fields, in others only the tree line at its foot, so it never reads as one long wall.
   { depth: 300, step: 5, wavelength: 40, minHeight: 4, maxHeight: 26, swell: { wavelength: 380, low: 0.1 } },
   { depth: 450, step: 20, wavelength: 320, minHeight: 10, maxHeight: 48 },
   { depth: 1100, step: 20, wavelength: 700, minHeight: 31, maxHeight: 105 },
   { depth: 2400, step: 25, wavelength: 1500, minHeight: 74, maxHeight: 230 },
 ];
+
+/**
+ * The wooded hills that the two nearer ridges are (#353; world/hills.ts), nearest first: one in a cell of `cellM` at most, `stray` of
+ * it about its middle, by this `share` where the land is shut in; how high, and how far to either side they reach (m); and how
+ * many have a shoulder. Between them stands a line of trees, no higher than `lineM`. The land lies open and shut in
+ * by turns, over noise about `lengthM` long: none under `from`, all over `to`.
+ *
+ * No treetop on them reaches the lower edge of the night's moon (palette.ts, NIGHT), whatever place it stands over: that sets the
+ * tallest. Where a range of MOUNTAINS shows, within `beforeM` of its ends too, over `easeM`, they stand nowhere higher
+ * than the ridge that is there by noise alone (world/ridges.ts), before which the range was placed.
+ *
+ * Before each hill lies a spur of it, at most `spur` of the crest's height, and along the nearer ones' foot a belt of trees, `beltM` high.
+ */
+export const WOODED_HILLS = {
+  open: { lengthM: 1500, from: 0.33, to: 0.47 },
+  layers: [
+    { cellM: 210, stray: 0.7, share: 0.95, heightM: [18, 25.1], reachM: [55, 135], shoulder: 0.5, lineM: 7, beltM: [4, 8] },
+    { cellM: 250, stray: 0.7, share: 1, heightM: [27, 37.5], reachM: [70, 165], shoulder: 0.55, lineM: 10, beltM: [0, 0] },
+  ],
+  range: { beforeM: 860, easeM: 200 },
+  spur: 0.78,
+} as const;
 
 /**
  * The mountains (#272; world/mountains.ts). One in `share` of the line's `cellM` cells has a range, `halfM` to either side of
@@ -3493,7 +3514,7 @@ export const MAX_TREE_CARDS = { flat: 1680, crowns: 240 } as const;
  */
 export const RIDGE_CROWNS: readonly { readonly alongM: number; readonly rowM: number; readonly rows: number; readonly heightM: readonly [number, number]; readonly standM: number; readonly calm: number; readonly blue: number }[] = [
   { alongM: 10, rowM: 5, rows: 8, heightM: [5, 11], standM: 46, calm: 0.15, blue: 0.1 },
-  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.45, blue: 0.5 },
+  { alongM: 12.5, rowM: 8, rows: 4, heightM: [6, 13], standM: 85, calm: 0.25, blue: 0.3 },
 ];
 /**
  * The rows of treetops laid over the wooded ridges' slopes between and below their cards
@@ -3506,7 +3527,7 @@ export const RIDGE_WOODS = { heightM: [7.5, 9], down: 0.42 } as const;
  * `alongM`), and without this much of their foot, where the slope shows the same woods.
  */
 export const RIDGE_CREST = { apart: 1.25, cut: 0.34 } as const;
-/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 146, over 300 seeds the bay of seed 114 near 51 200 m; or a village's trees (world/farVillages.ts), a hundred and more, which never stand by a bay. */
+/** The most ridge cards a far slot draws: every row of both ridges over its whole length, and a bay's headland's woods (world/bay.ts), a thousand of the most it takes: 2 188, over 300 seeds the bay of seed 145 near 36 800 m; or a village's trees (world/farVillages.ts), a hundred and more, which never stand by a bay. */
 export const MAX_RIDGE_CARDS = 2304;
 /**
  * The trees' pictures (render/vegetation/treePainter.ts): how many are painted a frame while the

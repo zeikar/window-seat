@@ -5,6 +5,7 @@ import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { farVillageFrom } from '../../world/farVillages';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
 import { CardDepths } from '../depthSteps';
+import { woodedMass } from '../worldMaterials';
 import { BLOSSOM_KIND } from './treeCards';
 import type { TreePainter } from './treePainter';
 
@@ -21,6 +22,9 @@ import type { TreePainter } from './treePainter';
 
 const SALT_CARD = 0x9e00;
 const SALT_STAND = 0x9f00;
+const SALT_CLUMP = 0x9f40;
+/** How long a clump of crowns is that takes the light together (m). */
+const CLUMP_M = 19;
 /** The most rows a ridge has, and how wide a card is over its height (treePictures.ts, ASPECT). */
 const MOST_ROWS = 16;
 const WIDE = 2;
@@ -76,7 +80,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     const { apart, cut } = this.rows > 1 ? { apart: 1, cut: 0 } : RIDGE_CREST;
     bounds.makeEmpty();
     let n = 0;
-    const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0, p = pictures[first + Math.floor(look * kinds)]!): void => {
+    const put = (x: number, y: number, z: number, height: number, tone: number, look: number, mirror: boolean, kind: number, low = 0, slope = 0, p = pictures[first + Math.floor(look * kinds)]!): void => {
       const o = n++ * 16;
       out[o] = x;
       out[o + 1] = y + low * height;
@@ -89,7 +93,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       out[o + 8] = 0;
       out[o + 9] = 0.5;
       out[o + 10] = 0.5;
-      out[o + 11] = 0;
+      out[o + 11] = slope;
       out[o + 12] = p.x / size.width;
       out[o + 13] = (p.y + low * p.h) / size.height;
       out[o + 14] = p.w / size.width;
@@ -113,14 +117,17 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       const blossom = t.kind === 'blossom';
       // A bush is a crown or two sunk to their shoulders in the ground; a tree of the village has its foot behind its houses.
       const sunk = blossom ? 0 : t.kind === 'bush' ? 0.5 : 0.16;
-      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, blossom ? flower : undefined);
+      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, 0, blossom ? flower : undefined);
       if (sunk > 0) out[(n - 1) * 16 + 1] = -FOOT_M;
     }
     // The nearest rows first: they hide the most.
     for (let layer = 0; layer < RIDGE_CROWNS.length; layer++) {
       const spec = RIDGE_CROWNS[layer]!;
       // Half a preset's rows on the farther ridge.
-      for (let row = Math.min(spec.rows, Math.ceil(this.rows / (layer + 1)), MOST_ROWS) - 1; row >= 0; row--) {
+      const rows = Math.min(spec.rows, Math.ceil(this.rows / (layer + 1)), MOST_ROWS);
+      // The nearer half of them hang from the crest of what stands before the slope, the others from the hill's own.
+      const back = Math.ceil(rows / 2);
+      for (let row = rows - 1; row >= 0; row--) {
         for (const chunk of far.chunks) {
           const ridge = chunk.ridges[layer];
           if (!ridge) continue;
@@ -133,22 +140,31 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             const x = ((i + (row % 2) * 0.5 + h(0) * 0.7) / count) * length;
             const at = Math.min(x / ridge.step, ridge.heights.length - 1.001);
             const j = Math.floor(at);
-            const crest = ridge.heights[j]! + (ridge.heights[j + 1]! - ridge.heights[j]!) * (at - j);
+            const along = (of: readonly number[]): number => of[j]! + (of[j + 1]! - of[j]!) * (at - j);
+            const top = along(ridge.heights);
             // Where the ridges sink away towards the sea, its woods sink with it.
-            const share = Math.min(crest / RIDGE_LAYERS[layer]!.minHeight, 1);
+            const share = Math.min(top / RIDGE_LAYERS[layer]!.minHeight, 1);
             if (share < 0.3) continue;
+            const before = along(ridge.spurs);
+            const crest = row < back ? top : before;
+            const down = row < back ? row : row - back;
             // Scrub here, a stand of old trees there: the belt swells and sinks.
             const stand = Math.min(Math.max((valueNoise1D(far.seed, SALT_STAND + layer, (chunk.start + x) / spec.standM) - 0.2) * 1.7, 0), 1);
             const usual = share * (spec.heightM[0] + (spec.heightM[1] - spec.heightM[0]) * stand);
             const height = usual * (0.85 + 0.55 * h(1) ** 2);
             // Its crowns' heads stand clear of the hill at the crest; each row down, most of a crown lower.
-            const foot = crest - height * 0.62 - row * usual * 0.42 + (h(2) - 0.5) * usual * 0.2;
+            const foot = crest - height * 0.62 - down * usual * 0.42 + (h(2) - 0.5) * usual * 0.2;
             // The hill is less tall than so many rows: the one that reaches its foot is the last.
             if (foot + usual * 0.42 < -height * 0.3) continue;
             const y = Math.max(foot, -height * 0.3);
+            // Nor one that only what stands before the slope would be seen of.
+            if (row < back && y + 0.8 * height < before) continue;
             const place = (((card * RIDGE_PLACES.turn) % RIDGE_PLACES.of) + RIDGE_PLACES.of) % RIDGE_PLACES.of;
             const z = -ridge.depth + 1 + (row + place / RIDGE_PLACES.of) * spec.rowM;
-            put(chunk.start - origin + x, y, z, height, h(4), h(3), h(5) < 0.5, 2 + layer, cut);
+            // How far it is in the light: by its place under that crest, in clumps of a few crowns, and its own.
+            const clump = valueNoise1D(far.seed, SALT_CLUMP + row, (chunk.start + x) / CLUMP_M) - 0.5;
+            const tone = Math.min(Math.max(0.78 * woodedMass(crest - y - 0.62 * height, crest) + 0.5 * clump + 0.34 * h(4) - 0.06, 0), 1.1);
+            put(chunk.start - origin + x, y, z, height, tone, h(3), h(5) < 0.5, 2 + layer, cut, Math.min(Math.max(along(ridge.slopes), -0.9), 0.9));
           }
         }
       }

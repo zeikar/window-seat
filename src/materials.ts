@@ -573,6 +573,14 @@ export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, fu
 export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0.5, lit: 0.9 } as const;
 
 /**
+ * The wooded hills' masses of light (#353): a back or a spur is lit at its head and goes dark down to `down` of its height,
+ * so each stands off the one behind it by a step. How far that leans the leaves to the light and out of it
+ * (`lean`), how dark and how light it makes their greens (`level`), and how far a slope towards the sun or away from it leans
+ * them (`slope`, for a rise of 1).
+ */
+export const WOODED_FORM = { down: [0.05, 0.6], lean: 0.8, level: [0.54, 1.14], slope: 0.8 } as const;
+
+/**
  * The light inside the carriage (#66; render/light/cabin.ts), which its surfaces shade in:
  * - `lamp`, `lampAtFloor`: the ceiling lights' share of the palette's interior light at `lampHeightM`
  *   and up, and at the floor: under 1, so that the interior stays calmer than the window;

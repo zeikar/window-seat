@@ -389,6 +389,29 @@ describe('the ridges\' crowns (#136)', () => {
     expect(crowns.object.visible).toBe(false);
   });
 
+  it('hang from the hills’ crests and from the spurs before them, lit at each and dark under it (#353)', () => {
+    const level = 25;
+    const spur = 14;
+    const plain = far(7, FAR_CHUNK_SPAN);
+    crowns.build({ ...plain, chunks: plain.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => level), slopes: r.slopes.map(() => 0.3), spurs: r.spurs.map(() => spur) })) })) });
+    const at = crowns.object.instanceMatrix.array;
+    const cards = Array.from({ length: crowns.object.count }, (_, i) => ({ head: at[i * 16 + 1]! + 0.62 * at[i * 16 + 5]!, lit: at[i * 16 + 3]!, out: -at[i * 16 + 2]!, kind: at[i * 16 + 7]!, slope: at[i * 16 + 11]! })).filter((c) => c.kind === 2);
+    const mean = (from: number, to: number, before: boolean): number => {
+      const of = cards.filter((c) => c.head > from && c.head < to && c.out < 300 - 4 * 5 + 1 === before);
+      expect(of.length).toBeGreaterThan(40);
+      return of.reduce((sum, c) => sum + c.lit, 0) / of.length;
+    };
+    // The hill's own rows, farther out, and then the spur's.
+    expect(mean(level - 1, level + 3, false)).toBeGreaterThan(mean(spur, level - 6, false) + 0.2);
+    expect(mean(spur - 1, spur + 3, true)).toBeGreaterThan(mean(spur, level - 6, false) + 0.2);
+    for (const { slope, lit } of cards) {
+      expect(slope).toBeCloseTo(0.3, 6);
+      expect(lit).toBeGreaterThanOrEqual(0);
+      // Past 1.5 a card is there for its shadow alone.
+      expect(lit).toBeLessThanOrEqual(1.11);
+    }
+  });
+
   it('are fewer on Low', () => {
     crowns.apply(PRESETS.high.trees.ridgeRows);
     crowns.build(far(7, 0));

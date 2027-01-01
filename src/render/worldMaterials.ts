@@ -40,7 +40,7 @@ import {
   WIND_WAVES,
   TRACK_RUTS,
 } from '../config';
-import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS } from '../materials';
+import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
 import { ALBEDO, FOREST, CROSSING, LAND, YARD_CROP } from '../palette';
 import { hash01 } from '../sim/random';
 import { AERIAL_GLSL, ridgeFogDepth, ridgeFootHeight } from './atmosphere/aerial';
@@ -758,6 +758,7 @@ attribute float aLayer;
 attribute float aBelow;
 attribute float aSlope;
 attribute float aRaised;
+attribute float aSpur;
 uniform vec3 uRidge[RIDGE_LAYERS];
 uniform vec3 uRidgeSunward[RIDGE_LAYERS];
 uniform vec3 uRidgeLit[RIDGE_LAYERS];
@@ -786,6 +787,7 @@ varying float vBelow;
 varying float vSlope;
 varying float vTall;
 varying float vRaised;
+varying vec2 vSpur;
 varying vec3 vWorld;
 
 void main() {
@@ -815,6 +817,8 @@ void main() {
   vBelow = aBelow;
   vSlope = aSlope;
   vRaised = aRaised;
+  // What stands before its slope: how high, and that much over the slope's own foot under the crest.
+  vSpur = vec2(aSpur, position.y + aBelow);
   // How much of its relief the hill is tall enough for: its crest's height, the same all down it. The farther layers have it as mountains alone.
   vTall = smoothstep(uRidgeCrest[layer].x, uRidgeCrest[layer].y, position.y + aBelow) * (layer < WOODED ? 1.0 : aRaised);
   vWorld = world.xyz;
@@ -913,6 +917,21 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
 }
 `;
 
+/**
+ * `woodedMass(below, crest)`: how far a wooded slope is in the light (0–1) so far (m) under the crest it hangs from, itself so high: lit at
+ * its head, dark down it (materials.ts, WOODED_FORM). {@link woodedMass} is the same for the cards.
+ */
+const WOODED_FORM_GLSL = /* glsl */ `
+float woodedMass(float below, float crest) {
+  return 1.0 - smoothstep(${WOODED_FORM.down.map((v) => v.toFixed(3)).join(', ')}, below / max(crest, 1.0));
+}
+`;
+export function woodedMass(below: number, crest: number): number {
+  const [from, to] = WOODED_FORM.down;
+  const t = Math.min(Math.max((below / Math.max(crest, 1) - from) / (to - from), 0), 1);
+  return 1 - t * t * (3 - 2 * t);
+}
+
 /** What {@link TREETOPS_GLSL} reads: the trees' pictures, and five greens and the trees' tones of the hour in force. */
 export function treetopUniforms(look: Look, greens: IUniform<Color[]>): Record<'uTrees' | 'uCanopy' | 'uGreens' | 'uTones', IUniform> {
   return { ...canopyOf(look), uGreens: greens, uTones: look.uniforms.uTreeTones };
@@ -937,6 +956,7 @@ varying float vBelow;
 varying float vSlope;
 varying float vTall;
 varying float vRaised;
+varying vec2 vSpur;
 varying vec3 vWorld;
 ${AERIAL_GLSL}
 ${RIDGE_HAZE_GLSL}
@@ -946,6 +966,7 @@ ${CLOUD_SHADOW_GLSL}
 #endif
 
 ${TREETOPS_GLSL}
+${WOODED_FORM_GLSL}
 uniform vec3 uMountain[3];
 void main() {
   // A flat, backlit silhouette in the shadow band, but for the hills that have relief (from
@@ -973,7 +994,13 @@ void main() {
   #endif
   if (vWoods.x > 0.0) {
     float lod = max(log2(fwidth(vBelow) * vWoods.z * treetopTexels()), 0.0);
-    color = ridgeWood(treetopSlope(vRows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue);
+    // The spur before the slope has rows of its own from its crest down, which the heads of its first row break.
+    float bumps = abs(sin(3.14159 * vRows.x)) * 0.3 / vWoods.z;
+    float crest = vSpur.x + bumps > vHeight ? vSpur.x : vSpur.y;
+    vec2 rows = vRows + vec2(0.0, (crest - vSpur.y) * vWoods.y);
+    float mass = woodedMass(crest - vHeight, crest);
+    lean += ${WOODED_FORM.lean.toFixed(3)} * (mass - 0.5) + ${WOODED_FORM.slope.toFixed(3)} * vSlope * ALONG * uSunFlat.x;
+    color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w), vShaded, vBlue) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
   }
 
   color = ridgeHaze(color, vWorld, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));

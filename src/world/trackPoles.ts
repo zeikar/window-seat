@@ -1,10 +1,12 @@
 import { MIDDLE_BAND_MAX, TRACK_POLES } from '../config';
 import { hash01 } from '../sim/random';
+import { ridgeScale } from './coast';
 import { farVillageAt } from './farVillages';
 import type { FootprintSource } from './gauge';
-import { ridgeHeight, type ChunkDescription } from './generate';
+import type { ChunkDescription } from './generate';
 import { landUseIn, type LandRoad, type ParcelKind } from './landuse';
 import { pylonsIn } from './pylons';
+import { plainRidge } from './ridges';
 
 /*
  * The wooden power poles beside some of the farm tracks (#302). Pure functions of (seed, world position), no Three.js.
@@ -49,8 +51,8 @@ function lineBeside(seed: number, road: LandRoad): PoleLine | null {
   // Where neighbouring tracks call for one, the lowest draw has it.
   if (draw(road.id) >= Math.min(share, draw(road.id - 1), draw(road.id + 1))) return null;
   if (road.lateral0 > firstM - 2 || road.lateral1 < MIDDLE_BAND_MAX) return null;
-  // How high the trees at the hills' foot stand there.
-  if (ridgeHeight(seed, 0, road.x0) < hideM) return null;
+  // How high the trees at the hills' foot stand there: at least so high, whatever hill is on them (world/generate.ts, ridgeHeight).
+  if (plainRidge(seed, 0, road.x0) * ridgeScale(seed, road.x0, 0) < hideM) return null;
   const land = landUseIn(seed, road.x0 - 3, road.x1 + 3);
   if (land.parcels.some((p) => !FIELDS.has(p.kind))) return null;
   const x = Math.min(road.x0, ...land.ditches.filter((d) => d.track === road.id && d.axis === 'across' && d.x1 <= road.x0 + 0.01).map((d) => d.x0)) - besideM;

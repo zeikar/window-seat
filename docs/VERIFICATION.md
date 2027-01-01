@@ -197,7 +197,13 @@ The guard reads the table below, so keep to this format:
   - **Mountains.** [src/world/mountains.test.ts](../src/world/mountains.test.ts) holds the ranges
     kilometres long with open plain between, each with one leading peak, over foothills that lie
     before it and clear the woods, not all alike, without a step or a wall, under the moon's middle,
-    in open land, clear of the coasts, and the wooded ridges as they were.
+    in open land, clear of the coasts.
+  - **The wooded hills.** [src/world/hills.test.ts](../src/world/hills.test.ts) holds their skyline
+    each view's own, with a good half more relief than the noise before it and about a third of the views low, without a step;
+    every treetop under the lower edge of the night's moon, nothing covered of a range that
+    showed over the woods by noise alone, and a line of trees wherever one stood.
+    [src/render/vegetation/treeCards.test.ts](../src/render/vegetation/treeCards.test.ts) holds
+    half the crowns on the spurs before them, lit at each crest and dark under it.
     [src/render/atmosphere/aerial.test.ts](../src/render/atmosphere/aerial.test.ts) holds the air
     thinner before their heads than at their feet, and all that shows of them darker than the sky
     behind it at every hour, in either weather.
