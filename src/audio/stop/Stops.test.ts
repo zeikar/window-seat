@@ -334,6 +334,31 @@ describe('the sounds of a stop, against the ride', () => {
     }
   });
 
+  it('are not held back by another hour while none have come yet: the doors before the right insects (#346)', () => {
+    // At the station the ride opens at, its sound just turned on, and at a later one.
+    for (const later of [false, true]) {
+      const { ride, run, seconds, outside, requests, waiting, wrong } = aboard({ late: true });
+      if (later) {
+        run(() => ride.state === 'RUNNING');
+        // The opening station's, long gone.
+        waiting.shift();
+        run(() => ride.state === 'STOPPED');
+      }
+      seconds(0.5);
+      outside.hour = 'night';
+      seconds(1);
+      waiting.shift()!();
+      seconds(0.1);
+      expect(started.filter((s) => s.name === 'shut')).toHaveLength(1);
+      expect(requests.at(-1)!.hour).toBe('night');
+      waiting.shift()!();
+      seconds(0.1);
+      expect(started.filter((s) => s.name === 'shut')).toHaveLength(1);
+      expect(started.filter((s) => s.loop)).toHaveLength(2);
+      expect(wrong).toEqual([]);
+    }
+  });
+
   it('change the insects over smoothly, one hour after another, and leave none behind a pause (#346)', () => {
     started.length = 0;
     clock.currentTime = 100;
@@ -378,6 +403,10 @@ describe('the sounds of a stop, against the ride', () => {
       seconds(1);
       outside.through = !through;
       seconds(3.5);
+      expect(heard().includes('melody')).toBe(!through);
+      // Nor another hour, whose sounds are made anew (#346).
+      outside.hour = 'night';
+      seconds(0.5);
       expect(heard().includes('melody')).toBe(!through);
       ride.pause();
       seconds(1);
