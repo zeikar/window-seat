@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOUSE_AERIAL_M, HOUSE_DETAIL } from '../config';
+import { HOUSE_AERIAL_M, HOUSE_DETAIL, RAIN_BREAK } from '../config';
 import { DUSK, FOREST, GOLDEN_HOUR, NIGHT, SUMMER_DAY, VILLAGE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { HOUSE_FORMS, type HouseForm } from '../world/houseLooks';
@@ -8,7 +8,7 @@ import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_BANDS, type KawaraBand, t
 import { depthStep } from './depthSteps';
 import { houseBand, houseCell, housePaint, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
 import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
-import { lampOnAt } from './surface';
+import { lampOnAt, washingIn } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
 
 /** The kind of the panes that never light (houseMesh.ts, HOUSE_LAMPS). */
@@ -155,8 +155,9 @@ describe('the houses’ mesh', () => {
           const area = Math.hypot(...cross);
           if (area < 1e-6) continue;
           expect((cross[0]! * n[a * 3]! + cross[1]! * n[a * 3 + 1]! + cross[2]! * n[a * 3 + 2]!) / area).toBeGreaterThan(0.98);
-          // Its three corners in one band's rows, so it never samples a neighbour's.
-          const rows = [a, b, c].map((i) => (1 - uv[i * 2 + 1]!) * KAWARA_ATLAS_HEIGHT);
+          // Its three corners in one band's rows, so it never samples a neighbour's; a sheet of washing's row is its v's fraction (#348).
+          const rowOf = (v: number): number => (1 - (washingIn(v, 0, 0) ? v - Math.floor(v) : v)) * KAWARA_ATLAS_HEIGHT;
+          const rows = [a, b, c].map((i) => rowOf(uv[i * 2 + 1]!));
           expect(bands.some(([r0, r1]) => rows.every((r) => r >= r0 && r <= r1)), `rows ${rows}`).toBe(true);
         }
       }
@@ -230,6 +231,39 @@ describe('the houses’ mesh', () => {
     expect(vertices).toBeGreaterThan(0.3 * MAX_HOUSE_VERTICES);
     expect(triangles).toBeLessThanOrEqual(0.8 * MAX_HOUSE_TRIANGLES);
     expect(triangles).toBeGreaterThan(0.3 * MAX_HOUSE_TRIANGLES);
+  });
+
+  it('hangs its washing out by day in clear weather, and takes all of it in, house by house, in rain and by dusk, its poles left (#348)', () => {
+    /** The washing of the written house: each corner's `v`, and its moment. */
+    const sheets = (): number[] => Array.from({ length: writer.vertices }, (_, i) => writer.uv[i * 2 + 1]!).filter((v) => washingIn(v, 0, 0) !== null);
+    const firstOf = (v: readonly number[], at: (v: number, x: number) => number): number => {
+      for (let x = 0; x <= 1; x += 0.002) if (v.some((w) => at(w, x) > 0)) return x;
+      return Infinity;
+    };
+    const moments = new Set<number>();
+    let hung = 0;
+    for (const houses of HOUSES.values()) {
+      for (const h of houses.filter((h) => h.laundry)) {
+        write([{ ...h, lateral: 30 }]);
+        const all = sheets();
+        if (all.length === 0) continue;
+        hung++;
+        for (const v of all) {
+          // By the clear day and the golden hour as it always was.
+          for (const hour of [SUMMER_DAY, GOLDEN_HOUR]) expect(washingIn(v, 0, hour.lampsOn)!.in).toBe(0);
+          for (const hour of [DUSK, NIGHT]) expect(washingIn(v, 0, hour.lampsOn)!.in).toBe(1);
+          // In under the thinnest rain that falls for long (config.ts, RAIN_BREAK), whatever the hour.
+          expect(washingIn(v, Math.min(2 * RAIN_BREAK.rain, 1), 0)!.in).toBe(1);
+        }
+        moments.add(firstOf(all, (v, x) => washingIn(v, x, 0)!.in));
+        // A sheet's upper corners are on the pole and its lower ones as far under it as they are written.
+        const ys = Array.from({ length: writer.vertices }, (_, i) => i).filter((i) => washingIn(writer.uv[i * 2 + 1]!, 0, 0) !== null);
+        for (const i of ys) expect(writer.position[i * 3 + 1]! + washingIn(writer.uv[i * 2 + 1]!, 0, 0)!.drop).toBeCloseTo(1.95 * h.scale, 1);
+      }
+    }
+    expect(hung).toBeGreaterThan(30);
+    // Not all at one moment.
+    expect(moments.size).toBeGreaterThan(10);
   });
 
   it('lights no window by day, a few by the golden hour, and more on into the night (#194)', () => {

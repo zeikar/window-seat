@@ -120,7 +120,7 @@ function poles(w: HouseWriter, { look }: YardThing): void {
   for (const z of [-0.26, 0.26]) w.bar(FITTING, [-length / 2, height - 0.06, z], [length / 2, height - 0.06, z], 0.045, 'frameAlu');
   if (look > 0.55) return;
   const at = -0.8 + look * 2;
-  for (const s of [-1, 1]) w.plain(FITTING, [[at, height - 0.06, 0.27], [at + 0.36, height - 0.06, 0.27], [at + 0.36, height - 0.78, 0.29], [at, height - 0.78, 0.29]], look < 0.3 ? 'washWhite' : 'washPink', [0, 0, s]);
+  w.sheet(FITTING, [[at, height - 0.06, 0.27], [at + 0.36, height - 0.06, 0.27], [at + 0.36, height - 0.78, 0.29], [at, height - 0.78, 0.29]], look < 0.3 ? 'washWhite' : 'washPink', look / 0.55, 0);
 }
 
 const FRAMES = ['tin', 'capTinRed', 'steel', 'capTinBlue'] as const satisfies readonly HousePaint[];
