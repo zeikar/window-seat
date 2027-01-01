@@ -1,6 +1,6 @@
-import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, LOW_FRAME_MS, REFRESH_NEAR } from '../config';
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STABLE_MS, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, LOW_FRAME_MS, REFRESH_NEAR } from '../config';
 import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
-import type { AutoQualityStatus } from '../render/autoQuality';
+import type { AutoQualityRoom, AutoQualityStatus } from '../render/autoQuality';
 import { pictureMs } from '../render/frameClock';
 import type { QualityPreset } from '../render/quality';
 import type { PassName, PassPreset } from './plan';
@@ -19,6 +19,8 @@ export interface AutoResult {
   readonly moves: readonly { readonly to: QualityPreset; readonly atS: number; readonly read: AutoReading }[];
   /** What it read last, on `to`. */
   readonly last: AutoReading;
+  /** The room it has had for a step up from `to`. */
+  readonly room: AutoQualityRoom;
   readonly seconds: number;
 }
 
@@ -247,14 +249,27 @@ function autoText({ from, to, moves, seconds }: AutoResult): string {
 }
 
 /** A line for what auto read at each move, and one for the preset it ended on. */
-function autoReadings({ from, to, moves, last }: AutoResult): string[] {
+function autoReadings({ from, to, moves, last, room }: AutoResult): string[] {
   const lines = moves.map((m, i) => {
     // Within its budget it stepped up, by the limit for that.
     const up = m.read.measured <= m.read.budget ? (AUTO_QUALITY_STEP_UP_MS as Partial<Record<QualityPreset, number>>)[m.to] : undefined;
     const limit = up === undefined ? undefined : `under the ${ms(up)} ms for a step up to ${PRESET_LABELS[m.to]}`;
     return `  - Went to ${PRESET_LABELS[m.to]} on: ${readingText(m.read, limit !== undefined || AUTO_QUALITY_STRICT.includes(moves[i - 1]?.to ?? from), limit)}`;
   });
-  return last.source === null || last.measured === 0 ? lines : [...lines, `  - Last read on ${PRESET_LABELS[to]}: ${readingText(last, AUTO_QUALITY_STRICT.includes(to))}`];
+  if (last.source === null || last.measured === 0) return lines;
+  lines.push(`  - Last read on ${PRESET_LABELS[to]}: ${readingText(last, AUTO_QUALITY_STRICT.includes(to))}`);
+  // (A move uses up its step up, and frame intervals allow none.)
+  if (to === 'medium' && moves.length === 0 && last.source === 'gpu') lines.push(`  - Why not High: ${roomText(room)}`);
+  return lines;
+}
+
+/** How near auto came to a step up to High, and what broke it off. */
+function roomText({ bestMs, overMs, late }: AutoQualityRoom): string {
+  const limit = AUTO_QUALITY_STEP_UP_MS.high;
+  const broke = [...(overMs > 0 ? [`the GPU timer read up to ${ms(overMs)} ms`] : []), ...(late ? ['frames came late'] : [])];
+  const after = broke.length > 0 ? `; then ${broke.join(', and ')}` : '';
+  const had = (Math.floor(bestMs / 100) / 10).toFixed(1);
+  return `at best it had ${had} of the ${AUTO_QUALITY_STABLE_MS / 1000} s it takes with the timer under ${ms(limit)} ms and the frames in time${after}`;
 }
 
 /** `strict`: where auto takes a few late frames for late already, as on High, or before a step up. */

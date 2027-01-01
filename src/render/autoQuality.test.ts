@@ -222,7 +222,7 @@ describe('the auto-quality policy', () => {
       expect(run(new AutoQualityPolicy(start), () => under, inTime).map((s) => s.to), start).toEqual([next]);
       expect(run(new AutoQualityPolicy(start), () => over, inTime), start).toEqual([]);
     }
-    // Nor when the headroom breaks off before 10 s.
+    // Nor when it is over the limit for about as long as under it.
     const broken = new AutoQualityPolicy('low');
     expect(run(broken, (t) => (Math.floor(t / 8000) % 2 === 0 ? 3 : 7), inTime)).toEqual([]);
     // Nor when the frames come late, or did for a while within the 10 s.
@@ -233,6 +233,73 @@ describe('the auto-quality policy', () => {
     const after = run(late, () => 3, { from: 9000, to: 60_000, paceMs: FRAME_MS });
     expect(after.map((s) => s.to)).toEqual(['medium']);
     expect(after[0]!.at).toBeGreaterThan(9000 + AUTO_QUALITY_STABLE_MS);
+  });
+
+  describe('the room for a step up, counted where the timer swings (#372)', () => {
+    /** Medium's ride with these GPU times (ms), the frames in time: when it went up (s), and the policy. */
+    const upAfter = (timer: (t: number) => number, seconds: number, paceMs: (t: number) => number = () => FRAME_MS) => {
+      const policy = new AutoQualityPolicy('medium');
+      const up = run(policy, timer, { to: seconds * 1000, paceMs }).find((s) => s.to === 'high');
+      return { up: up === undefined ? Number.POSITIVE_INFINITY : up.at / 1000, policy };
+    };
+    /** `over` ms for the last `ms` of every `every` s, else `under`. */
+    const bursts = (every: number, ms: number, under = 6.5, over = 13) => (t: number) => (t % (every * 1000) < every * 1000 - ms ? under : over);
+
+    it('goes up within 40 s where the timer is over the limit for a moment every few seconds (an Apple M1 Max)', () => {
+      // (A quarter of a second of them holds the p90 over for the window's two.)
+      for (const [every, ms] of [[6, 250], [7, 250], [8, 500], [9, 1000]] as const) {
+        const label = `${ms} ms every ${every} s`;
+        const { up } = upAfter(bursts(every, ms), 40);
+        // Never 10 s on end.
+        expect(up, label).toBeGreaterThan((AUTO_QUALITY_WARMUP_MS + AUTO_QUALITY_STABLE_MS) / 1000 + 2);
+        expect(up, label).toBeLessThan(40);
+      }
+    });
+
+    it('never goes up where the timer is over the limit about as often as under it', () => {
+      for (const [every, ms] of [[3, 1000], [4, 250], [6, 2000], [8, 3000], [12, 4000], [16, 7000]] as const) {
+        expect(upAfter(bursts(every, ms), 1800).up, `${ms} ms every ${every} s`).toBe(Number.POSITIVE_INFINITY);
+      }
+      // About the limit by chance, a little more often over it than under.
+      let ups = 0;
+      for (let seed = 1; seed <= 20; seed++) {
+        const random = chance(seed);
+        const spread = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+        if (upAfter(() => 10.05 - 1.2816 + spread(), 300).up < 300) ups++;
+      }
+      expect(ups).toBeLessThanOrEqual(3);
+    });
+
+    it('goes up where a heavy stretch is over, however long it was', () => {
+      // (At most 5 s are owed.)
+      for (const heavy of [10, 60, 600]) expect(upAfter((t) => (t < heavy * 1000 ? 14 : 7), heavy + 60).up - heavy).toBeLessThan(20);
+    });
+
+    it('starts again from nothing once frames come late, in a swing of the timer too', () => {
+      // Late frames from 8 to 9 s, while the timer is over the limit or under it.
+      for (const during of [7, 13]) {
+        const { up } = upAfter((t) => (t > 8000 && t < 9000 ? during : 7), 60, (t) => (t > 8000 && t < 9000 ? 2 * FRAME_MS : FRAME_MS));
+        expect(up, `${during} ms`).toBeGreaterThan(9 + AUTO_QUALITY_STABLE_MS / 1000);
+        expect(up, `${during} ms`).toBeLessThan(60);
+      }
+    });
+
+    it('tells how near it came, and what took it back', () => {
+      // 2 s of warm-up, then 5 of room.
+      const swing = (ms: number) => (t: number) => (t < 7000 ? 7 : ms);
+      const { policy } = upAfter(swing(12.5), 12);
+      expect(policy.status().room).toEqual({ ms: expect.closeTo(-2, -4), bestMs: expect.closeTo(5200, -3), overMs: 12.5, late: false });
+      const late = upAfter(swing(7), 8.5, (t) => (t < 7000 ? FRAME_MS : 2 * FRAME_MS)).policy;
+      expect(late.status().room).toEqual({ ms: 0, bestMs: expect.closeTo(5200, -3), overMs: 0, late: true });
+      // None to tell of once its step up is used, and none on intervals.
+      const none = { ms: 0, bestMs: 0, overMs: 0, late: false };
+      const low = new AutoQualityPolicy('low');
+      run(low, () => 3, { to: 60_000, paceMs: FRAME_MS });
+      expect(low.status()).toMatchObject({ preset: 'medium', steppedUp: true, room: none });
+      const raf = new AutoQualityPolicy('medium');
+      run(raf, () => 5, { to: 60_000, source: 'raf' });
+      expect(raf.status().room).toEqual(none);
+    });
   });
 
   it('never oscillates: after a step down, step-ups are locked out', () => {
@@ -1184,7 +1251,7 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
         const reads = { medium: spread(8.46, 9.71, seed), high: spread(19.52, 20.21, seed) } as Record<QualityPreset, () => number>;
         const { switches, probes, policy } = ride({ hz: 60, seconds: 300, timer: (_, preset) => reads[preset](), gpu: (_, preset) => (preset === 'medium' ? 8 : 14) });
         expect(switches.map((s) => s.to), `seed ${seed}`).toEqual(['high']);
-        // Over 10 ms for a moment, it counts its 10 s again.
+        // A moment over 10 ms takes some of its 10 s back.
         expect(switches[0]!.at, `seed ${seed}`).toBeGreaterThanOrEqual(upOnce);
         expect(switches[0]!.at, `seed ${seed}`).toBeLessThan(20_000);
         expect(probes).toEqual([]);
@@ -1265,6 +1332,13 @@ describe('the GPU timer and how late the frames come, together (#317)', () => {
       for (const every of [15, 20, 22, 25, 30, 60]) {
         const ms = (_: number, preset: QualityPreset) => (preset === 'medium' ? 8 : 14);
         expect(ride({ hz: 60, seconds: 120, timer: ms, gpu: ms, page: (_, frame) => (frame % every === 0 ? 30 : 3) }).switches, `one in ${every}`).toEqual([]);
+      }
+    });
+
+    it('never goes up where Medium’s frames come late, its timer over the limit for a moment every few seconds too (#372)', () => {
+      for (const every of [15, 60, 118]) {
+        const ms = (at: number, preset: QualityPreset) => (preset === 'high' ? 14 : at % 7000 < 250 ? 13 : 7);
+        expect(ride({ hz: 60, seconds: 300, timer: ms, gpu: () => 7, page: (_, frame) => (frame % every === 0 ? 30 : 3) }).switches, `one in ${every}`).toEqual([]);
       }
     });
 

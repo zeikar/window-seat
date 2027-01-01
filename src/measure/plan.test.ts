@@ -62,13 +62,20 @@ describe('the measuring plan', () => {
     }
   });
 
+  it('watches auto go up where its timer swings far over the limit every few seconds (#372)', () => {
+    // An Apple M1 Max: p90 about 7 ms and for a moment well over, no frame late.
+    const { up, end } = watched((at, preset) => (preset === 'high' ? 15 : at % 8000 < 7500 ? 6.5 : 16));
+    expect(up).not.toBeNull();
+    expect(end - up!).toBeGreaterThanOrEqual(FULL_PLAN.auto!.afterMs);
+  });
+
   it('watches auto no longer than it must where it has nothing to decide', () => {
     const { settleMs, ms } = FULL_PLAN.auto!;
     // Far over the limit, the frames in time.
     expect(watched(() => 14)).toEqual({ up: null, end: expect.closeTo(settleMs, -2) });
     // Just over it, it may yet go up.
     expect(watched(() => 10.5)).toEqual({ up: null, end: expect.closeTo(ms, -2) });
-    const late = { preset: 'medium', phase: 'measuring', source: 'gpu', measured: 8, late: 0.2 } as const;
+    const late = { preset: 'medium', phase: 'measuring', source: 'gpu', measured: 8, late: 0.2, room: { ms: 0, bestMs: 0, overMs: 0, late: true } } as const;
     expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, late)).toBe(false);
     expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, { ...late, source: 'raf', late: Number.NaN })).toBe(false);
     expect(watchesAuto(FULL_PLAN.auto!, settleMs, null, { ...late, phase: 'overloaded' })).toBe(true);
