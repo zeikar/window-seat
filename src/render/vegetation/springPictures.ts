@@ -30,8 +30,8 @@ const CLOUDS: Readonly<Record<'round' | 'wide' | 'fruit', readonly Cloud[]>> = {
 };
 /** From how high up its box a tree may be as wide as that (treePictures.ts, OUTLINES). */
 const WIDEST = { round: 0.32, wide: 0.5, fruit: 0.36 } as const;
-/** Its boughs: the clouds each ends in, the first from the fork and the others out of that one on its way. */
-const BOUGHS = [[1, 0, 6], [2, 5, 7], [3, 8], [4, 9]] as const;
+/** Its boughs: the clouds each ends in, the first from the fork and the others out of that one on its way. (The seventh hides the first bough: it has none of its own.) */
+const BOUGHS = [[1, 0], [2, 5, 7], [3, 8], [4, 9]] as const;
 
 /**
  * A cherry in full flower: a short dark trunk that forks low into boughs spreading like an open hand, and along and over them its blossom in clouds,
@@ -61,7 +61,7 @@ function cherry(style: keyof typeof CLOUDS, half: number): SeasonPicture {
         const z = 0.1 + 0.05 * i;
         put(x, y, r * 0.66, z, 0, 0.03, of);
         // Smaller ones round its rim: those over it in the light, those under it in its shade, and a few out on their own twigs.
-        const n = 7;
+        const n = 6;
         for (let k = 0; k < n; k++) {
           const a = (k / n) * Math.PI * 2 + rng.range(-0.3, 0.3);
           const up = Math.sin(a);
@@ -139,7 +139,7 @@ function vetch(half: number, high: number, n: number, size: number, up: readonly
       const strokes: Stroke[] = [];
       const tall = (u: number): number => high * (1 - 0.35 * u * u);
       depths(strokes, half, tall, 0.6, rng);
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 28; i++) {
         const u = rng.range(-0.88, 0.88);
         const long = size * 1.5;
         const side = i % 2 ? 1 : -1;
@@ -191,15 +191,15 @@ export const SPRING_PICTURES: SeasonPictures = {
   round: cherry('round', 0.5),
   wide: cherry('wide', 0.575),
   fruit: cherry('fruit', 0.55),
-  susuki: rape(VERGE_PLANT_WIDE.susuki / 2, 0.66, 34, 0.039, [0, 0.25, 0.95], [0.8, 1, 0.94]),
-  goldenrod: rape(VERGE_PLANT_WIDE.goldenrod / 2, 0.66, 27, 0.038, [0, 0.64, 0.96], [0.97, 0.95, 0.51]),
+  susuki: rape(VERGE_PLANT_WIDE.susuki / 2, 0.66, 31, 0.04, [0, 0.25, 0.95], [0.8, 1, 0.94]),
+  goldenrod: rape(VERGE_PLANT_WIDE.goldenrod / 2, 0.66, 26, 0.0385, [0, 0.64, 0.96], [0.97, 0.95, 0.51]),
   foxtails: rape(VERGE_PLANT_WIDE.foxtails / 2, 0.8, 23, 0.052, [0, 0.72, 0.895], [0.95, 0.89, 0.08]),
-  daylilies: rape(VERGE_PLANT_WIDE.daylilies / 2, 0.92, 27, 0.064, [0, 0.28, 0.98], [0.68, 0.98, 0.82]),
-  kudzu: vetch(VERGE_PLANT_WIDE.kudzu / 2, 0.5, 30, 0.07, [0, 0.5, 0.9], [0.97, 0.96, 0.5]),
+  daylilies: rape(VERGE_PLANT_WIDE.daylilies / 2, 0.92, 24, 0.067, [0, 0.28, 0.98], [0.68, 0.98, 0.82]),
+  kudzu: vetch(VERGE_PLANT_WIDE.kudzu / 2, 0.5, 27, 0.073, [0, 0.5, 0.9], [0.97, 0.96, 0.5]),
   dayflowers: vetch(VERGE_PLANT_WIDE.dayflowers / 2, 0.8, 19, 0.1, [0, 0.76, 0.88], [0.99, 0.89, 0.12]),
   hydrangea: spiraea,
-  himawari: rape(YARD_CROPS.himawari.wide / 2, 0.6, 21, 0.04, [0, 0.6, 0.97], [0.92, 0.93, 0.8]),
-  aubergine: vetch(YARD_CROPS.aubergine.wide / 2, 0.48, 32, 0.068, [0, 0.5, 0.865], [1, 1, 0.96]),
+  himawari: rape(YARD_CROPS.himawari.wide / 2, 0.6, 20, 0.041, [0, 0.6, 0.97], [0.92, 0.93, 0.8]),
+  aubergine: vetch(YARD_CROPS.aubergine.wide / 2, 0.48, 28, 0.072, [0, 0.5, 0.865], [1, 1, 0.96]),
   ajisai: petals(YARD_CROPS.ajisai.wide / 2),
-  imo: rape(YARD_CROPS.imo.wide / 2, 0.9, 44, 0.082, [0, 0.5, 0.955], [0.95, 0.96, 0.9]),
+  imo: rape(YARD_CROPS.imo.wide / 2, 0.9, 41, 0.083, [0, 0.5, 0.955], [0.95, 0.96, 0.9]),
 };
