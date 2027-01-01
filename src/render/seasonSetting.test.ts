@@ -54,7 +54,7 @@ describe('the season chosen', () => {
   it('is summer by default, the stored choice before that, and the URL’s before both', () => {
     const chosen = (search: string, stored: SeasonChoice | null) => resolveSeason(search, stored, SEASONS);
     expect([chosen('', null), chosen('', 'winter'), chosen('?season=spring', 'winter'), chosen('?season=monsoon', 'winter')]).toEqual(['summer', 'winter', 'spring', 'winter']);
-    expect(resolveSeason('?season=autumn', null)).toBe('summer');
+    expect(resolveSeason('?season=autumn', null, ['summer'])).toBe('summer');
   });
 
   it('reads back only a choice that is offered, and none from a blocked storage', () => {
