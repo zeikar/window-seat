@@ -282,7 +282,8 @@ export function rape(p: Print): void {
       ink(p, v.leaf, [[[0, 14, 2], [0, -36, 1.4]]]);
       p.at(0, -12, turn > 0 ? 0.6 : -0.6, 0.5, () => greens(p, [[0, 30, 9]]));
       for (const [x, y, r] of [[-6, -38, 5], [6, -38, 5], [0, -46, 5.4], [-3, -33, 4], [4, -32, 4], [0, -39, 5]] as const) {
-        drawn(p, ring(x, y, r), v.maize, v.maizeLine, 1);
+        p.oval(x, y, r + 0.5).fill(v.maizeLine);
+        p.oval(x, y, r - 0.5).fill(v.maize);
         p.oval(x - 1.2, y - 1.4, r * 0.5).fill(v.yellow);
       }
     });
@@ -316,6 +317,10 @@ export function onions(p: Print): void {
   });
 }
 
+const STAR = Array.from({ length: 12 }, (_, i): Dot => {
+  const [turn, r] = [(i / 12) * TAU, i % 2 ? 3.6 : 12];
+  return [Math.sin(turn) * r, -Math.cos(turn) * r, 1];
+});
 export function strawberries(p: Print): void {
   for (const [x, y, turn, s] of [[17, -8, 0.3, 0.9], [-15, -5, -0.25, 1], [5, 15, 0.06, 0.96]] as const) p.at(x, y, turn, s, () => {
     drawn(p, [[-14, -12], [0, -16], [14, -12], [16, 0], [8, 14], [0, 21], [-8, 14], [-16, 0]], v.berry, v.tomatoLine, 1.7, () => {
@@ -323,7 +328,8 @@ export function strawberries(p: Print): void {
       for (const [a, b] of [[-9, -4], [-1, -6], [7, -4], [-5, 3], [4, 4], [0, 12], [10, 3], [-11, 4], [-4, 10]] as const) p.oval(a, b, 1, 1.5).fill(v.maize);
       p.oval(-8, -7, 3.4, 2, -0.6).fill(v.box, 0.75);
     });
-    for (let i = 0; i < 6; i++) p.at(0, -13, (i / 6) * TAU + 0.5, 1, () => drawn(p, [[0, 0, 1], [3, -5], [0, -12, 1], [-3, -5]], v.leaf, v.line, 1));
+    // Its leaves, a star in one outline: one each would be half a box's time.
+    p.at(0, -13, 0.5, 1, () => drawn(p, STAR, v.leaf, v.line, 1));
   });
 }
 

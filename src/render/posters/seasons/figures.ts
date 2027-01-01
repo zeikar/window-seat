@@ -79,8 +79,14 @@ export function seasonFigures({ FIGURES, YUKATA, yukata }: SummerFigures) {
       // The moon's own road on the river.
       for (let i = 0; i < 15; i++) k.ink(`${430 - 40 - ((i * 37) % 60)},${606 + i * 26} 430,${603 + i * 26} ${430 + 40 + ((i * 53) % 70)},${607 + i * 26}`, S.moon + '66', 5);
     },
+    // In two steps: so many strands are more than one of the summer's takes.
+    reedsFar: (k) => {
+      pampas(k, 1300, 1030, -0.1, 560);
+      pampas(k, 1392, 1030, 0.1, 640);
+    },
     reeds: (k) => {
-      for (const [x, lean, tall] of [[1300, -0.1, 560], [1392, 0.1, 640], [1470, 0.04, 520], [1210, -0.16, 500]] as const) pampas(k, x, 1030, lean, tall);
+      pampas(k, 1470, 1030, 0.04, 520);
+      pampas(k, 1210, 1030, -0.16, 500);
       blades(k, [[1306, 1030, -120, 330], [1380, 1030, 130, 380], [1216, 1030, -90, 300]]);
     },
     halo: FIREWORKS.halo!,
