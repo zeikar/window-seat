@@ -6,7 +6,7 @@ import { getBakedTextures } from './bake';
 import { CREEP_GLSL, creep } from './relief';
 import { createLook } from './toon';
 import { RICE_ROWS_GLSL, RICE_TUFTS_GLSL } from './vegetation/riceRows';
-import { GROVE_FLOOR } from './villages';
+import { BRIGHT_FLOOR, GROVE_FLOOR } from './villages';
 import { createWatersideMaterial } from './watersideMaterial';
 import { createGroundMaterial } from './worldMaterials';
 
@@ -114,8 +114,15 @@ describe('ground material', () => {
     const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
     const [from, to] = /float grove = step\((\d\.\d+), vShade\) \* step\(vShade, (\d\.\d+)\)/.exec(shader)!.slice(1).map(Number) as [number, number];
     const dark = Number(/step\((\d\.\d+), vShade\) \* smoothstep\(WOOD_FLOOR_FROM/.exec(shader)![1]);
-    expect(0.5).toBeLessThan(from);
+    expect(BRIGHT_FLOOR).toBeLessThan(from);
     expect(from < GROVE_FLOOR && GROVE_FLOOR < to).toBe(true);
     expect(dark > to && dark < 1).toBe(true);
+  });
+
+  it('greens the floor of a bright wood alone, by the shade it is given (#351)', () => {
+    const shader = createGroundMaterial(look, textures.waves, textures.grass).fragmentShader;
+    const [at, either] = /if \(abs\(vShade - (\d\.\d+)\) < (\d\.\d+)\) floor0/.exec(shader)!.slice(1).map(Number) as [number, number];
+    const green = (shade: number): boolean => Math.abs(shade - at) < either;
+    expect([BRIGHT_FLOOR, GROVE_FLOOR, 1].map(green)).toEqual([true, false, false]);
   });
 });

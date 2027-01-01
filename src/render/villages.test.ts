@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_TREE_CARDS, NEAR_GROUND_OUTER, TRAVEL_SCREEN_X, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
+import { MAX_TREE_CARDS, NEAR_GROUND_OUTER, TRAVEL_SCREEN_X, TREE_CARDS, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
@@ -275,6 +275,24 @@ describe('the village and forest layers', () => {
     world.dispose();
   });
 
+  it('leave the spare brush out of a bright wood on Low, and nothing else of it (#351)', () => {
+    const world = new World(look, textures, { seed: 65536 });
+    world.prime(12650);
+    let spare = 0;
+    for (const { index, object } of middleLayers(world, 'forests')) {
+      const { near, middle } = generateChunk(65536, index);
+      const share = PRESETS.low.trees.banks;
+      const late = (t: { readonly rank?: number }): boolean => (t.rank ?? 0) >= share;
+      const out = middle.trees.filter((t) => t.card === 'brush' && late(t)).length;
+      const rest = [middle.stationTrees, middle.bankPlants].reduce((n, of) => n + of.filter((t) => !late(t)).length, 0);
+      const hills = middle.hillTrees.filter((t) => t.rank < PRESETS.low.trees.hill[t.lateral < TREE_CARDS.twoWithinM ? 0 : 1]).length;
+      expect(instanced(object, 'trees-flat').count).toBe(near.vergePlants.length + middle.trees.length - out + middle.pines.length + middle.yardPlants.length + middle.fieldPlants.length + rest + hills);
+      spare += out;
+    }
+    expect(spare).toBeGreaterThan(50);
+    world.dispose();
+  });
+
   it('build every house, vending machine, tree and forest floor of a chunk where the description puts it, turned as it says', () => {
     for (const seed of [7, 2024]) {
       const world = new World(look, textures, { seed });
@@ -301,9 +319,10 @@ describe('the village and forest layers', () => {
       }
       for (const { index, object } of middleLayers(world, 'forests')) {
         const chunk = generateChunk(seed, index);
-        // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts); and of a great tree's leaves the larger clumps.
+        // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts); and of a great tree's leaves the larger clumps, and of a bright wood's spare brush a share.
         const leaves = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < PRESETS.low.trees.banks);
-        const wanted = [...chunk.near.vergePlants, ...chunk.middle.trees, ...leaves, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
+        const planted = chunk.middle.trees.filter((t) => t.card !== 'brush' || (t.rank ?? 0) < PRESETS.low.trees.banks);
+        const wanted = [...chunk.near.vergePlants, ...planted, ...leaves, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
         const mesh = instanced(object, 'trees-flat');
         expect(mesh.count).toBe(wanted.length);
         expect(instanced(object, 'trees-crowns').count).toBe(0);

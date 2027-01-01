@@ -14,7 +14,7 @@ import {
   TREE_SHAPES,
   UNDERGROWTH,
   VILLAGE_FEATURE_CLEARANCE_M,
-  type WOOD_CARDS,
+  WOOD_CARDS,
   WOOD_SEEN_M,
   type YARD_CROPS,
 } from '../config';
@@ -27,7 +27,7 @@ import { landUseIn, parcelRow, type LandParcel } from './landuse';
 import { featuresIn, type LineFeature } from './line';
 import { TUNNEL_HILL_REACH } from './tunnel';
 import { clearOfFeatures } from './villages';
-import { isDark, plantWood, woodAt, type WoodKind } from './woods';
+import { isDark, mixedStand, type MixedStand, plantWood, seenPastWalls, woodAt, type WoodKind } from './woods';
 
 /*
  * Forests, orchards and groves: the trees on the land use's forest, orchard and grove parcels
@@ -41,7 +41,8 @@ import { isDark, plantWood, woodAt, type WoodKind } from './woods';
  *   there. In a mixed wood the parcel's cells are about FOREST_TREE_PITCH_M a side; a cell holds a tree (by the
  *   parcel's row, FOREST_TREE_SHARE_BY_ROW), jittered in its cell, and maybe a low bush in the
  *   undergrowth (UNDERGROWTH). A parcel is a cedar plantation (CEDAR_STAND_SHARE, mostly
- *   cedar; on the mountains MOUNTAIN_CEDAR_STAND_SHARE) or a broadleaf wood (mostly broadleaf).
+ *   cedar; on the mountains MOUNTAIN_CEDAR_STAND_SHARE) or a broadleaf wood (mostly broadleaf). By the line
+ *   its trees are drawn together in clumps before a wall of its own (#351; world/woods.ts, mixedStand).
  * - An orchard's cells are ORCHARD_TREE_PITCH_M a side, each a small, round fruit tree (a
  *   bush's shape) at its centre, so they stand in straight rows along and across the line.
  * - A grove's cells are GROVE_TREE_PITCH_M a side, each a clump of bamboo, or in a broadleaf
@@ -67,7 +68,7 @@ export type TreeKind = (typeof TREE_KINDS)[number];
  */
 export type WoodCard = keyof typeof WOOD_CARDS;
 /** Whether a card is a wall: wide along the line, and no deeper than its stray across it. */
-export const isWall = (card: WoodCard | undefined): boolean => card === 'sugiWall' || card === 'caneWall';
+export const isWall = (card: WoodCard | undefined): boolean => card === 'sugiWall' || card === 'caneWall' || card === 'mixedWall';
 
 /** A hedge's leaves: clipped or let go, along the line or seen end-on. */
 export type HedgeCard = Exclude<keyof typeof HEDGE_CARDS, 'overlap'>;
@@ -166,12 +167,14 @@ export function woodsPresent(seed: number, x: number): boolean {
 }
 
 /** How a parcel's cells are planted. */
-interface Planting {
+interface Planting extends Partial<MixedStand> {
   pitch: number;
   /** A cell's tree: its kind and height (from the cell's hash), or null for none. */
-  tree(r: (salt: number) => number): { kind: TreeKind; height: number; fruit?: true } | null;
+  tree(r: (salt: number) => number): { kind: TreeKind; height: number; fruit?: true; card?: 'oak' } | null;
   /** How far a tree stands from its cell's centre, as a share of the cell, either way. */
   jitter: number;
+  /** Whether its trees are mostly cedars. */
+  cedars?: boolean;
   /** How much undergrowth stands at its trees' feet, as a share of a forest's (UNDERGROWTH). */
   undergrowth: number;
 }
@@ -199,6 +202,7 @@ function planting(seed: number, p: LandParcel): Planting | null {
         pitch: FOREST_TREE_PITCH_M,
         jitter: TREE_JITTER,
         undergrowth: 1,
+        cedars: cedarStand,
         tree(r) {
           if (r(SALT_TREE) >= share) return null;
           const other = r(SALT_TREE_KIND) < FOREST_MIX;
@@ -246,16 +250,19 @@ export function generateForest(seed: number, start: number, end: number): Tree[]
   const { parcels } = landUseIn(seed, start - WOOD_SEEN_M, end + WOOD_SEEN_M);
   const own = parcels.filter((p) => p.x1 > start && p.x0 < end);
   // Those by its parcels' far ends too: a wood is laid out from end to end.
-  const features = featuresIn(seed, Math.min(start, ...own.map((p) => p.x0)) - margin, Math.max(end, ...own.map((p) => p.x1)) + margin);
+  const features = featuresIn(seed, Math.min(start, ...parcels.map((p) => p.x0)) - margin, Math.max(end, ...parcels.map((p) => p.x1)) + margin);
   for (const p of own) {
     const wood = woodOf(seed, p);
     if (wood) {
       plantWood(seed, p, wood, parcels, features, start, end, trees);
-      // A mixed wood's trees stand all through it, and are planted as a grove's are.
+      // A mixed wood's trees are planted as a grove's are, by its cells.
       if (isDark(wood)) continue;
     }
     const plan = planting(seed, p);
-    if (plan) plantParcel(seed, p, plan, features, start, end, trees);
+    if (!plan) continue;
+    // By the line in clumps before its wall; farther out only where one sees past the wall before it.
+    const near = wood === 'mixed' && parcelRow(p) === 0;
+    plantParcel(seed, p, near ? { ...plan, ...mixedStand(seed, p, plan.cedars ?? false, features) } : wood ? { ...plan, ...seenPastWalls(seed, p, parcels, features) } : plan, features, start, end, trees);
   }
   return trees;
 }
@@ -277,43 +284,56 @@ function plantParcel(
   const cellDepth = (p.lateral1 - p.lateral0 - 2 * TREE_MARGIN_M) / across;
   const cellLength = (p.x1 - p.x0 - 2 * TREE_MARGIN_M) / along;
   // Only the columns whose trunks can lie in [start, end).
-  const first = Math.max(0, Math.floor((start - p.x0 - TREE_MARGIN_M) / cellLength) - 1);
-  const last = Math.min(along - 1, Math.ceil((end - p.x0 - TREE_MARGIN_M) / cellLength));
+  const stray = plan.stand ? 2 : 1;
+  const first = Math.max(0, Math.floor((start - p.x0 - TREE_MARGIN_M) / cellLength) - stray);
+  const last = Math.min(along - 1, Math.ceil((end - p.x0 - TREE_MARGIN_M) / cellLength) + stray - 1);
   for (let a = first; a <= last; a++) {
     const cx = p.x0 + TREE_MARGIN_M + (a + 0.5) * cellLength;
+    const undergrowth = plan.undergrowth * (plan.mounds?.(cx) ?? 1);
     for (let c = 0; c < across; c++) {
       const id = a * CELL_STRIDE + c;
       const r = (salt: number): number => hash01(seed, p.id, salt + id);
       const cl = p.lateral0 + TREE_MARGIN_M + cellDepth * (c + 0.5);
       // Plant a tree of `kind` and `height` at the cell's centre plus a jitter (shares of the
       // cell), if its crown stays inside the parcel and clear of every feature.
-      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, as: Pick<Tree, 'fruit' | 'under'> = {}, crown = h * TREE_SHAPES[kind].crown): void => {
+      const plant = (kind: TreeKind, h: number, jx: number, jl: number, turn: number, as: Pick<Tree, 'fruit' | 'under' | 'card'> = {}, crown = h * TREE_SHAPES[kind].crown): void => {
         const x = cx + cellLength * jx;
         // A mound at a front tree's foot moves back inside the parcel's margin, against the trunk.
         const lateral = as.under ? Math.max(cl + cellDepth * jl, p.lateral0 + TREE_MARGIN_M + crown) : cl + cellDepth * jl;
-        if (x < start || x >= end) return;
+        if (x < start || x >= end || (plan.seen && !plan.seen(x, lateral))) return;
+        const deep = treeDepth({ crown, ...as });
         if (x - crown < p.x0 + TREE_MARGIN_M || x + crown > p.x1 - TREE_MARGIN_M) return;
-        if (lateral - crown < p.lateral0 + TREE_MARGIN_M || lateral + crown > p.lateral1 - TREE_MARGIN_M) return;
-        if (!clearOfFeatures(features, x - crown, x + crown, lateral - crown, lateral + crown)) return;
+        if (lateral - deep < p.lateral0 + TREE_MARGIN_M || lateral + deep > p.lateral1 - TREE_MARGIN_M) return;
+        if (!clearOfFeatures(features, x - crown, x + crown, lateral - deep, lateral + deep)) return;
         if (!woodsPresent(seed, x)) return;
         const ground = groundAt(cuttings, x, lateral);
         trees.push({ kind, x: x - start, lateral, height: h, crown, rotation: turn * Math.PI * 2, ...(ground > 0 ? { ground: ground - 0.2 } : {}), ...as });
       };
-      const tree = plan.tree(r);
+      let tree = plan.tree(r);
+      // How far the cell's tree, and the bushes at its foot, are drawn along the line from the cell's own place (shares of it).
+      let drawn = 0;
+      if (tree && plan.stand) {
+        const x = cx + cellLength * (r(SALT_TREE_X) * 2 - 1) * plan.jitter;
+        const at = plan.stand(x, cl + cellDepth * (r(SALT_TREE_LATERAL) * 2 - 1) * plan.jitter, tree.kind === 'cedar' ? 'cedar' : 'broadleaf', r(SALT_TREE_HEIGHT));
+        if (!at) continue;
+        drawn = (at.x - x) / cellLength;
+        tree = at;
+      }
       if (tree) {
         const jitter = (salt: number): number => (r(salt) * 2 - 1) * plan.jitter;
-        plant(tree.kind, tree.height, jitter(SALT_TREE_X), jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), tree.fruit ? { fruit: true } : {});
+        const { card, fruit } = tree;
+        plant(tree.kind, tree.height, jitter(SALT_TREE_X) + drawn, jitter(SALT_TREE_LATERAL), r(SALT_TREE_TURN), { ...(fruit ? { fruit } : {}), ...(card ? { card } : {}) }, card ? (tree.height * WOOD_CARDS[card].wide) / 2.12 : undefined);
       }
       // Undergrowth: mounds at a tree's foot, a little nearer than its trunk (a cedar's before its
       // lowest boughs, which hang to the ground), near the line two or three joined; a few in the
       // open.
       const near = cl < UNDERGROWTH.nearM;
-      if (r(SALT_BUSH) < plan.undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
+      if (r(SALT_BUSH) < undergrowth * (tree ? UNDERGROWTH.atTree[near ? 0 : 1] : UNDERGROWTH.open)) {
         const at = (salt: number, jitter: number): number => (r(salt) * 2 - 1) * jitter;
         const boughs = tree?.kind === 'cedar' ? tree.height * TREE_SHAPES.cedar.crown * 0.6 : 0;
-        let jx = tree ? at(SALT_TREE_X, plan.jitter) + ((r(SALT_BUSH_X) * 2 - 1) * (0.9 + boughs * 0.5)) / cellLength : at(SALT_BUSH_X, BUSH_JITTER);
+        let jx = tree ? at(SALT_TREE_X, plan.jitter) + drawn + ((r(SALT_BUSH_X) * 2 - 1) * (0.9 + boughs * 0.5)) / cellLength : at(SALT_BUSH_X, BUSH_JITTER);
         const jl = tree ? at(SALT_TREE_LATERAL, plan.jitter) - (0.3 + boughs + 0.8 * r(SALT_BUSH_LATERAL)) / cellDepth : at(SALT_BUSH_LATERAL, BUSH_JITTER);
-        const more = near && r(SALT_BUSH_MORE) < plan.undergrowth * UNDERGROWTH.second ? (r(SALT_BUSH_MORE + DRIFT_IDS) < UNDERGROWTH.third ? 2 : 1) : 0;
+        const more = near && r(SALT_BUSH_MORE) < undergrowth * UNDERGROWTH.second ? (r(SALT_BUSH_MORE + DRIFT_IDS) < UNDERGROWTH.third ? 2 : 1) : 0;
         const side = r(SALT_BUSH_TURN) < 0.5 ? -1 : 1;
         let reach = 0;
         for (let k = 0; k <= more; k++) {

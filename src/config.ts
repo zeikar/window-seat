@@ -66,7 +66,7 @@ export const CAMERA_FAR_M = 8000;
  * - `grass`: instanced grass and rice out to `rangeM` (0 for the shader rows), and denser.
  * - `trees`: alpha-card crowns with wind (else crown-normal lumps), and denser foliage; the shares drawn of
  *   the woods on a tunnel's hill (`hill`: near, far) and of the small plants along a river and on a
- *   cutting's slope (`banks`).
+ *   cutting's slope, and of the brush farther in under a bright mixed wood (`banks`; WOOD_RANKS, `spare`).
  * - `posters`: how wide (texels) each advertisement in the carriage is printed: a little over what it covers of
  *   a 1920 px window at the preset's `dprCap`.
  */
@@ -3346,14 +3346,19 @@ export const FOREST_MIX = 0.12;
 export const WOOD_CARDS = {
   stand: { wide: 0.26, heightM: [17, 22], dark: [4, 0.55] },
   cane: { wide: 0.46, heightM: [9.5, 13], dark: [3.5, 0.6] },
-  boles: { wide: 0.75, heightM: [10, 15], dark: [7.5, 0.24] },
-  sugiWall: { wide: 1.25, heightM: [11.5, 13.5], dark: [7.5, 0.24] },
+  boles: { wide: 0.75, heightM: [10, 15], dark: [7.5, 0.22] },
+  sugiWall: { wide: 1.25, heightM: [11.5, 13.5], dark: [7.5, 0.22] },
   caneWall: { wide: 1.15, heightM: [9.5, 12], dark: [7, 0.24] },
   willow: { wide: 1.1, heightM: [6.5, 9.5], dark: [3.5, 0.4] },
   ferns: { wide: 2.1, heightM: [0.6, 1.15], dark: [1, 0.55] },
   // The leaves of the great tree by a platform (world/greatTree.ts), many to a tree: a clump in the light, and one in the shade behind.
   bough: { wide: 1.6, heightM: [0.7, 3], dark: [1.5, 0.86] },
   boughShade: { wide: 1.6, heightM: [0.9, 3.4], dark: [1.5, 0.8] },
+  // The bright mixed wood by the line (#351): its wall, the tall trees of its edge, young ones in its light, and the brush at their feet.
+  mixedWall: { wide: 1.25, heightM: [13.5, 17], dark: [2.2, 0.24] },
+  oak: { wide: 0.95, heightM: [11, 16], dark: [3, 0.66] },
+  sapling: { wide: 0.95, heightM: [3.2, 6], dark: [1.5, 0.7] },
+  brush: { wide: 1.7, heightM: [1.1, 2.3], dark: [1.1, 0.42] },
   // The palm in a station's yard (world/forecourt.ts), whole on one.
   palm: { wide: 0.8, heightM: [5, 6.8], dark: [1.2, 0.62] },
 } as const;
@@ -3362,7 +3367,8 @@ export const WOOD_CARDS = {
  * apart (m) and how far each strays from its place (shares of that), the share of places with one, and where
  * in from the parcel's near edge they stand (m). Behind the last of them is the wall (WOOD_WALLS), beyond which nothing is
  * planted but the parcel's ends, where one looks in from beside it (WOOD_ENDS, WOOD_MANTLE). These are the nearest row's; the rows farther out
- * have WOOD_EDGES.
+ * have WOOD_EDGES. A mixed wood's brush stands in layers, the higher the farther in; of a layer's this share (`spare`)
+ * a preset draws as it does the small plants of a bank (QUALITY_PRESETS, `banks`).
  */
 export const WOOD_RANKS = {
   sugi: [
@@ -3384,6 +3390,13 @@ export const WOOD_RANKS = {
   mixed: [
     { plant: 'ferns', pitchM: 2.6, stray: 0.45, share: 0.7, from: 0.5, to: 2.6 },
     { plant: 'under', pitchM: 6.5, stray: 0.4, share: 0.6, from: 1.2, to: 3 },
+    { plant: 'brush', pitchM: 2.3, stray: 0.45, share: 0.9, from: 1, to: 4, heightM: [1, 2] },
+    { plant: 'brush', pitchM: 2.9, stray: 0.45, share: 0.85, from: 5.5, to: 9, heightM: [1.2, 2.3], spare: 0.15 },
+    { plant: 'brush', pitchM: 3.1, stray: 0.45, share: 0.85, from: 11, to: 15, heightM: [1.3, 2.6], spare: 0.3 },
+    { plant: 'brush', pitchM: 3.2, stray: 0.45, share: 0.95, from: 17, to: 21, heightM: [1.5, 2.9], spare: 0.4 },
+    { plant: 'brush', pitchM: 3.4, stray: 0.45, share: 0.8, from: 8, to: 12.5, heightM: [1.1, 2], spare: 0.5 },
+    { plant: 'sapling', pitchM: 9, stray: 0.45, share: 0.75, from: 2, to: 6, heightM: [2.8, 4.6] },
+    { plant: 'sapling', pitchM: 7.5, stray: 0.45, share: 0.8, from: 9, to: 18, heightM: [3.8, 7] },
   ],
 } as const;
 /**
@@ -3406,11 +3419,22 @@ export const WOOD_EDGES = {
  * within it, seen whole from the line, is down to `left` of it where it stands farther out than `outM` (m, from and to): across the fields a wood is dark within, all of it down to `dim`. A grove's `light` is so too, but keeps more of it; over a cutting its cards stand `sunkM` down into the hill (m).
  * Over a cutting it stands `hill.at` in (m), on the hill's level top (CUTTING.levelM) and not at the hill's far foot, `sunkM` down into it, so that from below the light is a low strip under the boughs; and what stands more than `fromM` in before
  * it stands `close` as far from it as elsewhere, but no nearer than `clearM`; there undergrowth takes the place of the ferns, and in a share of their places `young` cedars, `heightM` high.
+ * The bright mixed wood's (#351) has one in the nearest row alone, `pale` of the way over to the blue of the nearest hill; cuttings lie in the dark woods (world/cutting.ts).
  */
 export const WOOD_WALLS = {
   sugi: { card: 'sugiWall', at: [24.5, 13], hill: { at: 14.5, sunkM: 2.8, fromM: 12, close: 0.65, clearM: 1.2, young: { share: 0.36, heightM: [2.5, 8] } }, strayM: 0.9, clearM: 2, light: { outM: [48, 60], left: 0.12, dim: 0.5 } },
   bamboo: { card: 'caneWall', at: [13, 7], sunkM: 1.6, strayM: 0.7, light: { outM: [48, 70], left: 0.5 } },
+  mixed: { card: 'mixedWall', at: [23.5, 23.5], strayM: 1.1, pale: 0.5 },
 } as const;
+/**
+ * How the bright mixed wood by the line stands (#351; world/woods.ts): its trees keep the places of their cells (FOREST_TREE_PITCH_M) but
+ * draw together in clumps some `clumpM` apart, each `pull` of the way to its middle along the line, and a clump is of one height (`tall`, times its
+ * trees' own, the lower the farther from its middle) and mostly of one kind: of cedar in the share `cedar` of them, in a cedar parcel and in a
+ * broadleaved one. An `open` share of them is an opening instead, with only low trees in it. Within `edgeM` of its near edge its broadleaves are the tall ones (WOOD_CARDS, oak).
+ * The sun's shadow falls on those as it does `clearM` from them (m), past their neighbours', and at a low sun on the brush and young trees at their feet `underM` farther off than elsewhere. Behind its wall (WOOD_WALLS) none are planted but within `endsM` of its ends.
+ * Among its brush, and behind it, trees have `mounds` of the undergrowth at their feet that others have (UNDERGROWTH).
+ */
+export const MIXED_WOOD = { clumpM: 18, pull: 0.42, tall: [0.82, 1.22], cedar: [0.45, 0.14], open: 0.13, edgeM: 22, clearM: 22, underM: 16, endsM: 15, wallInM: 2.2, mounds: 0.35 } as const;
 /** The ends of a wood farther out, beyond its wall, where one sees in from a track or a clearing: how far apart its trees stand going out (m, by row), and how far in from its end each file does (m). */
 export const WOOD_ENDS = { pitchM: [4.5, 6.5, 9], inM: [2.9, 7.6] } as const;
 /**

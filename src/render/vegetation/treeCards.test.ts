@@ -34,6 +34,15 @@ describe('the painted trees (#136)', () => {
   const pictures = treePictures(PRESETS.high.trees);
   const atlas = { width: 2048, height: layOut(pictures, 2048) };
 
+  it('lie on an atlas that every device of its preset can hold', () => {
+    for (const quality of ['low', 'medium', 'high', 'ultra'] as const) {
+      const trees = PRESETS[quality].trees;
+      // As wide as its painter makes it (render/forests.ts).
+      const height = layOut(treePictures(trees), 4 * (trees.twoCards ? trees.nearTexels : trees.farTexels));
+      expect(height, quality).toBeLessThanOrEqual(quality === 'low' ? 4096 : 8192);
+    }
+  });
+
   it('keep a sample of the line within 80% of the pools', () => {
     let flat = 0;
     let crowns = 0;
@@ -280,6 +289,14 @@ describe('the painted trees (#136)', () => {
     const slack = /0\.5 \* b\.x \+ ([\d.]+)/.exec(vertexShader.slice(from, to));
     // More than the widest crown bulges and the wind bends it.
     expect(Number(slack?.[1])).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('a tree’s rim (#351)', () => {
+  it('is told from bark by the paint that is there, however little of it covers the texel', () => {
+    const { fragmentShader } = createTreeCardMaterials(createLook(GOLDEN_HOUR), { value: new Texture() }, new Wind(new DataArrayTexture()), { value: 0 }).card;
+    expect(fragmentShader).toContain('float paint = t.b / max(t.a, 0.05);');
+    expect(fragmentShader).toMatch(/float wood = [^;]*, paint - /);
   });
 });
 
