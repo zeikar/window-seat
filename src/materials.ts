@@ -473,7 +473,7 @@ export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130
  * high so near the water, for each metre the eye is over it: from up on a bank one sees as much more of the water.
  */
 export const LAND_IN_WATER = {
-  crownsM: 6, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067,
+  crownsM: 4, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067,
 } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),

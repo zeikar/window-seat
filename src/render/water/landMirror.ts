@@ -49,8 +49,8 @@ const LANTERN = { at: LANTERN_ASIDE_M / GATE_HALF_M, up: (FIELD_GROVE.lantern.li
 /** The bearing (tangent) of number `i` of `count`. */
 export const bearing = (i: number, count: number): number => (2 * (i / (count - 1)) - 1) * LAND_REACH;
 
-/** How far the ridges' heights are sampled apart (m), nearest first: fine enough for their own noise. */
-const RIDGE_STEP_M = [10, 40, 60, 80] as const;
+/** How far the ridges' heights are sampled apart (m), nearest first: fine enough for the wooded hills' backs and the others' noise. */
+const RIDGE_STEP_M = [10, 20, 60, 80] as const;
 
 /** One ridge's heights along the line, kept while they are in reach, so that a frame works out only those new to it. */
 class RidgeHeights {

@@ -2517,7 +2517,8 @@ export const HILL_WOODS = {
 } as const;
 /**
  * Far ridges in the mountain biome, round every tunnel: each layer, nearest first, rises by this
- * share of its height where the mountain weight is 1 (and in proportion to the weight elsewhere).
+ * share of its height where the mountain weight is 1 (and in proportion to the weight elsewhere). The second's wooded hills (WOODED_HILLS)
+ * do not: of theirs it raises the bound before a range alone.
  */
 export const MOUNTAIN_RIDGE_RAISE: readonly number[] = [0, 0.3, 0.25, 0.12];
 /** The interior's reflection in the glass (render/tunnelGlass.ts): its image size (texels). */

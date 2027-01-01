@@ -1,6 +1,6 @@
 import { DataArrayTexture, ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, FAR_CHUNK_SPAN, HILL_WOODS, MAX_RIDGE_CARDS, MAX_TREE_CARDS, RIDGE_CROWNS, RIDGE_LAYERS, TREE_CARDS, WOOD_CARDS } from '../../config';
+import { CAMERA_HEIGHT, CHUNK_LENGTH, FAR_CHUNK_SPAN, HILL_WOODS, MAX_RIDGE_CARDS, MAX_TREE_CARDS, RIDGE_CROWNS, RIDGE_LAYERS, SUN_DISC_RADIUS_DEG, TREE_CARDS, WOOD_CARDS } from '../../config';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { BAY_LOOKS, coastFeaturesIn } from '../../world/coastFeatures';
 import { farVillageFrom } from '../../world/farVillages';
@@ -11,7 +11,7 @@ import { stationLook } from '../../world/stationLooks';
 import { greatTreeOf } from '../../world/stations';
 import type { FarChunk } from '../ChunkBuilder';
 import { CARD_STEPS, depthStep } from '../depthSteps';
-import { GOLDEN_HOUR } from '../../palette';
+import { GOLDEN_HOUR, NIGHT } from '../../palette';
 import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter, treeSettings } from '../forests';
 import { PRESETS } from '../quality';
 import { createLook } from '../surface';
@@ -411,6 +411,24 @@ describe('the ridges\' crowns (#136)', () => {
       // Past 1.5 a card is there for its shadow alone.
       expect(lit).toBeLessThanOrEqual(1.11);
     }
+  });
+
+  it('reach nowhere up to the lower edge of the night’s moon, wherever it stands (#353)', () => {
+    const rad = Math.PI / 180;
+    const moon = Math.tan((NIGHT.sunElevationDeg - SUN_DISC_RADIUS_DEG) * rad) / Math.cos(NIGHT.sunAzimuthDeg * rad);
+    for (const preset of ['low', 'high'] as const) {
+      crowns.apply(PRESETS[preset].trees.ridgeRows);
+      let top = 0;
+      // The tallest place of eighty seeds' rides among them.
+      for (const [seed, from] of [[1, 0], [23, 0], [2_850_045_954, 8]] as const) for (let i = from; i < from + 12; i++) {
+        crowns.build(far(seed, i * FAR_CHUNK_SPAN));
+        const a = crowns.object.instanceMatrix.array;
+        for (let o = 0; o < crowns.object.count * 16; o += 16) if (a[o + 7]! >= 2 && -a[o + 2]! > 240) top = Math.max(top, (a[o + 1]! + a[o + 5]! - CAMERA_HEIGHT) / -a[o + 2]!);
+      }
+      expect(top).toBeGreaterThan(0.8 * moon);
+      expect(top).toBeLessThan(moon);
+    }
+    crowns.apply(PRESETS.high.trees.ridgeRows);
   });
 
   it('are fewer on Low', () => {
