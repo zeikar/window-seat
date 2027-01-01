@@ -266,6 +266,25 @@ describe('the houses’ mesh', () => {
     expect(moments.size).toBeGreaterThan(10);
   });
 
+  it('has a boarded storehouse’s window whole in the white over its boards, with a dark line round its shutters (#349)', () => {
+    const paintOf = (i: number): string => `${writer.uv[i * 2]!} ${writer.uv[i * 2 + 1]!}`;
+    const of = (name: 'white' | 'woodDark'): string => housePaint(name).map(Math.fround).join(' ');
+    let seen = 0;
+    for (const h of HOUSES.get('board')!) {
+      write([{ ...h, lateral: 30, scale: 1, rotation: Math.PI / 2 }]);
+      // What is painted on its gable, the side turned to the line, flat to it and under the verge.
+      const faces = trianglesOf(writer, HOUSE_PARTS.indexOf('face')).filter((t) => t.every((i) => writer.normal[i * 3 + 2]! > 0.99 && writer.position[i * 3 + 1]! > 3)).filter((t) => t.every((i) => Math.abs(writer.position[i * 3]! - h.x) < 1));
+      const ys = (name: 'white' | 'woodDark'): number[] => faces.filter((t) => paintOf(t[0]!) === of(name)).flatMap((t) => t.map((i) => writer.position[i * 3 + 1]!));
+      const [white, dark] = [ys('white'), ys('woodDark')];
+      if (white.length === 0) continue;
+      seen++;
+      expect(Math.min(...white, ...dark)).toBeGreaterThan(3.7);
+      expect(Math.min(...dark)).toBeLessThan(Math.min(...white));
+      expect(Math.max(...dark)).toBeGreaterThan(Math.max(...white));
+    }
+    expect(seen).toBeGreaterThan(5);
+  });
+
   it('lights no window by day, a few by the golden hour, and more on into the night (#194)', () => {
     const cells = (['sash4Lit', 'sash2Lit', 'smallLit'] as const).map(houseCell);
     const hours = [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT].map((h) => h.lampsOn);

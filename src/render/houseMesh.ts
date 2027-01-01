@@ -1237,13 +1237,16 @@ function twoStoreys(w: HouseWriter, h: House, b: Body, balcony = false): void {
   rustPatch(w, h, b);
 }
 
+/** How high a boarded storehouse's boards go, and its white frieze begins (m). */
+const STOREHOUSE_BOARDS_M = 3.7;
+
 /** A kura: thick walls, a boarded foot or boards all the way up to a white frieze, a heavy door and one small shuttered window. */
 function storehouse(w: HouseWriter, h: House): void {
   const s = HOUSE_SHAPES.storehouse;
   const { look } = h;
   const b = body(s.width, s.depth);
   const white = look.form === 'kura' ? look.walls : look.upper;
-  w.storey(b, 0, s.wallHeight, white, look.foot ?? look.walls, look.form === 'kura' ? 1.75 : 3.7);
+  w.storey(b, 0, s.wallHeight, white, look.foot ?? look.walls, look.form === 'kura' ? 1.75 : STOREHOUSE_BOARDS_M);
   gableRoof(w, b, { finish: look.roof, wall: s.wallHeight, pitch: s.pitch, eaves: s.overhang, verge: 0.4, cap: [0.6, 0.45] }, 'plaster');
   const n = SIDE_NORMALS[0]!;
   const panel = (side: Side, a: number, y0: number, y1: number, half: number, out: number, paint: HousePaint): void => w.plain(FACE, [onSide(b, side, a - half, y0, out), onSide(b, side, a + half, y0, out), onSide(b, side, a + half, y1, out), onSide(b, side, a - half, y1, out)], paint, SIDE_NORMALS[side]!);
@@ -1252,8 +1255,12 @@ function storehouse(w: HouseWriter, h: House): void {
   if (w.seen(n)) pent(w, w.far ? FACE : SOLID, b, 0, -1.2, 1.2, 2.85, 0.68, 0.27, look.roof);
   // A small window high in each gable, its shutters thrown open.
   if (w.far) return;
+  // On the boarded one up in the white frieze, a dark line round the shutters to tell them from it: half in the boards they were two notches in them (#349).
+  const boarded = look.form === 'board';
+  const y = boarded ? STOREHOUSE_BOARDS_M + 0.22 : 3.3;
   for (const side of [1, 3] as const) {
-    panel(side, 0, 3.3, 4.2, 0.36, 0.07, 'woodDark');
-    for (const t of [-1, 1]) panel(side, t * 0.62, 3.25, 4.25, 0.24, 0.12, 'white');
+    if (boarded) panel(side, 0, y - 0.11, y + 0.97, 0.94, 0.05, 'woodDark');
+    panel(side, 0, y, y + 0.9, 0.36, boarded ? 0.13 : 0.07, 'woodDark');
+    for (const t of [-1, 1]) panel(side, t * 0.62, y - 0.05, y + (boarded ? 0.91 : 0.95), 0.24, 0.12, 'white');
   }
 }
