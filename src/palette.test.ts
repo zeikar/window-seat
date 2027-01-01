@@ -6,7 +6,7 @@ import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
 import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, type Palette, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY } from './palette';
-import { CLEAR_SKY, HOUR_FIELDS } from './render/hours';
+import { CLEAR_SKY, HOUR_FIELDS, seasonHours } from './render/hours';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -285,6 +285,15 @@ describe('the seasons’ tables', () => {
       }
       for (const c of all(land)) expect(colour(c), `${season} ${c}`).toBe(true);
     }
+  });
+
+  it('let autumn’s sun through the leaves and off the sea into the carriage, by day and at the golden hour alone (#366)', () => {
+    const { day, golden, dusk, night } = seasonHours({
+      day: { clear: SUMMER_DAY, rainy: RAINY_DAY }, golden: { clear: GOLDEN_HOUR, rainy: RAINY_GOLDEN },
+      dusk: { clear: DUSK, rainy: RAINY_DUSK }, night: { clear: NIGHT, rainy: RAINY_NIGHT },
+    }, 'autumn');
+    for (const sunny of [day.clear, golden.clear]) expect(sunny.cloudShadow).toBeGreaterThan(0.3);
+    for (const sunless of [dusk.clear, night.clear, day.rainy, golden.rainy]) expect(sunless.cloudShadow).toBe(0);
   });
 
   it('have autumn’s rice gold, its sheaves and stubble lighter than the earth under them, and its grass drier than summer’s, in every hour and weather (#366)', () => {

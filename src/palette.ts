@@ -2151,11 +2151,13 @@ export interface SeasonColours {
 
 /** Autumn (#366): gold rice, red and ochre hills, a high clear sky. */
 const AUTUMN_SKY = { cloudHeaps: 0, cloudTorn: 0, cloudWisps: 0, cloudStreaks: 0.8, cloudSoft: 0.3, cloudSlant: 0.25, cloudShadow: 0 } as const;
+/** The streaks' shadows, while the sun is out: pale ones. Never none, for by them the sun is known to come through the leaves and off the sea into the carriage (render/light/leafLight.ts, seaLight.ts). */
+const AUTUMN_SHADOW = 0.4;
 const AUTUMN: SeasonColours = {
   hours: {
     day: {
       clear: {
-        ...AUTUMN_SKY,
+        ...AUTUMN_SKY, cloudShadow: AUTUMN_SHADOW,
         skyAway: [0xc4e2f0, 0x8cc6ec, 0x4a9ce2, 0x2272d0, 0x1052b4, 0x08348c],
         skySunward: [0xd4e8f2, 0x9ccdee, 0x58a6e6, 0x2c7cd6, 0x165abc, 0x0c3e98],
         sun: 0xfff0d4,
@@ -2198,7 +2200,7 @@ const AUTUMN: SeasonColours = {
     },
     golden: {
       clear: {
-        ...AUTUMN_SKY,
+        ...AUTUMN_SKY, cloudShadow: AUTUMN_SHADOW,
         cloudSoft: 0.1,
         cloudTop: 0xfff0d4,
         skyAway: [0xf4cca8, 0xd8c0c4, 0xa4b0d8, 0x6c96dc, 0x3c6cc4, 0x3a68c4],
