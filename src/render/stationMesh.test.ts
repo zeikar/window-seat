@@ -11,6 +11,7 @@ import {
   STATION_RAILING_SIZE_M,
   STATION_SEAM_OVERLAP_M,
 } from '../config';
+import { SEASONS, type Season } from '../sim/season';
 import { gaugeIntrusion } from '../world/gauge';
 import { loopIntrusion } from '../world/loop';
 import { generateChunk, type ChunkDescription } from '../world/generate';
@@ -19,8 +20,9 @@ import { stationLook } from '../world/stationLooks';
 import { HUT_ROOFS, STATION_PROP_KINDS, type StationHutProp, type StationProp } from '../world/stations';
 import { hutBoards, hutFittings, hutFrame } from './hutMesh';
 import { GLORIES } from './fronts/glory';
-import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM } from './fronts/layout';
-import { bandCell, frontCell, paintCell, panelCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
+import { FRONT_CELLS, FRONT_NAMES, MATTE_FROM, type FrontName } from './fronts/layout';
+import { CLUMPS, type ClumpName } from './fronts/plants';
+import { bandCell, frontCell, paintCell, panelCell, plantCell, DECK_PANELS, PIECE_INSET_PX, STATION_ATLAS_HEIGHT, STATION_ATLAS_SIZE, swatchCell, type AtlasCell } from './stationAtlas';
 import { FRAMES, wagonBody, wagonFittings } from './stationMakes';
 import { HOUSE_LAMPS } from './houseMesh';
 import { LAND } from './surface';
@@ -55,8 +57,8 @@ interface Built {
 }
 
 const writer = new TrimWriter(MAX_STATION_QUADS);
-function build(chunk: ChunkDescription): Built {
-  const parts = writeStation(writer, chunk);
+function build(chunk: ChunkDescription, season?: Season): Built {
+  const parts = writeStation(writer, chunk, season);
   expect(writer.dropped).toBe(0);
   const at = (a: Float32Array, v: number, n: number): number[] => [...a.subarray(v * n, v * n + n)];
   const quads = Array.from({ length: writer.count }, (_, q): Quad => ({
@@ -71,7 +73,7 @@ const chunksOf = (seed: number, f: StationFeature): ChunkDescription[] => {
   for (let i = Math.floor(f.start / CHUNK_LENGTH); i * CHUNK_LENGTH < f.end; i++) out.push(generateChunk(seed, i));
   return out;
 };
-const LINE = [7, 11, 12345].flatMap((seed) => stations(seed, 10).map((f) => ({ f, look: stationLook(seed, f.segment), chunks: chunksOf(seed, f).map(build) })));
+const LINE = [7, 11, 12345].flatMap((seed) => stations(seed, 10).map((f) => ({ f, look: stationLook(seed, f.segment), chunks: chunksOf(seed, f).map((c) => build(c)) })));
 const built = LINE.map(({ chunks }) => chunks);
 
 const xs = (q: Quad): [number, number] => [Math.min(...q.corners.map((c) => c[0])), Math.max(...q.corners.map((c) => c[0]))];
@@ -95,7 +97,7 @@ describe('the station mesh', () => {
     }
   });
 
-  it('drops nothing at any station of many lines', () => {
+  it('drops nothing at any station of many lines, and in no other season has more than in summer', () => {
     let most = 0;
     for (let i = 0; i < 12; i++) {
       const seed = (i * 2654435761 + 7) >>> 0;
@@ -103,12 +105,40 @@ describe('the station mesh', () => {
         for (const chunk of chunksOf(seed, f)) {
           writeStation(writer, chunk);
           expect(writer.dropped).toBe(0);
-          most = Math.max(most, writer.count);
+          const { count } = writer;
+          most = Math.max(most, count);
+          for (const season of ['spring', 'autumn', 'winter'] as const) {
+            writeStation(writer, chunk, season);
+            expect(writer.count, `${season}, ${f.stop}`).toBeLessThanOrEqual(count);
+          }
         }
       }
     }
     // With room left in the arrays.
     expect(most).toBeLessThan(MAX_STATION_QUADS * 0.95);
+  });
+
+  it('has in no other season what grows in summer alone, in winter none but the hedge, and never more of a mesh than in summer (#363)', () => {
+    const cells = (names: readonly FrontName[]): AtlasCell[] => names.map((n) => ((CLUMPS as readonly FrontName[]).includes(n) ? plantCell(n as ClumpName) : frontCell(n)));
+    const summers = cells(['sunflower', 'sunflowerBud', 'sunflowerLeaf', 'hydrangeaBlue', 'hydrangeaViolet', 'gloryLeaf', 'gloryLeafDeep']);
+    const plain = cells(['geranium', 'marigold', 'petunia', 'border']);
+    const showing = (quads: readonly Quad[], of: readonly AtlasCell[]): number => of.filter((cell) => quads.some((q) => inCell(q, cell))).length;
+    const seen = { summer: 0, autumn: 0, spring: 0 };
+    for (const { chunk, quads, outlined, casting } of built.flat()) {
+      const hedge = quads.filter((q) => inCell(q, plantCell('hedge'))).length;
+      for (const season of SEASONS) {
+        const now = build(chunk, season);
+        // Summer is what there is when nobody asks.
+        if (season === 'summer') expect(now.quads).toEqual(quads);
+        else expect(showing(now.quads, summers), season).toBe(0);
+        if (season === 'winter') expect(showing(now.quads, plain)).toBe(0);
+        else seen[season] += season === 'summer' ? showing(now.quads, summers) : showing(now.quads, plain);
+        expect(now.quads.length, season).toBeLessThanOrEqual(quads.length);
+        expect([now.outlined <= outlined, now.casting <= casting], season).toEqual([true, true]);
+        if (chunk.near.stations.some((p) => p.style.back === 'hedge')) expect(now.quads.filter((q) => inCell(q, plantCell('hedge'))), season).toHaveLength(hedge);
+      }
+    }
+    for (const n of Object.values(seen)) expect(n).toBeGreaterThan(10);
   });
 
   it('winds every quad to face along its normal, all of unit length', () => {

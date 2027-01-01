@@ -64,6 +64,10 @@ export interface LookUniforms extends SeasonUniforms {
   uCloudSun: IUniform<number>;
   /** How far the small torn clouds are there (config.ts, CLOUD_LANES). */
   uCloudTorn: IUniform<number>;
+  /** How far the heaps are there, and the wisps; and of a season's high streaks how many, how much higher, how soft and how slanting (Palette.cloudHeaps to cloudSlant). */
+  uCloudHeaps: IUniform<number>;
+  uCloudWisps: IUniform<number>;
+  uCloudStreaks: IUniform<Vector4>;
   uCloudShade: IUniform<Color>;
   uCloudDeep: IUniform<Color>;
   uCloudEdge: IUniform<Color>;
@@ -260,6 +264,9 @@ export function createLook(palette: Palette, season: Season = 'summer'): Look {
     uSkyGlow: { value: 0 },
     uCloudSun: { value: 0 },
     uCloudTorn: { value: 0 },
+    uCloudHeaps: { value: 1 },
+    uCloudWisps: { value: 1 },
+    uCloudStreaks: { value: new Vector4() },
     uCloudShade: color(),
     uCloudDeep: color(),
     uCloudEdge: color(),
@@ -381,6 +388,9 @@ export function applyPalette(look: Look, palette: Palette): void {
   u.uSkyGlow.value = palette.skyGlow;
   u.uCloudSun.value = palette.cloudSun;
   u.uCloudTorn.value = palette.cloudTorn;
+  u.uCloudHeaps.value = palette.cloudHeaps;
+  u.uCloudWisps.value = palette.cloudWisps;
+  u.uCloudStreaks.value.set(palette.cloudStreaks, palette.cloudLift, palette.cloudSoft, palette.cloudSlant);
   u.uCloudShade.value.set(palette.cloudShade);
   u.uCloudDeep.value.set(palette.cloudDeep);
   u.uCloudEdge.value.set(palette.cloudEdge);
@@ -470,6 +480,9 @@ uniform vec3 uGroundHaze;
 uniform float uSkyGlow;
 uniform float uCloudSun;
 uniform float uCloudTorn;
+uniform float uCloudHeaps;
+uniform float uCloudWisps;
+uniform vec4 uCloudStreaks;
 uniform vec3 uCloudShade;
 uniform vec3 uCloudDeep;
 uniform vec3 uCloudEdge;

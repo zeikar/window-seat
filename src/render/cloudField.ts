@@ -1,6 +1,6 @@
-import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, TRAVEL_SCREEN_X, type CloudLane, type RainLane } from '../config';
+import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, TRAVEL_SCREEN_X, type CloudLane, type RainLane, type StreakLane } from '../config';
 import { hash01 } from '../sim/random';
-import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, STREAK_STRETCH, type CloudTile } from './cloudPaint';
+import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_STREAK, STREAK_STRETCH, type CloudTile } from './cloudPaint';
 
 // Where the clouds stand (#134). Each lane of the sky (config.ts, CLOUD_LANES) is an endless line
 // of places in degrees of azimuth; what stands at a place is a function of the line's seed and the
@@ -49,9 +49,16 @@ export function sunkFor(sun: number, away: number, half: number, top: number): n
 /** Whether a kind is thin and soft: it fades near the sun, and has no foot. */
 export const isSoft = (kind: CloudLane['kind']): boolean => kind === 'wisp' || kind === 'streak';
 
-/** The sky's lanes: those of a clear sky, then those that close it over. */
-export const SKY_LANES: readonly (CloudLane | RainLane)[] = [...CLOUD_LANES, ...RAIN_LANES];
-const isRain = (lane: CloudLane | RainLane): lane is RainLane => 'comes' in lane;
+/** How steeply the streak at a place of its lane (deg) rises to the right where they all slant by `slant`: each a little otherwise. The clouds' vertex shader does the same. */
+export const slantOf = (place: number, slant: number): number => slant * (1 + STREAK_FAN * Math.sin(7 * place));
+
+type SkyLane = CloudLane | RainLane | StreakLane;
+/** The sky's lanes: those of a clear sky, then those that close it over, and a season's high streaks last, so that where there are none nothing of them is drawn (render/Sky.ts). */
+export const SKY_LANES: readonly SkyLane[] = [...CLOUD_LANES, ...RAIN_LANES, ...STREAK_LANES];
+const isRain = (lane: SkyLane): lane is RainLane => 'tone' in lane;
+const isSeasons = (lane: SkyLane): lane is StreakLane => 'comes' in lane && !isRain(lane);
+/** A tower or a bank of a clear sky, which a season may be without. */
+const isHeap = (lane: SkyLane): boolean => !isRain(lane) && !isSoft(lane.kind);
 
 const SALT = 0x5c10;
 /** Salts of one place's draws. */
@@ -79,7 +86,7 @@ class Lane {
   readonly stretch: number;
 
   constructor(
-    readonly spec: CloudLane | RainLane,
+    readonly spec: SkyLane,
     readonly index: number,
     readonly from: number,
     private readonly seed: number,
@@ -164,9 +171,10 @@ class Lane {
     return this.between(this.spec.footDeg, k, DRAW.foot);
   }
 
-  /** What the shader is told of its look: its haze and its opacity; of a rain cloud, when it comes and its tone. */
+  /** What the shader is told of its look: its haze and its opacity; of a rain cloud, when it comes and its tone; of a season's streak, when it comes and its opacity. */
   lookAt(k: number, which: 0 | 1): number {
     const { spec } = this;
+    if (isSeasons(spec)) return which === 0 ? this.between(spec.comes, k, DRAW.comes) : spec.opacity;
     if (!isRain(spec)) return which === 0 ? spec.haze : spec.opacity;
     return which === 0 ? this.between(spec.comes, k, DRAW.comes) : this.between(spec.tone, k, DRAW.tone);
   }
@@ -175,6 +183,8 @@ class Lane {
 export class CloudField {
   /** Instances in the pool, in the order they are drawn: the farthest lane first. */
   readonly count: number;
+  /** How many of them are not a season's high streaks: the first. */
+  readonly common: number;
   /** Per instance: its place along the lane (deg), its foot (deg), its scale (0 for none), its lane. */
   readonly places: Float32Array;
   /** Per instance: its tile's left, bottom, width and height (fractions of the atlas). */
@@ -188,13 +198,24 @@ export class CloudField {
   inView = 0;
   /** Whether the sky closes over, or is: without it the lanes of rain cloud are not there. */
   closing = false;
+  /** Whether the heaps of a clear sky are there, and a season's high streaks (Palette.cloudHeaps, cloudStreaks). */
+  heaps = true;
+  streaks = false;
+  /** How much higher than in their lanes the thin clouds lie (deg), how steeply the streaks slant (the rise over the run), and how soft a season's are. */
+  lift = 0;
+  slant = 0;
+  soft = 0;
+  /** How many of a season's there are, and how far the wisps are there, and the small torn ones (Palette.cloudStreaks, cloudWisps, cloudTorn): for the water, which mirrors them (render/water/cloudMirror.ts). */
+  many = 0;
+  wisps = 1;
+  torn = 1;
   /** Whether that sky is breaking open (#304): the gap (render/Sky.ts) is then drawn after all of them, in the lane {@link GAP_LANE}. */
   opening = false;
   /** Which instances the view's arrays hold. */
   private readonly shown: Uint8Array;
   private readonly lanes: readonly Lane[];
 
-  constructor(seed: number, lanes: readonly (CloudLane | RainLane)[] = SKY_LANES) {
+  constructor(seed: number, lanes: readonly SkyLane[] = SKY_LANES) {
     let from = 0;
     this.lanes = lanes.map((spec, i) => {
       const lane = new Lane(spec, i, from, seed);
@@ -202,6 +223,7 @@ export class CloudField {
       return lane;
     });
     this.count = from;
+    this.common = this.lanes.find((lane) => isSeasons(lane.spec))?.from ?? from;
     this.places = new Float32Array(from * CLOUD_PLACE_SIZE);
     this.tiles = new Float32Array(from * CLOUD_PLACE_SIZE);
     this.looks = new Float32Array(from * CLOUD_PLACE_SIZE);
@@ -258,7 +280,22 @@ export class CloudField {
   }
 
   private there(lane: number): boolean {
-    return this.closing || !isRain(this.lanes[lane]!.spec);
+    const { spec } = this.lanes[lane]!;
+    return isRain(spec) ? this.closing : isSeasons(spec) ? this.streaks : this.heaps || !isHeap(spec);
+  }
+
+  private liftOf(spec: SkyLane): number {
+    return isSoft(spec.kind) && !isRain(spec) ? this.lift : 0;
+  }
+
+  /** How much of the thin cloud in place `i` of the pool is there under a clear sky (0–1), as the clouds' vertex shader has it; 0 for a heap or a rain cloud. */
+  thinThere(i: number): number {
+    const { looks, places } = this;
+    const o = i * CLOUD_PLACE_SIZE;
+    const { spec } = this.lanes[places[o + 3]!]!;
+    if (!isSoft(spec.kind) || isRain(spec) || places[o + 2] === 0) return 0;
+    if (isSeasons(spec)) return looks[o + 1]! * smoothstep(looks[o]!, looks[o]! + STREAK_COMES_OVER, this.many);
+    return looks[o + 1]! * (spec.torn ? this.torn : spec.kind === 'wisp' ? this.wisps : 1);
   }
 
   /**
@@ -275,8 +312,10 @@ export class CloudField {
       const scale = this.there(places[o + 3]!) ? places[o + 2]! : 0;
       const wide = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale * this.lanes[places[o + 3]!]!.stretch) / CLOUD_TEXELS_PER_DEG;
       const tall = (tiles[o + 3]! * CLOUD_ATLAS_HEIGHT * scale) / CLOUD_TEXELS_PER_DEG;
-      const bottom = places[o + 1]! - looks[o + 3]! * scale;
-      const seen = scale > 0 && bottom < high && bottom + tall > low && Math.abs(turned(places[o]! + slid[places[o + 3]!]! - heading)) < half + wide / 2 ? 1 : 0;
+      // One that slants reaches higher at one end and lower at the other.
+      const leans = looks[o + 2]! >= FIRST_STREAK ? (Math.abs(this.slant) * (1 + STREAK_FAN) * wide) / 2 : 0;
+      const bottom = places[o + 1]! - looks[o + 3]! * scale - leans + this.liftOf(this.lanes[places[o + 3]!]!.spec);
+      const seen = scale > 0 && bottom < high && bottom + tall + 2 * leans > low && Math.abs(turned(places[o]! + slid[places[o + 3]!]! - heading)) < half + wide / 2 ? 1 : 0;
       if (seen !== shown[i]) changed = true;
       shown[i] = seen;
     }
@@ -285,7 +324,9 @@ export class CloudField {
     shown[this.count] = gap;
     if (!changed) return false;
     let n = 0;
-    for (let i = 0; i < this.count; i++) {
+    for (let k = 0; k < this.count; k++) {
+      // A season's high streaks are behind all the others, though they stand after them.
+      const i = (k + this.common) % this.count;
       if (!shown[i]) continue;
       const o = i * CLOUD_PLACE_SIZE;
       const to = n++ * CLOUD_PLACE_SIZE;
@@ -315,7 +356,7 @@ export class CloudField {
         const tile = lane.tileAt(k);
         const azimuth = turned(lane.at(k) + lane.slid);
         const span = (tile.width / CLOUD_TEXELS_PER_DEG) * scale * lane.stretch;
-        const standing = lane.footAt(k);
+        const standing = lane.footAt(k) + this.liftOf(lane.spec);
         const height = (tile.height / CLOUD_TEXELS_PER_DEG) * scale;
         const top = standing - tile.foot * scale + height;
         const sunk = sun && !isSoft(lane.spec.kind) && !isRain(lane.spec) ? sunkFor(sun.elevation, Math.abs(turned(azimuth - sun.azimuth)), span / 2, top) : 0;

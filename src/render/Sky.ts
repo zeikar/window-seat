@@ -17,6 +17,7 @@ import {
   type Object3D,
   type PerspectiveCamera,
   type Vector2,
+  type Vector4,
   type WebGLRenderer,
 } from 'three';
 import {
@@ -24,6 +25,7 @@ import {
   CLOUD_CLOSE_OVER,
   CLOUD_GONE_BY,
   RAIN_GAP,
+  RAIN_LANES,
   RAIN_STRETCH,
   CLOUD_DISTANCE_M,
   CLOUD_HAZE,
@@ -39,6 +41,9 @@ import {
   CLOUD_SUN_FADE_DEG,
   CLOUD_SUN_HAZE,
   SKY_RADIUS_M,
+  STREAK_COMES_OVER,
+  STREAK_FAN,
+  STREAK_SUN_FADE_DEG,
   SUN_LIMB_DARKENING,
   type CloudLane,
 } from '../config';
@@ -211,7 +216,7 @@ void main() {
   }
   int tile = int(aLook.z);
   // The lanes that close the sky over (#189): there are none under a clear one, and behind a closed one none of its own.
-  bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)};
+  bool rain = aPlace.w > ${glsl(CLOUD_LANES.length - 0.5)} && aPlace.w < ${glsl(CLOUD_LANES.length + RAIN_LANES.length - 0.5)};
   if (rain ? uOvercast <= aLook.x : uOvercast >= ${glsl(CLOUD_GONE_BY[1])}) {
     gl_Position = vec4(2.0);
     return;
@@ -223,6 +228,12 @@ void main() {
     return;
   }
   float soft = rain || tile >= ${FIRST_SHRED} ? 1.0 : 0.0;
+  // A season may have no heaps, and high streaks of its own in their place, each from its own moment on (#363).
+  bool streaks = aPlace.w > ${glsl(CLOUD_LANES.length + RAIN_LANES.length - 0.5)};
+  if ((soft < 0.5 && uCloudHeaps <= 0.0) || (streaks && uCloudStreaks.x <= aLook.x)) {
+    gl_Position = vec4(2.0);
+    return;
+  }
   vec2 trim = uTrim[tile * ${CLOUD_COLUMNS + 1} + int(uv.x * ${CLOUD_COLUMNS}.0 + 0.5)];
   vec2 at = vec2(uv.x, mix(trim.x, trim.y, uv.y));
   // A piece of the sky's sphere, as many degrees wide and high as the cloud was painted.
@@ -232,7 +243,7 @@ void main() {
   float bottom = aPlace.y - aLook.w * aPlace.z;
   float middle = radians(aPlace.x + uSlid[int(aPlace.w)]);
   // A tower or a bank sinks clear of the sun (render/cloudField.ts, sunkFor).
-  float haze = aLook.x;
+  float haze = streaks ? 0.0 : aLook.x;
   if (soft < 0.5) {
     float sun = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
     float away = degrees(acos(clamp(dot(vec2(sin(middle), -cos(middle)), uSunFlat), -1.0, 1.0)));
@@ -243,6 +254,9 @@ void main() {
     haze = max(haze, ${glsl(CLOUD_SUN_HAZE)} * near);
   }
   float up = bottom + at.y * size.y;
+  // In a season all that is thin lies higher or lower, and the streaks slant, each a little otherwise.
+  if (soft > 0.5 && !rain) up += uCloudStreaks.y;
+  if (tile >= ${FIRST_STREAK}) up += uCloudStreaks.w * (1.0 + ${glsl(STREAK_FAN)} * sin(7.0 * aPlace.x)) * (at.x - 0.5) * size.x;
   float azimuth = middle + radians((at.x - 0.5) * size.x);
   float elevation = radians(up);
   vec3 d = vec3(sin(azimuth) * cos(elevation), sin(elevation), -cos(azimuth) * cos(elevation));
@@ -264,6 +278,12 @@ void main() {
     vLook.y *= uCloudTorn;
     vLook.z = 0.75;
   }
+  else if (streaks) {
+    vLook.y *= smoothstep(aLook.x, aLook.x + ${glsl(STREAK_COMES_OVER)}, uCloudStreaks.x) * (1.0 - smoothstep(${STREAK_SUN_FADE_DEG.map((deg) => glsl(Math.cos(deg * DEG))).join(', ')}, toSun) * uDiscOut);
+    vLook.z = 0.6;
+  }
+  else if (soft < 0.5) vLook.y *= uCloudHeaps;
+  else if (tile < ${FIRST_STREAK}) vLook.y *= uCloudWisps;
   // Those of a clear sky go behind them.
   if (!rain) vLook.y *= 1.0 - smoothstep(${CLOUD_GONE_BY.map(glsl).join(', ')}, uOvercast);
   vec3 behind = skyView(normalize(vec3(d.x, max(d.y, 0.0), d.z)));
@@ -347,7 +367,10 @@ void main() {
     // A heap's foot sinks into the air over the horizon, more here and less there.
     cover *= ${eased(-0.3, 1.9, 'vUp.y + 1.6 * t.b - 0.64')} * ${eased(-0.65, -0.1, 'vUp.y')};
   }
-  bool torn = vLook.z > 0.5 && vLook.z < 0.9;
+  bool torn = vLook.z > 0.7 && vLook.z < 0.9;
+  // A season's streak is brushed, with an edge, or as soft as it was painted.
+  bool streaks = vLook.z > 0.5 && vLook.z < 0.7;
+  if (streaks) cover = mix(eased((t.a - 0.05) * 2.6), t.a, uCloudStreaks.z);
   if (torn) cover = eased((t.a - 0.14) * 3.2);
   bool rain = vLook.z > 1.5;
   if (rain) {
@@ -377,8 +400,8 @@ void main() {
     }
     // Towards the sun it shines through what is thin: the outline burns.
     color += vBurn * (1.0 - t.a);
-    // The air low over the horizon, and in front of what is farther.
-    color = mix(color, vAir, max(${glsl(CLOUD_HAZE.most)} * (1.0 - ${eased(0, CLOUD_HAZE.topDeg, 'vUp.x')}), vLook.x));
+    // The air low over the horizon, and in front of what is farther. A season's streaks it takes less of, or they would end high over the hills.
+    color = mix(color, vAir, max((streaks ? ${glsl(CLOUD_HAZE.streaks)} : ${glsl(CLOUD_HAZE.most)}) * (1.0 - ${eased(0, CLOUD_HAZE.topDeg, 'vUp.x')}), vLook.x));
     // What is thin takes the hue of the sky behind it.
     color *= 1.0 - vThin * (1.0 - cover);
 
@@ -440,6 +463,11 @@ export class Sky {
   private readonly overcast: IUniform<number>;
   /** The break in that (the look's, shared). */
   private readonly gap: IUniform<Vector3>;
+  /** What a season has of heaps, of wisps, of torn ones and of high streaks (the look's, shared). */
+  private readonly heaps: IUniform<number>;
+  private readonly wisps: IUniform<number>;
+  private readonly torn: IUniform<number>;
+  private readonly streaks: IUniform<Vector4>;
   private readonly shadows: IUniform<Vector2>;
   private readonly lights: Object3D | null;
 
@@ -450,6 +478,10 @@ export class Sky {
     this.discOut = look.uniforms.uDiscOut;
     this.overcast = look.uniforms.uOvercast;
     this.gap = look.uniforms.uGap;
+    this.heaps = look.uniforms.uCloudHeaps;
+    this.wisps = look.uniforms.uCloudWisps;
+    this.torn = look.uniforms.uCloudTorn;
+    this.streaks = look.uniforms.uCloudStreaks;
     this.shadows = look.uniforms.uCloudAt;
 
     const domeMaterial = new ShaderMaterial({
@@ -491,7 +523,7 @@ export class Sky {
     });
     this.clouds = new Mesh(cloudGeometry(this.instances, 0), material);
     this.clouds.name = 'clouds';
-    this.cloudsRound = new Mesh(cloudGeometry(this.instancesRound, this.field.count), material);
+    this.cloudsRound = new Mesh(cloudGeometry(this.instancesRound, this.field.common), material);
     this.cloudsRound.name = 'clouds-round';
     this.shapeSky(true);
     this.cloudsRound.visible = false;
@@ -573,6 +605,7 @@ export class Sky {
    * scene's draws and the captures share (light/drawAlone.ts), so a refresh compiles none. Allocates nothing.
    */
   capture(renderer: WebGLRenderer, camera: Camera): void {
+    this.followSeason();
     const visible = this.object.visible;
     const clouds = this.clouds.visible;
     const discCos = this.discCos.value;
@@ -598,6 +631,28 @@ export class Sky {
     return this.field.slid[TOWER_LANE]!;
   }
 
+  /** Have of heaps and thin clouds what the look has of them now. Before a capture too: a season is put in force, and its light made, between two frames. */
+  private followSeason(): void {
+    const { field } = this;
+    const heaps = this.heaps.value > 0;
+    const { x: many, y: lift, z: soft, w: slant } = this.streaks.value;
+    // What was written of them while they were not there goes to the GPU as they come.
+    if ((heaps && !field.heaps) || (many > 0 && !field.streaks)) this.sendRound();
+    field.heaps = heaps;
+    field.streaks = many > 0;
+    field.many = many;
+    field.lift = lift;
+    field.soft = soft;
+    field.slant = slant;
+    field.wisps = this.wisps.value;
+    field.torn = this.torn.value;
+    this.cloudsRound.geometry.instanceCount = field.streaks ? field.count : field.common;
+  }
+
+  private sendRound(): void {
+    for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
+  }
+
   /**
    * Follow the camera (its world position), slide the clouds to where the `distance` (m) ridden
    * has put them, with the wind of the time passed, and draw those in its view. Allocates nothing.
@@ -607,10 +662,12 @@ export class Sky {
     camera.getWorldPosition(this.object.position);
     this.time += dt;
     this.shadows.value.x = (distance + CLOUD_SHADOW.windMps * this.time) % CLOUD_SHADOW.wrapM;
-    this.field.closing = this.overcast.value > 0;
-    this.field.opening = this.gap.value.x > 0;
-    const rewritten = this.field.move(distance, this.time);
-    if (rewritten) for (let i = 0; i < this.instancesRound.length; i++) this.instancesRound[i]!.needsUpdate = true;
+    const { field } = this;
+    field.closing = this.overcast.value > 0;
+    field.opening = this.gap.value.x > 0;
+    this.followSeason();
+    const rewritten = field.move(distance, this.time);
+    if (rewritten) this.sendRound();
     // The view's angles, from the projection: a corner of it reaches farther round than its side.
     const { elements } = camera.projectionMatrix;
     const across = 1 / elements[0]!;

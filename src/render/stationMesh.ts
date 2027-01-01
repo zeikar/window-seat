@@ -41,6 +41,7 @@ import {
 } from '../config';
 import { VENDING_GLOW } from '../materials';
 import { hash, hash01, createRandom } from '../sim/random';
+import type { Season } from '../sim/season';
 import type { ChunkDescription } from '../world/generate';
 import { ownsPoint } from '../world/line';
 import { panelVariant } from '../world/panels';
@@ -63,6 +64,7 @@ import {
   parkedCar,
   plainBench,
   plainDeck,
+  PLANTED,
   postBox,
   postBoxMarks,
   wagonBody,
@@ -133,6 +135,8 @@ export class TrimWriter {
   count = 0;
   /** How much further out than its laterals say everything is written (m): a platform across a loop is laid out from its own track. */
   across = 0;
+  /** What grows there now. */
+  planted: (typeof PLANTED)[Season] = 'summers';
   /** Quads dropped for want of room (a test holds it at 0). */
   dropped = 0;
 
@@ -671,6 +675,7 @@ function plants(w: TrimWriter, p: StationProp, chunk: ChunkDescription): void {
   const { u0: u, v0: v } = flatCell(swatchCell('timberDark'));
   const [y, rim] = [p.bottom + STATION_PLANTER_BOX_M + 0.003, 0.025];
   w.quad([[p.x0 + rim, y, -(p.lateral0 + rim)], [p.x1 - rim, y, -(p.lateral0 + rim)], [p.x1 - rim, y, -(p.lateral1 - rim)], [p.x0 + rim, y, -(p.lateral1 - rim)]], [[u, v], [u, v], [u, v], [u, v]], UP, [0, 0.6, 0.8]);
+  if (w.planted === 'bare') return;
   clumpAt(w, name, { x0, x1, foot: p.bottom + STATION_PLANTER_BOX_M - 0.03, height: ((x1 - x0) * high) / wide, lateral: p.lateral0 + depth * 0.12, lean: depth * 0.4 });
 }
 
@@ -818,9 +823,10 @@ export interface StationParts {
   readonly casting: number;
 }
 
-/** Write a chunk's station from the arrays' start. */
-export function writeStation(w: TrimWriter, chunk: ChunkDescription): StationParts {
+/** Write a chunk's station from the arrays' start, with what the season has growing there. */
+export function writeStation(w: TrimWriter, chunk: ChunkDescription, season: Season = 'summer'): StationParts {
   w.count = 0;
+  w.planted = PLANTED[season];
   // Everything here is written from its platform's own track, and the writer puts it across the loop.
   w.across = chunk.near.stations[0]?.across ?? 0;
   const props = w.across === 0 ? chunk.near.stations : chunk.near.stations.map((p) => ({ ...p, lateral0: p.lateral0 - w.across, lateral1: p.lateral1 - w.across }));

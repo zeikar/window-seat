@@ -265,7 +265,7 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   private readonly faces: InstancedMesh[];
   private readonly boards: BoardTextures;
 
-  constructor(kit: StationKit, boards: BoardTextures) {
+  constructor(kit: StationKit, boards: BoardTextures, private readonly look: Pick<Look, 'season'>) {
     this.object.name = 'stations';
     this.boards = boards;
     const { geometry, writer } = this;
@@ -310,8 +310,32 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
   }
 
   build(chunk: ChunkDescription): void {
-    const props = chunk.near.stations;
-    this.parts = writeStation(this.writer, chunk);
+    this.writeTrim(chunk);
+
+    // The boards show their station's pooled texture, painted now if it shows another station.
+    let shown = -1;
+    let n = 0;
+    for (const p of chunk.near.stations) {
+      if (p.kind !== 'board' || n >= MAX_STATION_PROPS.board) continue;
+      if (shown < 0) shown = this.boards.show(chunk.seed, p);
+      position.set((p.x0 + p.x1) / 2, p.bottom + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, -(p.lateral0 - FACE_GAP_M));
+      scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, FACE_THICKNESS_M);
+      this.faces[shown]!.setMatrixAt(n++, scratch.compose(position, noRotation, scale));
+    }
+    this.faces.forEach((faces, i) => {
+      faces.count = i === shown ? n : 0;
+      faces.visible = faces.count > 0;
+      faces.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  /** What grows at the station goes by the season: its trim is written again, and its boards stay. */
+  renew(chunk: ChunkDescription): void {
+    if (chunk.near.stations.length > 0) this.writeTrim(chunk);
+  }
+
+  private writeTrim(chunk: ChunkDescription): void {
+    this.parts = writeStation(this.writer, chunk, this.look.season);
     const { count } = this.writer;
     this.trim.visible = count > 0;
     this.hull.visible = this.parts.outlined > 0;
@@ -326,22 +350,6 @@ class StationLayer implements FeatureLayer<ChunkDescription> {
         attribute.needsUpdate = true;
       }
     }
-
-    // The boards show their station's pooled texture, painted now if it shows another station.
-    let shown = -1;
-    let n = 0;
-    for (const p of props) {
-      if (p.kind !== 'board' || n >= MAX_STATION_PROPS.board) continue;
-      if (shown < 0) shown = this.boards.show(chunk.seed, p);
-      position.set((p.x0 + p.x1) / 2, p.bottom + STATION_BOARD_BOTTOM_M + STATION_BOARD_HEIGHT_M / 2, -(p.lateral0 - FACE_GAP_M));
-      scale.set(STATION_BOARD_WIDTH_M, STATION_BOARD_HEIGHT_M, FACE_THICKNESS_M);
-      this.faces[shown]!.setMatrixAt(n++, scratch.compose(position, noRotation, scale));
-    }
-    this.faces.forEach((faces, i) => {
-      faces.count = i === shown ? n : 0;
-      faces.visible = faces.count > 0;
-      faces.instanceMatrix.needsUpdate = true;
-    });
   }
 
   /** Set the geometry's bounds (culling) round its first `quads` quads. */
@@ -465,7 +473,7 @@ export function createStationLayerKind(options: StationLayerOptions = {}): Layer
       const boards = new BoardTextures(context.look, surface, fontReady);
       return {
         boards,
-        create: () => new StationLayer(kit, boards),
+        create: () => new StationLayer(kit, boards, context.look),
         update: () => boards.update(),
         dispose() {
           boards.dispose();
