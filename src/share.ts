@@ -2,10 +2,10 @@ import { QUALITY_PARAM, QUALITY_STORAGE_KEY } from './config';
 import type { QualityStorage } from './render/quality';
 import type { TimeChoice } from './render/timeOfDay';
 import { HOUR_PARAM, TIME_PARAM, TIME_STORAGE_KEY } from './render/timeOfDay';
-import { SEASON_PARAM, SEASON_STORAGE_KEY } from './render/seasonSetting';
+import { SEASON_NOW_PARAM, SEASON_PARAM, SEASON_STORAGE_KEY } from './render/seasonSetting';
 import { WEATHER_PARAM, WEATHER_STORAGE_KEY } from './render/weatherSetting';
 import { SEED_PARAM, type SeedHistory, type SeedLocation } from './seed';
-import type { SeasonChoice } from './sim/season';
+import type { Season, SeasonChoice } from './sim/season';
 import type { WeatherChoice } from './sim/Weather';
 
 /*
@@ -44,10 +44,12 @@ export interface SharedView {
   readonly weather: WeatherChoice;
   /** Summer is named as well: whoever opens the link may have chosen another. */
   readonly season: SeasonChoice;
+  /** The season it is, while the year goes by. */
+  readonly seasonNow: Season;
 }
 
 /** The link to a view, on the page at `href`: only what the view needs, and none of the page's other parameters. */
-export function shareLink(href: string, { seed, distance, time, hour, weather, season }: SharedView): string {
+export function shareLink(href: string, { seed, distance, time, hour, weather, season, seasonNow }: SharedView): string {
   const url = new URL(href);
   url.search = '';
   url.hash = '';
@@ -57,6 +59,7 @@ export function shareLink(href: string, { seed, distance, time, hour, weather, s
   if (time === 'auto') url.searchParams.set(HOUR_PARAM, hour);
   url.searchParams.set(WEATHER_PARAM, weather);
   url.searchParams.set(SEASON_PARAM, season);
+  if (season === 'passing') url.searchParams.set(SEASON_NOW_PARAM, seasonNow);
   return url.href;
 }
 
@@ -75,7 +78,7 @@ export async function copyLink(link: string, page: Pick<Window, 'navigator' | 'h
 const NAMED_IN_ADDRESS: Readonly<Record<string, readonly string[]>> = {
   [TIME_STORAGE_KEY]: [TIME_PARAM, HOUR_PARAM],
   [WEATHER_STORAGE_KEY]: [WEATHER_PARAM],
-  [SEASON_STORAGE_KEY]: [SEASON_PARAM],
+  [SEASON_STORAGE_KEY]: [SEASON_PARAM, SEASON_NOW_PARAM],
   [QUALITY_STORAGE_KEY]: [QUALITY_PARAM],
 };
 

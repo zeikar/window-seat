@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
-import { GOLDEN_HOUR, SUMMER_DAY } from '../palette';
+import { DAY_START_REST_S, DAY_TUNNEL, HOUR_SWITCH_S, SEASON_TURN } from '../config';
+import { GOLDEN_HOUR, NIGHT, SUMMER_DAY } from '../palette';
 import { DayClock, type DayLine } from '../sim/DayClock';
 import { createSkies, mixHours, mixSkiesInto, type DayHours, type Hour, type Skies } from './hours';
 import { PassingDay } from './PassingDay';
@@ -145,6 +145,132 @@ describe('the passing day', () => {
       expect((put[0] as Skies).clear.stars).toBeCloseTo(1 + clock.share, 9);
       run(0.05);
       expect(passes.at(-1)!.from).toBe(turned.day);
+    });
+  });
+
+  describe('as another season comes over in a tunnel (#370)', () => {
+    const other = (name: number): Skies => createSkies({ ...SUMMER_DAY, stars: name });
+    const turned: DayHours = { day: other(1), golden: other(2), dusk: other(3), night: other(4) };
+    /** A day of four hours, its night about to end, `hidden` (m) from distance 0 on. */
+    function inTunnel(hidden: number, at = 3, auto = true) {
+      const line: DayLine = { hiddenAhead: (x) => (x >= 0 ? Math.max(hidden - x, 0) : 0), tunnelAhead: () => Infinity, stopAhead: () => Infinity };
+      const station = { rest: 10, exit: 'open', passage: 60 } as const;
+      const clock = new DayClock([{ hour: 'day', ...station }, { hour: 'golden', ...station }, { hour: 'dusk', ...station }, { hour: 'night', rest: 10, exit: 'tunnel', passage: 8 }], line, { at, restLeft: 0.01 });
+      const told: { from: Hour; to: Hour; share: number; quick: boolean }[] = [];
+      const put: Hour[] = [];
+      const live = {
+        put: (hour: Hour) => void put.push(hour),
+        pass: (from: Hour, to: Hour, share: number, _sun: number, quick = false) => void told.push({ from, to, share, quick }),
+        copyTo: (out: ReturnType<typeof createSkies>) => void mixSkiesInto(NIGHT, NIGHT, 0, out),
+      };
+      const day = new PassingDay({ clock, hours: [SUMMER_DAY, GOLDEN_HOUR, GOLDEN_HOUR, NIGHT], auto, live }, at);
+      /** Ride on at 20 m/s, from `from` (m), until something is put, and tell where. */
+      const on = (from: number): number => {
+        let x = from;
+        for (; put.length === 0 && x < 1e4; x += 1) day.update(0.05, x, 20);
+        return x;
+      };
+      return { clock, day, told, put, on };
+    }
+
+    it('goes from the old night to the new day in one passage, by steps, and is there before the light', () => {
+      // The shortest, too, that a night ends in.
+      for (const hidden of [400, 20 * (DAY_TUNNEL.leastS + DAY_TUNNEL.marginS) + 1]) {
+        const { clock, day, told, put, on } = inTunnel(hidden);
+        day.update(0.05, 0, 20);
+        expect(clock.unseen).toBe(true);
+        day.turnUnseen(turned);
+        expect([day.turns, day.switching, day.hour, clock.from, clock.resting]).toEqual([true, false, 0, 0, true]);
+        const there = on(1);
+        expect(hidden - there).toBeGreaterThanOrEqual(20 * DAY_TUNNEL.marginS - 1);
+        expect([put, day.turns]).toEqual([[turned.day], false]);
+        const way = told.filter(({ to }) => to === turned.day);
+        expect(way[0]!.from).toEqual({ clear: NIGHT, rainy: NIGHT });
+        way.reduce((before, { share, quick }) => {
+          expect(quick).toBe(false);
+          expect(share - before).toBeLessThanOrEqual(1.6 * Math.max(0.05 / SEASON_TURN.lightS, 1 / (hidden - 20 * DAY_TUNNEL.marginS)));
+          return share;
+        }, 0);
+        expect(way.at(-1)!.share).toBeGreaterThan(0.99);
+        // The day goes on from its rest.
+        day.update(0.05, 1e5, 20);
+        expect([clock.from, clock.resting]).toEqual([0, true]);
+      }
+    });
+
+    it('goes to the hour held, in the new season, and to one chosen on the way, each before the light', () => {
+      for (const hidden of [400, SEASON_TURN.leastS * 20]) {
+        const held = inTunnel(hidden, 1, false);
+        held.day.turnUnseen(turned);
+        expect(hidden - held.on(0)).toBeGreaterThanOrEqual(20 * DAY_TUNNEL.marginS - 1);
+        expect(held.put).toEqual([turned.golden]);
+      }
+      const chosen = inTunnel(100, 1, false);
+      chosen.day.turnUnseen(turned);
+      chosen.day.update(0.05, 1, 20);
+      chosen.day.hold(3);
+      expect([chosen.day.turns, chosen.day.switching, chosen.day.hour]).toEqual([true, true, 3]);
+      expect(100 - chosen.on(2)).toBeGreaterThanOrEqual(20 * DAY_TUNNEL.marginS - 1);
+      expect(chosen.put).toEqual([turned.night]);
+    });
+
+    it('has an evening that is on its way stand where it is, in the new season, and go on after it', () => {
+      const { clock, day, put, told, on } = inTunnel(1000, 0);
+      for (let i = 0; i < 600; i++) day.update(0.05, -1000, 20);
+      const { share } = clock;
+      expect(share).toBeGreaterThan(0.2);
+      day.turnUnseen(turned);
+      on(0);
+      expect(clock.share).toBe(share);
+      expect((put[0] as Skies).clear.stars).toBeCloseTo(1 + share, 9);
+      expect((put[0] as Skies).clear.sunAzimuthDeg).toBeCloseTo(SUMMER_DAY.sunAzimuthDeg, 9);
+      day.update(0.05, 500, 20);
+      expect(told.at(-1)).toMatchObject({ from: turned.day, to: turned.golden, share: clock.share });
+      expect(clock.share).toBeGreaterThan(share);
+    });
+
+    it('has the sun of such an evening where the clock has it, half across', () => {
+      // Out of the dark it has ridden while the sun set out across, and into the next tunnel with it on its way.
+      const line: DayLine = { hiddenAhead: (x) => (x >= 0 ? 400 - x : 0), tunnelAhead: () => Infinity, stopAhead: () => Infinity };
+      const clock = new DayClock([{ hour: 'day', rest: 10, exit: 'open', passage: 60, crosses: true }, { hour: 'golden', rest: 10, exit: 'open', passage: 60 }], line, { restLeft: 0.01 });
+      const put: Hour[] = [];
+      const day = new PassingDay({ clock, hours: HOURS, auto: true, live: { put: (hour) => void put.push(hour), pass: () => {}, copyTo: (out) => void mixSkiesInto(SUMMER_DAY, SUMMER_DAY, 0, out) } }, 0);
+      for (let i = 0; i < 1e4 && !(clock.crossing && clock.sun > 0.4); i++) day.update(0.05, -1000, 20);
+      expect(Math.abs(clock.sun - clock.share)).toBeGreaterThan(0.05);
+      const [noon, evening] = [createSkies(SUMMER_DAY), createSkies(GOLDEN_HOUR)];
+      day.turnUnseen({ day: noon, golden: evening, dusk: evening, night: evening });
+      for (let x = 0; put.length === 0; x++) day.update(0.05, x, 20);
+      const [from, to] = [SUMMER_DAY.sunAzimuthDeg, GOLDEN_HOUR.sunAzimuthDeg];
+      expect((put[0] as Skies).clear.sunAzimuthDeg).toBeCloseTo(from + (to - from) * clock.sun, 6);
+    });
+
+    it('leaves the hours chosen after it their own pace in the open', () => {
+      const { day, told, on } = inTunnel(400);
+      day.update(0.05, 0, 20);
+      day.turnUnseen(turned);
+      on(1);
+      day.hold(1);
+      expect([day.switching, day.turns]).toEqual([true, false]);
+      told.length = 0;
+      for (let i = 0; i < 5; i++) day.update(0.05, 1000, 20);
+      expect(told).toHaveLength(5);
+      expect(told.at(-1)!.share).toBeLessThan(0.5);
+    });
+
+    it('stands as the ride pauses in the dark, and is there at once where all has to be whole', () => {
+      const { day, put } = inTunnel(400);
+      day.update(0.05, 0, 20);
+      day.turnUnseen(turned);
+      day.update(0.05, 1, 20);
+      day.settle();
+      expect([put, day.turns]).toEqual([[], true]);
+      day.arrive();
+      day.arrive();
+      expect([put, day.turns]).toEqual([[turned.day], false]);
+      // And a season put at once takes the place of one on its way.
+      day.turnUnseen(turned);
+      day.turn(turned);
+      expect([put.length, day.turns]).toEqual([2, false]);
     });
   });
 

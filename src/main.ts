@@ -44,7 +44,7 @@ import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } 
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
 import { LiveSeason } from './render/LiveSeason';
-import { readStoredSeason, resolveSeason, SeasonSetting, seasonsParam } from './render/seasonSetting';
+import { firstSeason, readStoredSeason, resolveSeason, SeasonSetting, seasonsParam, unchosen } from './render/seasonSetting';
 import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
@@ -53,7 +53,8 @@ import { pictureName, savePicture } from './picture';
 import { choiceStorage, copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
-import { SEASONS, SEASONS_READY, type Season, type SeasonChoice } from './sim/season';
+import { choicesOf, nextSeason, SEASONS, SEASONS_READY, type Season } from './sim/season';
+import { SeasonClock } from './sim/SeasonClock';
 import { WeatherClock, type WeatherChoice } from './sim/Weather';
 import { installControls } from './ui/controls';
 import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
@@ -64,6 +65,7 @@ import { shownUnder } from './world/fireworks';
 import { MeetingWatch, openingDwell } from './world/meetings';
 import { nextStop, openingStation, stopAt } from './world/line';
 import { strikesNear } from './world/loop';
+import { tunnelHiddenAhead } from './world/tunnel';
 
 // Bootstrap: wires the engine to the page and the UI to the engine.
 
@@ -98,11 +100,11 @@ const SUMMER_HOURS: DayHours = {
 };
 // The season (#360): `?season=`, else the rider's stored choice, else summer: one of those that are ready, or by the address of an e2e or dev build any.
 // A frozen or a measured view is summer unless its address names another, whatever the rider has chosen. The menu offers those that are ready; in an
-// e2e or dev build, those `?seasons=` names.
+// e2e or dev build, those `?seasons=` names. Once it has all four it offers the year going by as well (#370), which is then what a rider rides
+// in who has chosen nothing, from summer on, or from the season a link names.
 const seasonsOffered = (testable ? seasonsParam(window.location.search) : null) ?? SEASONS_READY;
-const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage, seasonsOffered), testable ? SEASONS : SEASONS_READY);
-const seasonOf = (choice: SeasonChoice): Season => (choice === 'passing' ? 'summer' : choice);
-const startSeason = seasonOf(seasonChoice);
+const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage, seasonsOffered), testable ? SEASONS : SEASONS_READY, timeStands ? 'summer' : unchosen(seasonsOffered));
+const startSeason = firstSeason(from, seasonChoice, testable ? SEASONS : SEASONS_READY);
 const startHours = seasonHours(SUMMER_HOURS, startSeason);
 const dayHours = DAY_STATIONS.map((station) => startHours[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
@@ -231,6 +233,7 @@ const engine = new Engine({
   sun,
   // The whole hour and the light of the sky there now, in one go.
   onSeen: () => {
+    season.finish();
     hour.settle();
     // One that was under way as the page went out of sight is half of the clouds as they stood then: over with it first.
     skyLight.finish();
@@ -244,6 +247,7 @@ const engine = new Engine({
     weather.update(dt, engine.ride.distance);
     // First, so that everything below follows the hour this frame puts in force.
     day.update(dt, engine.ride.distance, engine.ride.speed);
+    passYear(dt);
     hour.overcast(weather.overcast, weather.switching);
     hour.update();
     look.uniforms.uGap.value.x = weather.opening;
@@ -337,13 +341,21 @@ engine.redrawsWhenRestored([atmosphere, treePainter(look), skyLight, posters, gl
 const hour = new LiveHour({ look, atmosphere, skyLight, engine, reflection: glassReflection }, firstHour, weather.overcast);
 const atOnce = (): boolean => timeStands || engine.paused || motion.reduced;
 // The passing day, or the hour the rider holds.
-const clock = new DayClock(DAY_STATIONS, dayLine(seed), { at: startHour, restLeft: DAY_START_REST_S, crossingM: motion.sunCrossingM });
+const line = dayLine(seed);
+const clock = new DayClock(DAY_STATIONS, line, { at: startHour, restLeft: DAY_START_REST_S, crossingM: motion.sunCrossingM });
+// The year that goes by, a season a day, each coming over in a tunnel (#370).
+const year = new SeasonClock(line, seasonChoice === 'passing');
+const passYear = (dt: number): void => {
+  const { distance, speed } = engine.ride;
+  if (year.update(dt, distance, speed, clock.nights, !day.auto)) season.turn(nextSeason(season.now), distance + tunnelHiddenAhead(seed, distance));
+  else if (season.turning) season.update(tunnelHiddenAhead(seed, distance), speed * dt);
+};
 const day = new PassingDay(
   { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce },
   share === null ? startHour : null,
 );
 // The one way to another season (#360).
-const season = new LiveSeason({ look, world, day, hour, engine, hours: SUMMER_HOURS });
+const season = new LiveSeason({ look, world, trees: treePainter(look), day, hour, engine, hours: SUMMER_HOURS });
 const time = new TimeOfDay({
   choice: timeChoice,
   storage,
@@ -390,14 +402,24 @@ const skyIn = (to: Season): Palette => {
   const sky = seasonHours(SUMMER_HOURS, to)[DAY_STATIONS[day.hour ?? startHour]!.hour];
   return closeOverInto(sky, weather.overcast, createHour(sky.clear));
 };
+/** The season to come under the veil, while it has not. */
+let coming: Season | null = null;
+const seasonNow = (): Season => coming ?? season.now;
 const seasonSetting = new SeasonSetting({
   choice: seasonChoice,
-  offered: seasonsOffered,
+  offered: choicesOf(seasonsOffered),
   storage,
   apply: (choice) => {
-    const turn = (): void => season.put(seasonOf(seasonSetting.choice));
+    year.pass(choice === 'passing');
+    // It goes by from the season there is, or is about to be; and that one held has nothing to cover.
+    if (choice === 'passing' || choice === seasonNow()) return;
+    coming = choice;
+    const turn = (): void => {
+      coming = null;
+      season.put(choice);
+    };
     if (atOnce() || tunnels.hidden) return turn();
-    firstPaint.turn(skyGradient(skyIn(seasonOf(choice))), turn, () => {
+    firstPaint.turn(skyGradient(skyIn(choice)), turn, () => {
       // The one after the first: that one sends the graphics card all that has turned, and the veil's way out would go by while it does.
       const { frames } = engine;
       return firstPicture(() => {
@@ -417,6 +439,7 @@ const linkToHere = (): string =>
     hour: DAY_STATIONS[day.hour ?? startHour]!.hour,
     weather: weatherSetting.choice,
     season: seasonSetting.choice,
+    seasonNow: seasonNow(),
   });
 void pictured.then(() => {
   if (window.comeback) window.comeback.now = () => ({ search: new URL(linkToHere()).search, speed: engine.targetSpeed, paused: engine.paused });
@@ -500,7 +523,7 @@ if (measuring) {
     time,
     weather: weatherSetting,
     season: seasonSetting,
-    snows: () => seasonOf(seasonSetting.choice) === 'winter',
+    snows: () => seasonNow() === 'winter',
     sound,
     share: () => copyLink(linkToHere(), window),
     reload: () => (window.comeback ?? window.location).reload(),
@@ -536,7 +559,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, season, weather, posters, fronts);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, season, year, weather, posters, fronts);
 }
 
 function formatStats(stats: FrameTimeStats): string {

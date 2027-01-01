@@ -12,3 +12,9 @@ export type SeasonChoice = Season | 'passing';
 
 /** The seasons that are offered. Another joins once it is good to look at; until then only the e2e and dev builds reach it. */
 export const SEASONS_READY: readonly Season[] = ['summer'];
+
+/** The one that comes after, round and round. */
+export const nextSeason = (season: Season): Season => SEASONS[(SEASONS.indexOf(season) + 1) % SEASONS.length]!;
+
+/** What a rider chooses from where these are offered: the year going by as well once it has all four, first, as Auto is of the hours. */
+export const choicesOf = (offered: readonly Season[]): readonly SeasonChoice[] => (SEASONS.every((season) => offered.includes(season)) ? ['passing', ...offered] : offered);

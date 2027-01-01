@@ -52,6 +52,7 @@ import { IDENTITY_GRADE } from './render/post/grade';
 import { threeToneMapping, type ToneMappingName } from './render/post/toneMapping';
 import { PRESETS, type QualityChoice, type QualityPreset } from './render/quality';
 import type { Season } from './sim/season';
+import type { SeasonClock } from './sim/SeasonClock';
 import type { Weather, WeatherChoice, WeatherClock } from './sim/Weather';
 import type { AutoQualityStatus } from './render/autoQuality';
 import type { Atmosphere } from './render/atmosphere/luts';
@@ -211,6 +212,8 @@ export interface DebugHandle {
   /** The season in force, and the way to put any other there, all at once, ready or not (render/LiveSeason.ts). */
   readonly season: Season;
   putSeason(season: Season): void;
+  /** The year going by (sim/SeasonClock.ts): whether it does, whether a turn waits for its tunnel, and whether one is under way (LiveSeason.turn). */
+  readonly year: { readonly passes: boolean; readonly due: boolean; readonly turning: boolean };
   /** The weather in force (sim/Weather.ts), and the choice behind it. */
   readonly weather: Weather & { readonly choice: WeatherChoice };
   /** Choose a weather, there at once. */
@@ -494,6 +497,7 @@ export function installDebugHandle(
   clock?: DayClock,
   day?: PassingDay,
   season?: LiveSeason,
+  year?: SeasonClock,
   weather?: WeatherClock,
   posters?: Posters,
   fronts?: Fronts,
@@ -701,6 +705,9 @@ export function installDebugHandle(
     },
     putSeason(to: Season) {
       season?.put(to);
+    },
+    get year() {
+      return { passes: year?.passes ?? false, due: year?.due ?? false, turning: season?.turning ?? false };
     },
     get weather() {
       if (!weather) throw new Error('no weather');

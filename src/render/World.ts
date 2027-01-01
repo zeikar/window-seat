@@ -192,6 +192,9 @@ export class World {
   private density: number;
   /** The layer kinds' factories, updated every frame and disposed with the world. */
   private readonly layerFactories: LayerFactory<unknown>[] = [];
+  /** The slots that write something of the season into their buffers, and how many of them have since the last {@link startRenewal}. */
+  private readonly seasonal: readonly (NearSlot | MiddleSlot | FarSlot)[];
+  private renewed = 0;
   /** How far the line has risen under the train (m; world/rise.ts). */
   raised = 0;
   /** The sun through the great trees' leaves (light/leafLight.ts), as strong as the clouds' shadows are deep. */
@@ -289,6 +292,7 @@ export class World {
       release: hide,
       place,
     });
+    this.seasonal = [...this.near.slots, ...this.middle.slots, ...this.far.slots].filter(({ layers }) => layers.some((layer) => layer.renew));
     // Beside the bands, as a tunnel leaves the middle and far ones undrawn.
     this.object.add(...this.layerFactories.flatMap((factory) => factory.casters ?? []));
     // The near and middle bands cast and receive the sun's shadows; the far band, beyond every
@@ -353,9 +357,26 @@ export class World {
 
   /** Have everything built write the season in force again, where it went into its buffers (FeatureLayer.renew): each kind first, then its slots. */
   renew(): void {
+    this.startRenewal();
+    while (this.renewNext());
+  }
+
+  /** The same bit by bit: the kinds now, and a slot with every {@link renewNext}. */
+  startRenewal(): void {
     this.land.renew(this.look.season);
     for (const factory of this.layerFactories) factory.renew?.();
-    for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) if (slot.group.visible) slot.renewLayers();
+    this.renewed = 0;
+  }
+
+  /** Have the next slot that holds a chunk write it again; false where none was left. What is built meanwhile is of the season already. */
+  renewNext(): boolean {
+    while (this.renewed < this.seasonal.length) {
+      const slot = this.seasonal[this.renewed++]!;
+      if (!slot.group.visible) continue;
+      slot.renewLayers();
+      return true;
+    }
+    return false;
   }
 
   /** Stream to `distance` with no budget: everything in view and ahead is built now. */

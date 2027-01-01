@@ -167,17 +167,19 @@ describe('the live hour', () => {
     const old = sh();
     live.put(SUMMER_DAY);
     // Asked for, and nothing done outside the frame.
-    expect(look.palette).toEqual(GOLDEN_HOUR);
+    expect([look.palette, live.arriving]).toEqual([GOLDEN_HOUR, true]);
     frame();
     expect(look.palette).toEqual(SUMMER_DAY);
     expect(engine.renderer.toneMappingExposure).toBe(SUMMER_DAY.exposure);
     let frames = 1;
     for (; live.busy; frames++) {
+      expect(live.arriving).toBe(true);
       if (skyLight.busy) expect(sh()).toEqual(old);
       if (engine.gradeBusy) expect(lut.bakes).toBe(1);
       expect(counts.renews).toBe(0);
       frame();
     }
+    expect(live.arriving).toBe(false);
     expect(frames).toBeLessThanOrEqual(9);
     expect(sh()).not.toEqual(old);
     expect([lut.bakes, counts.renews, live.changes]).toEqual([2, 1, 1]);
@@ -192,8 +194,13 @@ describe('the live hour', () => {
       one.frame();
       expect(one.look.palette).toEqual(SUMMER_DAY);
     }
+    // And it has not arrived before the last of them has.
+    for (let i = 0; i < 30 && one.live.changes < 2; i++) {
+      expect(one.live.arriving).toBe(true);
+      one.frame();
+    }
     one.settle();
-    expect(one.live.changes).toBe(2);
+    expect([one.live.changes, one.live.arriving]).toEqual([2, false]);
     const loaded = ride(mixHours(GOLDEN_HOUR, SUMMER_DAY, 0.35));
     loaded.frame();
     expect(one.drawn()).toBe(loaded.drawn());

@@ -138,3 +138,99 @@ for (const quality of ['low', 'high'] as const)
     expect(treeTriangles).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[quality]);
     expect(problems).toEqual([]);
   });
+
+for (const quality of ['low', 'high'] as const)
+  test(`the year goes by behind a tunnel’s wall, in the rain too: the frames at both its mouths are of one season, and nothing is made, at ${quality} (#370)`, async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.setViewportSize(COUNTS_VIEWPORT);
+    // Before the first tunnel; what follows is ridden by hand.
+    await page.goto(`./?seed=7&freeze=1400&time=night&weather=rain&quality=${quality}&season=passing&seasons=summer,autumn,winter,spring`);
+    await ready(page);
+    const ride = await page.evaluate(() => {
+      const h = window.__windowSeat!;
+      const tunnel = h.nextFeature('tunnel', h.distance)!;
+      const hidden = (x: number): boolean => x >= tunnel.start + 4.5 && x < tunnel.end - 4.5;
+      const of = () => ({ season: h.season, digest: h.frameDigest().digest });
+      const counts = () => ({ textures: h.memory.textures, programs: h.memory.programs, geometries: h.memory.geometries });
+      // The last moments of a night.
+      document.getElementById('settings-time-auto')!.click();
+      h.day.restIn(3, 0.01);
+      const before = [h.season];
+      while (h.distance < tunnel.start + 4) h.simulate(0.02, 0.02, h.distance > tunnel.start);
+      // The last that shows anything of the land, and it as a night of summer's would be.
+      const last = of();
+      h.putSeason('autumn');
+      h.putSeason('summer');
+      const summer = of();
+      const from = counts();
+      const turned: number[] = [];
+      const room: number[] = [];
+      for (let n = 0; hidden(h.distance + 0.5) || !hidden(h.distance); n++) {
+        const { season } = h;
+        h.simulate(0.1, 0.1, false);
+        if (h.season !== season) turned.push(h.distance - tunnel.start);
+        if (n % 3 > 0) continue;
+        // One drawn, and how light the seats are in it, which no wall hides: its lowest quarter.
+        const seats = h.sampleGrid(16, 8).slice(-3 * 16 * 2);
+        room.push(seats.reduce((sum, v) => sum + v) / seats.length);
+      }
+      const steps = room.slice(1).map((v, i) => Math.abs(v - room[i]!));
+      const over = { ...h.year, left: h.treesLeft, to: counts() };
+      // Out of it: each frame as it is, and as one that holds nothing but that season.
+      const out: { season: string; whole: boolean }[] = [];
+      for (let i = 0; i < 2; i++) {
+        h.simulate(0.1, 0.1, false);
+        const seen = of();
+        h.putSeason('summer');
+        h.putSeason('autumn');
+        out.push({ season: seen.season, whole: of().digest === seen.digest });
+      }
+      return { before, last, summer, from, turned, step: Math.max(...steps), rose: Math.abs(room.at(-1)! - room[0]!), over, out, hour: h.day.from };
+    });
+    expect(ride.before).toEqual(['summer']);
+    expect(ride.last).toEqual({ ...ride.summer, season: 'summer' });
+    expect(ride.turned).toHaveLength(1);
+    expect(ride.turned[0]).toBeGreaterThanOrEqual(4.5);
+    expect(ride.over).toMatchObject({ passes: true, due: false, turning: false, left: 0, to: { textures: ride.from.textures, programs: ride.from.programs } });
+    expect(ride.hour).toBe(0);
+    // From the night's light to the day's by steps, as far apart as at any night's end: nine frames, which here are a second.
+    expect(ride.rose).toBeGreaterThan(5);
+    expect(ride.step).toBeLessThan(ride.rose / 4);
+    expect(ride.out).toEqual(Array.from({ length: 2 }, () => ({ season: 'autumn', whole: true })));
+    expect(problems).toEqual([]);
+  });
+
+test('the year going by is offered with all four, goes on from a link’s season, and ends at once with a choice (#370)', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto(`${RIDE}&seasons=summer,autumn,winter,spring&season=passing&now=winter`);
+  await ready(page);
+  const year = () => page.evaluate(() => ({ season: window.__windowSeat!.season, passes: window.__windowSeat!.year.passes }));
+  await expect(page.locator('[id^="settings-season-"][role="menuitemradio"]')).toHaveText(['Passing', 'Summer', 'Autumn', 'Winter', 'Spring']);
+  await expect(page.locator('#settings-season-passing')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#settings-weather-rain')).toHaveText('Snow');
+  expect(await page.evaluate(() => document.documentElement.dataset.season)).toBe('winter');
+  expect(await year()).toEqual({ season: 'winter', passes: true });
+  // The season there is, held: nothing comes over, so nothing is covered.
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  const choose = (choice: string) =>
+    page.evaluate((to) => {
+      document.getElementById(`settings-season-${to}`)!.click();
+      return !('gone' in document.getElementById('first')!.dataset);
+    }, choice);
+  expect([await choose('winter'), await year()]).toEqual([false, { season: 'winter', passes: false }]);
+  expect([await choose('passing'), await year()]).toEqual([false, { season: 'winter', passes: true }]);
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
+  await page.evaluate(() => document.getElementById('settings-season-spring')!.click());
+  await expect.poll(year).toEqual({ season: 'spring', passes: false });
+  // And on from there.
+  await page.evaluate(() => document.getElementById('settings-season-passing')!.click());
+  await expect.poll(year).toEqual({ season: 'spring', passes: true });
+  expect(await now(page)).toEqual({ season: 'spring', kept: 'passing', named: null });
+  // A rider who has chosen nothing rides through the year, from summer on.
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${RIDE}&seasons=summer,autumn,winter,spring`);
+  await ready(page);
+  expect(await year()).toEqual({ season: 'summer', passes: true });
+  expect(problems).toEqual([]);
+});
