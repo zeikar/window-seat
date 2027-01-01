@@ -194,8 +194,13 @@ describe('the live hour', () => {
       one.frame();
       expect(one.look.palette).toEqual(SUMMER_DAY);
     }
+    // And it has not arrived before the last of them has.
+    for (let i = 0; i < 30 && one.live.changes < 2; i++) {
+      expect(one.live.arriving).toBe(true);
+      one.frame();
+    }
     one.settle();
-    expect(one.live.changes).toBe(2);
+    expect([one.live.changes, one.live.arriving]).toEqual([2, false]);
     const loaded = ride(mixHours(GOLDEN_HOUR, SUMMER_DAY, 0.35));
     loaded.frame();
     expect(one.drawn()).toBe(loaded.drawn());

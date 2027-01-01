@@ -190,6 +190,15 @@ test('the year going by is offered with all four, goes on from a link’s season
   await expect(page.locator('#settings-weather-rain')).toHaveText('Snow');
   expect(await page.evaluate(() => document.documentElement.dataset.season)).toBe('winter');
   expect(await year()).toEqual({ season: 'winter', passes: true });
+  // The season there is, held: nothing comes over, so nothing is covered.
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  const choose = (choice: string) =>
+    page.evaluate((to) => {
+      document.getElementById(`settings-season-${to}`)!.click();
+      return !('gone' in document.getElementById('first')!.dataset);
+    }, choice);
+  expect([await choose('winter'), await year()]).toEqual([false, { season: 'winter', passes: false }]);
+  expect([await choose('passing'), await year()]).toEqual([false, { season: 'winter', passes: true }]);
   await page.keyboard.press('Space');
   await expect.poll(() => page.evaluate(() => window.__windowSeat!.paused)).toBe(true);
   await page.evaluate(() => document.getElementById('settings-season-spring')!.click());

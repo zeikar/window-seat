@@ -46,8 +46,16 @@ function parts(slots = 3, light = 0) {
       left.light = 0;
     },
   };
+  /** The light in force, still to be whole. */
+  const hour = {
+    arriving: false,
+    settle: () => {
+      hour.arriving = false;
+      tell('whole');
+    },
+  };
   const engine = { hidden: false, redraw: () => tell('drawn') };
-  const season = new LiveSeason({ look, hours, world, trees, day, hour: { settle: () => tell('whole'), arriving: false }, engine });
+  const season = new LiveSeason({ look, hours, world, trees, day, hour, engine });
   /** Frames from `ahead` (m) to the light, `moved` (m) each, and what each was asked. */
   const ride = (ahead: number, moved: number): { ahead: number; told: string[]; seenFrom: number | null }[] => {
     const frames = [];
@@ -59,7 +67,7 @@ function parts(slots = 3, light = 0) {
     }
     return frames;
   };
-  return { look, told, given, hours, trees, engine, season, ride, left };
+  return { look, told, given, hours, trees, engine, season, ride, left, hour };
 }
 
 describe('the live season', () => {
@@ -95,6 +103,11 @@ describe('the live season', () => {
     expect(frames.map((f) => f.told.length)).toEqual([1, 9, 0]);
     expect(frames[1]!.told.slice(-2)).toEqual(['there autumn', 'whole autumn']);
     expect([season.turning, trees.seenFrom]).toEqual([false, null]);
+    // The light is there, but not yet whole.
+    const late = parts(0, 0);
+    late.season.turn('autumn', 700);
+    late.hour.arriving = true;
+    expect([late.ride(75, 25).map((f) => f.told), late.season.turning]).toEqual([[[], ['whole autumn'], []], false]);
     // None, as of a jump along the line out of the dark.
     season.turn('winter', 900);
     season.update(0, 300);

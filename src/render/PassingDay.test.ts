@@ -229,6 +229,34 @@ describe('the passing day', () => {
       expect(clock.share).toBeGreaterThan(share);
     });
 
+    it('has the sun of such an evening where the clock has it, half across', () => {
+      // Out of the dark it has ridden while the sun set out across, and into the next tunnel with it on its way.
+      const line: DayLine = { hiddenAhead: (x) => (x >= 0 ? 400 - x : 0), tunnelAhead: () => Infinity, stopAhead: () => Infinity };
+      const clock = new DayClock([{ hour: 'day', rest: 10, exit: 'open', passage: 60, crosses: true }, { hour: 'golden', rest: 10, exit: 'open', passage: 60 }], line, { restLeft: 0.01 });
+      const put: Hour[] = [];
+      const day = new PassingDay({ clock, hours: HOURS, auto: true, live: { put: (hour) => void put.push(hour), pass: () => {}, copyTo: (out) => void mixSkiesInto(SUMMER_DAY, SUMMER_DAY, 0, out) } }, 0);
+      for (let i = 0; i < 1e4 && !(clock.crossing && clock.sun > 0.4); i++) day.update(0.05, -1000, 20);
+      expect(Math.abs(clock.sun - clock.share)).toBeGreaterThan(0.05);
+      const [noon, evening] = [createSkies(SUMMER_DAY), createSkies(GOLDEN_HOUR)];
+      day.turnUnseen({ day: noon, golden: evening, dusk: evening, night: evening });
+      for (let x = 0; put.length === 0; x++) day.update(0.05, x, 20);
+      const [from, to] = [SUMMER_DAY.sunAzimuthDeg, GOLDEN_HOUR.sunAzimuthDeg];
+      expect((put[0] as Skies).clear.sunAzimuthDeg).toBeCloseTo(from + (to - from) * clock.sun, 6);
+    });
+
+    it('leaves the hours chosen after it their own pace in the open', () => {
+      const { day, told, on } = inTunnel(400);
+      day.update(0.05, 0, 20);
+      day.turnUnseen(turned);
+      on(1);
+      day.hold(1);
+      expect([day.switching, day.turns]).toEqual([true, false]);
+      told.length = 0;
+      for (let i = 0; i < 5; i++) day.update(0.05, 1000, 20);
+      expect(told).toHaveLength(5);
+      expect(told.at(-1)!.share).toBeLessThan(0.5);
+    });
+
     it('stands as the ride pauses in the dark, and is there at once where all has to be whole', () => {
       const { day, put } = inTunnel(400);
       day.update(0.05, 0, 20);

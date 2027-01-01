@@ -402,18 +402,22 @@ const skyIn = (to: Season): Palette => {
   const sky = seasonHours(SUMMER_HOURS, to)[DAY_STATIONS[day.hour ?? startHour]!.hour];
   return closeOverInto(sky, weather.overcast, createHour(sky.clear));
 };
-/** The season last chosen: under the veil, the one to come. */
-let chosen = startSeason;
+/** The season to come under the veil, while it has not. */
+let coming: Season | null = null;
+const seasonNow = (): Season => coming ?? season.now;
 const seasonSetting = new SeasonSetting({
   choice: seasonChoice,
   offered: choicesOf(seasonsOffered),
   storage,
   apply: (choice) => {
     year.pass(choice === 'passing');
-    // It goes by from the season there is, or is about to be.
-    if (choice === 'passing') return;
-    chosen = choice;
-    const turn = (): void => season.put(chosen);
+    // It goes by from the season there is, or is about to be; and that one held has nothing to cover.
+    if (choice === 'passing' || choice === seasonNow()) return;
+    coming = choice;
+    const turn = (): void => {
+      coming = null;
+      season.put(choice);
+    };
     if (atOnce() || tunnels.hidden) return turn();
     firstPaint.turn(skyGradient(skyIn(choice)), turn, () => {
       // The one after the first: that one sends the graphics card all that has turned, and the veil's way out would go by while it does.
@@ -435,7 +439,7 @@ const linkToHere = (): string =>
     hour: DAY_STATIONS[day.hour ?? startHour]!.hour,
     weather: weatherSetting.choice,
     season: seasonSetting.choice,
-    seasonNow: season.now,
+    seasonNow: seasonNow(),
   });
 void pictured.then(() => {
   if (window.comeback) window.comeback.now = () => ({ search: new URL(linkToHere()).search, speed: engine.targetSpeed, paused: engine.paused });
@@ -519,7 +523,7 @@ if (measuring) {
     time,
     weather: weatherSetting,
     season: seasonSetting,
-    snows: () => (seasonSetting.choice === 'passing' ? season.now : seasonSetting.choice) === 'winter',
+    snows: () => seasonNow() === 'winter',
     sound,
     share: () => copyLink(linkToHere(), window),
     reload: () => (window.comeback ?? window.location).reload(),
