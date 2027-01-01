@@ -30,7 +30,6 @@ import {
   TREE_PROGRAMS,
   TREE_TEXTURES,
   LOW_PATH_CANDIDATES,
-  LOW_P90_BUDGET_FACTOR,
   percentile,
   PAINTED_SKY_ADDS,
   PLACE_FRAME,
@@ -362,11 +361,7 @@ describe('frame-time percentiles', () => {
     expect(frameTimes(samples)).toEqual({ p10: 1.9, p50: 5.5, p90: 9.1, samples: 10 });
   });
 
-  it('hold Low’s p90 to 125% of the pre-epic p90 (PLAN §6)', () => {
-    expect(LOW_P90_BUDGET_FACTOR).toBe(1.25);
-  });
-
-  it('name the commit it is held to in full, as a shallow checkout must ask for it', () => {
+  it('name the commit the trend is measured beside in full, as a shallow checkout must ask for it', () => {
     expect(PRE_EPIC_COMMIT).toMatch(/^455947c[0-9a-f]{33}$/);
   });
 });

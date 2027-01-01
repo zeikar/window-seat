@@ -717,6 +717,8 @@ export const IBL_REFRESH_DRIFT_DEG = 0.5;
 export const MAX_DT_S = 0.1;
 /** Frame-rate cap; a 120 Hz display draws every other refresh. */
 export const FPS_CAP = 60;
+/** Low's budget (PLAN §6): its p90 (ms) at every reference view on an Apple M4, by the clock and with the cap off, is no more than this. */
+export const LOW_FRAME_MS = 5.5;
 /**
  * Where the refresh is no multiple of the cap (75, 90, 144 Hz) every picture is held for the same number of refreshes, the
  * fewest that keep to this many pictures a second: 75 at 75 Hz, 72 at 144, 55 at 165, 50 at 100, 45 at 90. An even 45 slides

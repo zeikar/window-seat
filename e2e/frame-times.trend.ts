@@ -4,18 +4,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { preview, type PreviewServer } from 'vite';
-import { frameTimes, LOW_P90_BUDGET_FACTOR, PRE_EPIC_COMMIT, REFERENCE_VIEWS, referenceQuery, timesHeldTo, type FrameTimes, type ReferenceViewName } from './budgets';
+import { frameTimes, PRE_EPIC_COMMIT, REFERENCE_VIEWS, referenceQuery, timesHeldTo, type FrameTimes, type ReferenceViewName } from './budgets';
 import { RENDER_WAIT } from './timing';
 
 // The frame-time trend at Low (#48): not part of the suite. e2e-tools' dispatched timing job
 // runs it (`WS_TIMING=1 npx playwright test --project=timing`) and writes p10/p50/p90 per
 // reference view to the job summary, beside those of the build before the epic, with each p90's
-// ratio to its, held to LOW_P90_BUDGET_FACTOR (PLAN §6's Low budget). It never gates: shared runners
-// are too noisy (PR #41's medians).
+// ratio to its. It never gates: shared runners are too noisy (PR #41's medians), and this software
+// renderer works out every branch of a shader at every pixel, which no GPU does, so Low's budget is
+// read on an Apple M4 (PLAN §6).
 //
 // Both builds are measured here and now, half a second of the one and half a second of the other in turn (#327): from
-// one run of the job to the next the runner alone moves the times by more than the budget allows, so none is held to
-// times from another. The old build is made on the spot, from its commit, in a worktree of its own.
+// one run of the job to the next the runner alone moves the times by more than two times, so none is compared with
+// those of another. The old build is made on the spot, from its commit, in a worktree of its own.
 //
 // Measured as the pre-epic baseline was (e2e/budgets.ts): 1280×720 at a pixel ratio of 1, and
 // each sample the wall time of one frame drawn and waited for, `readPixel(0.5, 0.5)` (the whole
@@ -95,20 +96,18 @@ test.afterAll(async () => {
   const ratio = (a: number, b: number): string => `${Math.round((a / b) * 100)}%`;
   const rows = (Object.keys(results) as ReferenceViewName[]).map((view) => {
     const { before, now } = results[view]!;
-    const verdict = now.p90 <= before.p90 * LOW_P90_BUDGET_FACTOR ? 'within' : '**over**';
     const times = ({ p10, p50, p90, samples }: FrameTimes): string => `${p10} | ${p50} | ${p90} | ${samples}`;
-    return `| ${view} | ${times(before)} | ${times(now)} | ${ratio(now.p50, before.p50)} | ${ratio(now.p90, before.p90)} | ${verdict} |`;
+    return `| ${view} | ${times(before)} | ${times(now)} | ${ratio(now.p50, before.p50)} | ${ratio(now.p90, before.p90)} |`;
   });
-  const budget = `${LOW_P90_BUDGET_FACTOR * 100}%`;
   const summary = [
     '## Frame times at Low (SwiftShader, 1280×720)',
     '',
     `Wall time of a frame drawn and read back (ms), of the build before the epic (${PRE_EPIC_COMMIT.slice(0, 7)}) and of this one, ` +
-      `${TURN_S} s of each in turn, ${SAMPLE_S} s of each per view after ${WARM_UP_S} s of warm-up. The verdict holds p90 to ${budget} of the old ` +
-      "build's (PLAN §6). A trend only: shared runners are noisy.",
+      `${TURN_S} s of each in turn, ${SAMPLE_S} s of each per view after ${WARM_UP_S} s of warm-up. ` +
+      "A trend only: shared runners are noisy, and no GPU works as this renderer does. Low's budget is read on an Apple M4 (PLAN §6).",
     '',
-    `| View | Before: p10 | p50 | p90 | Samples | Now: p10 | p50 | p90 | Samples | p50 / before | p90 / before | p90 within ${budget} |`,
-    '|---|---|---|---|---|---|---|---|---|---|---|---|',
+    `| View | Before: p10 | p50 | p90 | Samples | Now: p10 | p50 | p90 | Samples | p50 / before | p90 / before |`,
+    '|---|---|---|---|---|---|---|---|---|---|---|',
     ...rows,
     '',
   ].join('\n');

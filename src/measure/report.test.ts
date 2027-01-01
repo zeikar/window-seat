@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
 import { formatReport, type MeasureReport } from './report';
 
 const time = (p50: number, p90: number, samples = 150) => ({ p50, p90, samples });
@@ -160,6 +161,25 @@ describe('formatReport', () => {
     ]) {
       expect(formatReport({ ...REPORT, ...more })).not.toContain("High's target");
     }
+  });
+
+  it('judges Low on an Apple M4 by the clock at its slowest view: a p90 of 5.5 ms or less', () => {
+    const M4 = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)';
+    // The M4's run of 2026-12-31, by the clock; its timer read more.
+    const read: Record<ReferenceViewName, number> = { paddies: 4.6, village: 4.5, station: 4.5, coast: 4.8, portal: 4.7, interior: 5, facing: 5.2 };
+    const verdict = (clock: Partial<Record<ReferenceViewName, number>>, more: Partial<MeasureReport> = {}) =>
+      formatReport({ ...REPORT, gpu: M4, views: (Object.entries(clock) as [ReferenceViewName, number][]).map(([view, p90]) => ({ preset: 'low', view, time: time(6, 7), wall: time(3.7, p90) })), ...more })
+        .split('\n')
+        .find((line) => line.startsWith("- Low's target"));
+    expect(Object.keys(read).sort()).toEqual(Object.keys(REFERENCE_VIEWS).sort());
+    expect(verdict(read)).toBe("- Low's target, p90 of 5.50 ms or less by the clock at every view: met (5.20 ms at the slowest, facing)");
+    expect(verdict({ ...read, coast: 5.5 })).toContain('met (5.50 ms at the slowest, coast)');
+    expect(verdict({ ...read, coast: 5.6 })).toContain('not met (5.60 ms at the slowest, coast)');
+    // Not on part of the views, nor of a run cut short, nor on another GPU.
+    const { facing, ...rest } = read;
+    expect(facing).toBeDefined();
+    expect(verdict(rest)).toBeUndefined();
+    for (const more of [{ short: true }, { failed: 'stopped' }, { gpu: REPORT.gpu }, { gpu: M4.replace('M4', 'M4 Pro') }, { gpu: M4.replace('M4', 'M4 Max') }]) expect(verdict(read, more)).toBeUndefined();
   });
 
   it('says where the timer reads more than a frame took', () => {
