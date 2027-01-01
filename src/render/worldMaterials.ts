@@ -1007,6 +1007,12 @@ vec4 treetops(float along, float round, float row, float up, float lod, out vec2
   return textureLod(uTrees, place.xy + place.zw * at, lod);
 }
 
+// leafStand(), but on a tunnel's hill (no way out) so near that one sees trees stand on it, only those are in blossom.
+int slopeLeaf(vec3 at) {
+  int leaf = leafStand(at);
+  return leaf == 4 && at.z < 1.0 ? 1 : leaf;
+}
+
 // The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it. Its place on the hill (m: along, up, out),
 // and how wide and high a picture is there, say which leaves the season has given each (vegetation/leafStands.ts).
 vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm, vec3 place, vec2 wide) {
@@ -1031,8 +1037,8 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   if (uLeafTurn[0].w > 0.0) {
     // Each row by its middle, as a card is (vegetation/treeCards.ts); and along it a stand ends with a mass of leaves, or it would end where two pictures meet, in a line.
     place.x += 0.4 * wide.x * n.x;
-    vec3 turned = leafTurned(color, leafStand(place + vec3(0.0, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
-    if (before < 1.0) turned = mix(leafTurned(color, leafStand(place + vec3(0.0, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
+    vec3 turned = leafTurned(color, slopeLeaf(place + vec3(0.0, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
+    if (before < 1.0) turned = mix(leafTurned(color, slopeLeaf(place + vec3(0.0, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
     color = turned;
   }
   return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));

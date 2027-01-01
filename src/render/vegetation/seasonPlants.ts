@@ -6,6 +6,7 @@ import type { ChunkDescription } from '../../world/generate';
 import type { HillTree } from '../../world/hillWoods';
 import type { VergePlant } from '../../world/verge';
 import { BLOSSOM, type Leaf, leafStand } from './leafStands';
+import { isCherry, springMore } from './springPlants';
 import type { TreeStyle } from './treePictures';
 
 /*
@@ -62,7 +63,13 @@ export const SEASON_PLANTS: Record<Season, SeasonPlants> = {
   /** #369 */
   winter: {},
   /** #367 */
-  spring: {},
+  spring: {
+    out: new Set(['corn', 'cucumber', 'tomato', 'aubergine', 'taro', 'glory', 'ajisai', 'imo']),
+    leaves: { cedar: 5 },
+    kept: { round: 1, wide: 1 },
+    blossoms: isCherry,
+    more: springMore,
+  },
 };
 
 const SALT_LEAF = 0x9d40;

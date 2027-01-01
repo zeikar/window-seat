@@ -6,8 +6,10 @@ import { LANTERN_ASIDE_M } from '../../world/fieldGrove';
 import type { Tree } from '../../world/forests';
 import type { ChunkDescription } from '../../world/generate';
 import { ridgeHeight } from '../../world/generate';
+import type { Season } from '../../sim/season';
 import type { Look } from '../toon';
-import { LEAF_GLSL, STRIP_M } from '../vegetation/leafStands';
+import { BLOSSOM, LEAF_GLSL, STRIP_M } from '../vegetation/leafStands';
+import { seasonTrees } from '../vegetation/seasonPlants';
 
 // The land in the paddies' water (#302): the woods, the hills behind them and the trees out in the fields
 // stand upside down in it. No second rendering: what stands on the far side of still water is mirrored
@@ -30,8 +32,10 @@ export const HILL_BEARINGS = 48;
 /** Low trees and bushes stand behind the fields' own crops, and near ones are not beyond the water. */
 const LEAST_HEIGHT_M = 3.5;
 const NEAREST_M = 27;
-/** Numbers a tree takes in a chunk's list: its place along the line and out from it, half its width, its height, and whether it ends in a point. */
+/** Numbers a tree takes in a chunk's list: its place along the line and out from it, half its width, its height, and its crown: round, ending in a point, or in blossom. */
 const TREE = 5;
+const POINTED = 1;
+const IN_BLOSSOM = 2;
 
 /** Numbers a clump of a grove's leaves takes: its place along the line and out from it, half its width, and its top. */
 const CLUMP = 4;
@@ -95,13 +99,13 @@ export function mirroredGroves(chunk: Pick<ChunkDescription, 'middle'>): { clump
   return { clumps: new Float32Array(clumps), gates: new Float32Array(gates) };
 }
 
-/** What of a chunk's trees can stand in the water, as {@link LandMirror.update} reads them. */
-export function mirroredTrees(chunk: Pick<ChunkDescription, 'middle'>): Float32Array {
-  const { trees, stationTrees } = chunk.middle;
+/** What of a chunk's trees can stand in the water in a season, as {@link LandMirror.update} reads them. */
+export function mirroredTrees(chunk: Pick<ChunkDescription, 'middle'>, season: Season = 'summer'): Float32Array {
+  const { trees, stationTrees } = season === 'summer' ? chunk.middle : seasonTrees(chunk as ChunkDescription, season);
   const list: number[] = [];
   for (const t of [...trees, ...stationTrees]) {
     if (t.shadowOnly || inGrove(t) || t.verge !== undefined || t.lateral < NEAREST_M || t.height < LEAST_HEIGHT_M) continue;
-    list.push(t.x, t.lateral, Math.max(t.crown, 0.5), t.height + (t.ground ?? 0), t.kind === 'cedar' ? 1 : 0);
+    list.push(t.x, t.lateral, Math.max(t.crown, 0.5), t.height + (t.ground ?? 0), t.kind === 'cedar' ? POINTED : 'leaf' in t && t.leaf === BLOSSOM ? IN_BLOSSOM : 0);
   }
   return new Float32Array(list);
 }
@@ -117,6 +121,8 @@ export class LandMirror {
   /** (height + eye) / distance, bearing by bearing from the least, four to a vector as the shader reads them. */
   readonly woods = new Float32Array(WOOD_BEARINGS);
   readonly hills = new Float32Array(HILL_BEARINGS);
+  /** And of the woods' trees those in blossom alone (#367). */
+  readonly blossom = new Float32Array(WOOD_BEARINGS);
   shown = true;
   /** The gate of the grove in view: its bearing and half its width there, below 0 for one of stone, its foot and its top in the water; all 0 for none. */
   readonly gate = new Vector4();
@@ -125,25 +131,33 @@ export class LandMirror {
   /** Per chunk number held: its trees, and what of its groves is mirrored. */
   private readonly trees = new Map<number, Float32Array>();
   private readonly groves = new Map<number, ReturnType<typeof mirroredGroves>>();
+  private readonly chunks = new Map<number, Pick<ChunkDescription, 'index' | 'middle'>>();
   private readonly ridges: readonly RidgeHeights[];
 
   constructor(seed: number) {
     this.ridges = RIDGE_LAYERS.map((_, layer) => new RidgeHeights(seed, layer));
   }
 
+  /** Have the trees held stand as another season has them. */
+  renew(season: Season): void {
+    for (const [k, chunk] of this.chunks) this.trees.set(k, mirroredTrees(chunk, season));
+  }
+
   /** Keep the trees of a chunk built; those of chunks long passed go. */
-  hold(chunk: Pick<ChunkDescription, 'index' | 'middle'>): void {
-    this.trees.set(chunk.index, mirroredTrees(chunk));
+  hold(chunk: Pick<ChunkDescription, 'index' | 'middle'>, season: Season = 'summer'): void {
+    this.chunks.set(chunk.index, chunk);
+    this.trees.set(chunk.index, mirroredTrees(chunk, season));
     this.groves.set(chunk.index, mirroredGroves(chunk));
-    for (const held of [this.trees, this.groves]) for (const k of held.keys()) if (Math.abs(k - chunk.index) > 8) held.delete(k);
+    for (const held of [this.chunks, this.trees, this.groves]) for (const k of held.keys()) if (Math.abs(k - chunk.index) > 8) held.delete(k);
   }
 
   /** The silhouettes from `distance` along the line, the eye `eye` metres over the water, and the sun or the moon the way `sun` points. Allocates nothing. */
   update(distance: number, eye: number, sun: { readonly x: number; readonly y: number; readonly z: number } | null = null): void {
-    const { woods, hills } = this;
+    const { woods, hills, blossom } = this;
     this.gate.set(0, 0, 0, 0);
     this.open = 1;
     woods.fill(0);
+    blossom.fill(0);
     hills.fill(0);
     if (!this.shown) return;
     for (let r = 0; r < this.ridges.length; r++) {
@@ -176,8 +190,11 @@ export class LandMirror {
         const from = Math.max(Math.ceil((middle - half + LAND_REACH) / apart), 0);
         const to = Math.min(Math.floor((middle + half + LAND_REACH) / apart), WOOD_BEARINGS - 1);
         for (let i = from; i <= to; i++) {
-          const share = crownShare((i * apart - LAND_REACH - middle) / half, list[o + 4]! > 0);
-          if (share > 0) woods[i] = Math.max(woods[i]!, stretch * high * share + (eye / away) * Math.min(2 * share, 1));
+          const share = crownShare((i * apart - LAND_REACH - middle) / half, list[o + 4] === POINTED);
+          if (share <= 0) continue;
+          const top = stretch * high * share + (eye / away) * Math.min(2 * share, 1);
+          woods[i] = Math.max(woods[i]!, top);
+          if (list[o + 4] === IN_BLOSSOM) blossom[i] = Math.max(blossom[i]!, top);
         }
       }
       this.mirrorGroves(this.groves.get(k)!, start, eye, sun);
@@ -218,6 +235,15 @@ export class LandMirror {
     }
   }
 }
+
+/** Where a season has trees in blossom, a bearing's number holds two heights: the woods' in whole steps, this many to 1, and the blossom's as what is left of 1. */
+const PACKED = 4096;
+/** The most the blossom's may be there, and its steps: with the woods' it fills a float32. */
+const BLOSSOM_STEPS = 1023;
+
+/** The woods' and the blossom's heights as one number, and back: LAND_MIRROR_GLSL's landPair reads the same. */
+export const packed = (wood: number, blossom: number): number => Math.round(wood * PACKED) + Math.round(Math.min(blossom, 1) * BLOSSOM_STEPS) / (BLOSSOM_STEPS + 1);
+export const unpacked = (pair: number): [wood: number, blossom: number] => [Math.floor(pair) / PACKED, ((pair % 1) * (BLOSSOM_STEPS + 1)) / BLOSSOM_STEPS];
 
 export interface LandMirrorUniforms {
   [name: string]: IUniform;
@@ -266,7 +292,10 @@ export function writeLandMirror(uniforms: Record<string, IUniform>, land: LandMi
   const put = (from: Float32Array, into: Vector4[]): void => {
     for (let i = 0; i < into.length; i++) into[i]!.fromArray(from, 4 * i);
   };
-  put(land.woods, uniforms.uLandWoods!.value as Vector4[]);
+  const woods = uniforms.uLandWoods!.value as Vector4[];
+  put(land.woods, woods);
+  // In a season with trees in blossom theirs as well, in the same numbers: the ground's shader has none to spare.
+  if ((uniforms.uLeafTurn!.value as Vector4[])[BLOSSOM - 1]!.w > 0) for (let i = 0; i < WOOD_BEARINGS; i++) woods[i >> 2]!.setComponent(i & 3, packed(land.woods[i]!, land.blossom[i]!));
   put(land.hills, uniforms.uLandHills!.value as Vector4[]);
   uniforms.uLandAt!.value = distance % PATTERN_M;
   uniforms.uLandStrip!.value = distance % STRIP_M;
@@ -303,6 +332,15 @@ float landWoods(float way) {
   // Eased from one to the next, so that the crowns are round.
   return mix(uLandWoods[i >> 2][i & 3], uLandWoods[j >> 2][j & 3], smoothstep(0.0, 1.0, fract(u)));
 }
+// landWoods where trees are in blossom, and how high those stand.
+vec2 landPair(float way) {
+  float u = clamp((way * ${f(0.5 / LAND_REACH)} + 0.5) * ${f(WOOD_BEARINGS - 1)}, 0.0, ${f(WOOD_BEARINGS - 1.001)});
+  int i = int(u);
+  int j = i + 1;
+  vec2 two = vec2(uLandWoods[i >> 2][i & 3], uLandWoods[j >> 2][j & 3]);
+  float t = smoothstep(0.0, 1.0, fract(u));
+  return vec2(mix(floor(two.x), floor(two.y), t) / ${f(PACKED)}, mix(fract(two.x), fract(two.y), t) * ${f((BLOSSOM_STEPS + 1) / BLOSSOM_STEPS)});
+}
 float landHills(float way) {
   float u = clamp((way * ${f(0.5 / LAND_REACH)} + 0.5) * ${f(HILL_BEARINGS - 1)}, 0.0, ${f(HILL_BEARINGS - 1.001)});
   int i = int(u);
@@ -319,7 +357,9 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
   // The woods' crowns, by their place along the woods: rounds of two sizes that never stand in step.
   float along = uLandAt ${TRAVEL_SCREEN_X < 0 ? '-' : '+'} way * ${f(RIDGE_LAYERS[0]!.depth)};
   float crowns = abs(sin(along * ${turns(58)} + 1.9 * sin(along * ${turns(143)}))) + 0.6 * abs(sin(along * ${turns(23)} + 1.4 * sin(along * ${turns(67)})));
-  float woods = landWoods(way);
+  bool blooms = uLeafTurn[${BLOSSOM - 1}].w > 0.0;
+  vec2 pair = blooms ? landPair(way) : vec2(landWoods(way), 0.0);
+  float woods = pair.x;
   float edge = woods + ${f(LAND_IN_WATER.crowns)} * (crowns - 1.0) - fall;
   if (edge > -soft) {
     // Dark at their feet and in their depth, and the light on the crowns' heads in patches.
@@ -329,6 +369,14 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
     wood = mix(wood, uLandTones[2], 0.5 * light);
     // In the leaves the nearest hill has there (#361): by the place along its strip, and as far up it as this is.
     if (uLeafTurn[0].w > 0.0) wood = leafTurned(wood, leafStand(vec3(uLandStrip ${TRAVEL_SCREEN_X < 0 ? '-' : '+'} way * ${f(RIDGE_LAYERS[0]!.depth)}, up * woods * ${f(RIDGE_LAYERS[0]!.depth / LAND_IN_WATER.stretch)}, 0.0)));
+    if (blooms) {
+      // Spring's water (#367) is the sky's before it is the woods': they lie thin in it. And before them the cherries, each over its trunk's gap.
+      wood = mix(wood, sky, ${f(LAND_IN_WATER.thin)});
+      float over = pair.y + ${f(LAND_IN_WATER.crowns)} * (crowns - 1.0) - fall;
+      float cherry = smoothstep(-soft, soft, over) * smoothstep(0.28, 0.42, fall / max(pair.y, 1e-3) + 2.0 * wave);
+      vec3 pink = leafTurned(1.6 * mix(uLandTones[1], uLandTones[2], smoothstep(0.35, 0.8, 1.0 - over / max(pair.y, 0.02) + 0.3 * (crowns - 0.9))), ${BLOSSOM});
+      wood = mix(wood, mix(pink, sky, ${f(LAND_IN_WATER.blossom)}), cherry);
+    }
     wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
     landThere = smoothstep(-soft, soft, edge) * mix(${f(LAND_IN_WATER.far)}, 1.0, clear);
     color = mix(color, mix(wood, sky, ${f(LAND_IN_WATER.woodsHaze)}), landThere);

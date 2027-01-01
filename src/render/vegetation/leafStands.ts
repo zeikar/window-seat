@@ -62,10 +62,15 @@ vec3 leafTurned(vec3 green, int leaf) {
   vec4 turn = uLeafTurn[leaf - 1];
   // Of the light's own colour it takes a part: under the moon's blue ochre would be green again, and in the evening sun a cherry brown.
   vec3 light = uSunColor + uAmbient;
-  vec3 paint = turn.rgb * mix(vec3(dot(light, LUMA)), light, ${f(LEAF_STANDS.light)}); // palette-guard: not a colour
-  // Petals are pale by being thin: brighter in any light.
-  paint *= (leaf == 4 ? ${f(LEAF_STANDS.petals)} : 1.0) * dot(green, LUMA) * sqrt(dot(turn.rgb, LUMA) * ${f(1 / LEAF_STANDS.level)}) / max(dot(paint, LUMA), 1e-4);
-  return mix(green, paint, turn.w * ${f(LEAF_STANDS.takes)});
+  float own = dot(green, LUMA); // palette-guard: not a colour
+  // Petals are pale by being thin: brighter in any light, and in their own shade far lighter than leaves are; nearly white in the sun, and rose out of it and in the rain.
+  if (leaf == 4) turn.rgb = mix(turn.rgb * turn.rgb, mix(turn.rgb, vec3(1.0), 0.3 * min(1.6 * dot(light, LUMA), 1.0) - 0.6 * uOvercast), smoothstep(0.12, 0.7, own / max(dot(light, LUMA), 1e-4))); // palette-guard: not a colour
+  vec3 paint = turn.rgb * mix(vec3(dot(light, LUMA)), light, ${f(LEAF_STANDS.light)} * (leaf == 4 ? 0.25 : 1.0)); // palette-guard: not a colour
+  if (leaf == 4) own = ${f(LEAF_STANDS.petals)} * mix(own, sqrt(own * ${f(LEAF_STANDS.level)} * dot(light, LUMA)), ${f(LEAF_STANDS.lifted)}); // palette-guard: not a colour
+  paint *= own * sqrt(dot(turn.rgb, LUMA) * ${f(1 / LEAF_STANDS.level)}) / max(dot(paint, LUMA), 1e-4);
+  // Past white a screen would show white, and no pink.
+  if (leaf == 4) paint *= min(0.97 / max(max(paint.r, paint.g), max(paint.b, 1e-4)), 1.0);
+  return mix(green, paint, turn.w * (leaf == 4 ? 1.0 : ${f(LEAF_STANDS.takes)}));
 }
 `;
 

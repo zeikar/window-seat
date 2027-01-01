@@ -2239,7 +2239,7 @@ export const SEASON_FIELDS = {
   // All of it cut.
   winter: { kept: 0, ripe: 0, wet: 0, crops: 0, blades: 0 },
   // Open water and seedlings.
-  spring: { kept: 0.1, ripe: 0, wet: 1, crops: 0, blades: 1 },
+  spring: { kept: 0.07, ripe: 0, wet: 1, crops: 0, blades: 1 },
 } as const;
 /**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
@@ -3631,9 +3631,9 @@ export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
  * The stands the woods turn in (#361; render/vegetation/leafStands.ts): how long a stand is along the far hills and how high up them, and
  * a tuft of crowns in blossom (m); by how much a stand by the line is smaller than those, in the woods and on a tunnel's hill, where a window shows some thirty metres; over how many metres out a wood on
  * the plain changes as a hill's does over one up; the share of the trees by the line that go their own way. Of a turned green: how much of it is the leaf's paint, and how much of the light's own colour that takes;
- * how light a paint leaves it as light as it was: a lighter one lightens it by the root of that, a darker one darkens it; and how much more light the petals of a tree in blossom let through.
+ * how light a paint leaves it as light as it was: a lighter one lightens it by the root of that, a darker one darkens it; and how much more light the petals of a tree in blossom let through, and how far their shade is lifted towards their light.
  */
-export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, deepM: 2.5, strayed: 0.3, takes: 0.88, light: 0.5, level: 0.4, petals: 1.4 } as const;
+export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, deepM: 2.5, strayed: 0.3, takes: 0.88, light: 0.5, level: 0.4, petals: 1.4, lifted: 0.6 } as const;
 /**
  * How many of the stands have which leaves, by season: the share of the first paint, the second and the third (palette.ts, SeasonColours.leaves),
  * the rest evergreens. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
@@ -3642,8 +3642,20 @@ export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'sp
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   autumn: { hills: [0.14, 0.24, 0.24, 0], woods: [0.36, 0.3, 0.28] },
   winter: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
-  spring: { hills: [0.38, 0.28, 0, 0.1], woods: [0.5, 0.35, 0] },
+  spring: { hills: [0.5, 0.24, 0, 0.15], woods: [0.55, 0.33, 0] },
 };
+/**
+ * What is in flower in spring (#367; render/vegetation/springPlants.ts). `lots`: the share of the lots of a kind whose broadleaves are cherries, all of a lot's together, and
+ * in the woods and groves of single trees; `shrines`: of the trees before a shrine; `orchards`: of the orchards, all of one. `levees`: along which of them rape runs (m out), a card of it `everyM`, in drifts
+ * about so long over this share of them, milk vetch over another (`vetch`), and how high their cards are, by the crop whose box each takes (m). `petals`: off the cherries this near, and up to how high (m).
+ */
+export const SPRING_BLOSSOM = {
+  lots: { hamlet: 0.8, farm: 0.8, verge: 0.85, orchard: 0, forest: 0.06, grove: 0.06 } as Readonly<Partial<Record<string, number>>>,
+  shrines: 0.7,
+  orchards: 0.3,
+  levees: { fromM: 21, toM: 80, everyM: 1.75, driftM: 16, share: 0.42, vetch: 0.44, heightM: { imo: [0.6, 0.8], aubergine: [1.1, 1.3] } },
+  petals: { toM: 70, highM: 5 },
+} as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),

@@ -4,10 +4,11 @@ import { LAND_IN_WATER } from '../../materials';
 import { GOLDEN_HOUR } from '../../palette';
 import { generateChunk, ridgeHeight, type ChunkDescription } from '../../world/generate';
 import { getBakedTextures } from '../bake';
+import { applySeason } from '../seasonLook';
 import { createLook } from '../toon';
 import { STRIP_M } from '../vegetation/leafStands';
 import { createGroundMaterial } from '../worldMaterials';
-import { bearing, crownShare, eyeOverWater, HILL_BEARINGS, LAND_REACH, LandMirror, mirroredTrees, WOOD_BEARINGS, writeLandMirror } from './landMirror';
+import { bearing, crownShare, eyeOverWater, HILL_BEARINGS, LAND_REACH, LandMirror, mirroredTrees, packed, unpacked, WOOD_BEARINGS, writeLandMirror } from './landMirror';
 
 // The land standing upside down in the paddies (#302): its silhouettes, bearing by bearing.
 
@@ -151,6 +152,39 @@ describe('the land in the paddies’ water', () => {
     const land = new LandMirror(7);
     for (let k = 0; k < 40; k++) land.hold(place(200 * k + 5, 60, 8, 3));
     expect((land as unknown as { trees: Map<number, unknown> }).trees.size).toBeLessThan(20);
+  });
+
+  it('has the trees in blossom beside the woods, in the same numbers, in a season that has some (#367)', () => {
+    const chunk = Array.from({ length: 60 }, (_, k) => generateChunk(7, k)).find((c) => mirroredTrees(c, 'spring').filter((_, i) => i % 5 === 4).includes(2))!;
+    const look = createLook(GOLDEN_HOUR);
+    const { waves, grass } = getBakedTextures();
+    const { uniforms } = createGroundMaterial(look, waves, grass);
+    const read = (): number[] => (uniforms.uLandWoods!.value as { toArray(): number[] }[]).flatMap((v) => v.toArray());
+    const land = new LandMirror(7);
+    land.hold(chunk, 'spring');
+    let seen = 0;
+    for (let d = 0; d <= 200; d += 20) {
+      land.update(chunk.start + d, EYE);
+      // No higher than the woods they are of.
+      land.blossom.forEach((b, i) => expect(b).toBeLessThanOrEqual(land.woods[i]!));
+      if (Math.max(...land.blossom) > 0) seen++;
+      writeLandMirror(uniforms, land, 0);
+      expect(read()).toEqual([...land.woods]);
+      applySeason(look, 'spring');
+      writeLandMirror(uniforms, land, 0);
+      read().forEach((pair, i) => {
+        const [wood, blossom] = unpacked(pair);
+        expect(Math.abs(wood - land.woods[i]!)).toBeLessThan(0.0002);
+        expect(Math.abs(blossom - Math.min(land.blossom[i]!, 1))).toBeLessThan(0.001);
+      });
+      applySeason(look, 'summer');
+    }
+    expect(seen).toBeGreaterThan(3);
+    for (const [wood, blossom] of [[0, 0], [2.5, 1], [0.123, 0.999]] as const) expect(unpacked(Math.fround(packed(wood, blossom)))[1]).toBeCloseTo(blossom, 2);
+    // Another season in force has the same chunks' trees without.
+    land.renew('summer');
+    land.update(chunk.start + 100, EYE);
+    expect(Math.max(...land.blossom)).toBe(0);
   });
 
   it('rounds a broad crown and brings a cedar to a point', () => {
