@@ -267,7 +267,8 @@ vec2 riceStubble(vec2 place, vec2 eye, float high, float field, float px) {
   // Too close to tell apart, they are one line, and then a breath over the ground.
   float even = 1.4 * ${f(STUBBLE.wide)} / cell * reach;
   float line = along ? even : mix(clamp((wide - off) / px + 0.5, 0.0, 1.0) * reach * (1.0 - 0.5 * weak), even, smoothstep(0.15, 0.4, px / cell));
-  return vec2(mix(line, one * (1.0 - 0.35 * weak), smoothstep(${pair([STUBBLE.px[1], STUBBLE.px[0]])}, deep * high / (eye.y * px))), 0.45 + 0.65 * min(s, 1.0));
+  float each = smoothstep(${pair([STUBBLE.px[1], STUBBLE.px[0]])}, deep * high / (eye.y * px));
+  return vec2(mix(line, one * (1.0 - 0.35 * weak), each), mix(0.78, 0.45 + 0.65 * min(s, 1.0), each));
 }
 float ripeRice(vec2 place, float out0, vec2 size, vec2 eye, float high, float px) {
   float line = log(out0) * ${f(1 / RIPE_TUFTS.deep)};
