@@ -1,8 +1,9 @@
 import { Color, Vector4, type IUniform } from 'three';
-import { SEASON_FIELDS } from '../config';
-import { FOREST, LAND, SEASON_COLOURS, type GroundPaint, type SeasonColours } from '../palette';
+import { SEASON_FIELDS, SEASON_LEAVES } from '../config';
+import { FOREST, LAND, RAIN_BLOOMS, SEASON_COLOURS, type GroundPaint, type SeasonColours } from '../palette';
 import type { Season } from '../sim/season';
 import type { Look } from './toon';
+import { PLANT_PAINT, PLANTS } from './vegetation/plants';
 
 /*
  * What of the shared look goes by the season (#360), beside what goes by the hour (toon.ts, applyPalette). Each subject has a block
@@ -28,6 +29,12 @@ export interface SeasonUniforms {
   // The leaves (#361).
   /** The paints of the trees that turn, by three stands, and of those in blossom, each with how far it takes the place of the hour's greens: 0 in summer. */
   uLeafTurn: IUniform<Vector4[]>;
+  /** How many of the wooded hills' stands have which (config.ts, SEASON_LEAVES). */
+  uLeafStands: IUniform<Vector4>;
+  /** The small plants' own paints (vegetation/plants.ts, by PLANTS' order): their leaves against the trees' greens, two of their flowers, and the hydrangeas' in the rain. */
+  uPlantLeaves: IUniform<Color[]>;
+  uPlantBlooms: IUniform<Color[]>;
+  uRainBlooms: IUniform<Color[]>;
 
   // The snow (#368).
   /** How much of it lies (0–1). */
@@ -47,6 +54,10 @@ export function createSeasonUniforms(): SeasonUniforms {
     uGardenRow: colours(SUMMER_GROUND.gardenRow),
 
     uLeafTurn: { value: Array.from({ length: 4 }, () => new Vector4()) },
+    uLeafStands: { value: new Vector4() },
+    uPlantLeaves: colours(PLANTS.map((p) => PLANT_PAINT[p].leaves)),
+    uPlantBlooms: colours(PLANTS.flatMap((p) => PLANT_PAINT[p].bloom)),
+    uRainBlooms: colours(RAIN_BLOOMS),
 
     uSnow: { value: 0 },
   };
@@ -67,12 +78,19 @@ export function applySeason(look: Look, season: Season, colours: Readonly<Record
   u.uGardenSoil.value.set(ground.gardenSoil);
   ground.gardenRow.forEach((c, i) => u.uGardenRow.value[i]!.set(c));
 
-  const { leaves } = colours[season];
+  const { leaves, plants, rainBlooms } = colours[season];
   u.uLeafTurn.value.forEach((turn, i) => {
     if (!leaves) return void turn.set(0, 0, 0, 0);
     paint.set(leaves[i]!);
     turn.set(paint.r, paint.g, paint.b, 1);
   });
+  u.uLeafStands.value.set(...SEASON_LEAVES[season].hills);
+  PLANTS.forEach((p, i) => {
+    const { leaves: own, bloom } = plants?.[p] ?? PLANT_PAINT[p];
+    u.uPlantLeaves.value[i]!.set(own);
+    bloom.forEach((c, k) => u.uPlantBlooms.value[2 * i + k]!.set(c));
+  });
+  (rainBlooms ?? RAIN_BLOOMS).forEach((c, i) => u.uRainBlooms.value[i]!.set(c));
 
   u.uSnow.value = season === 'winter' ? 1 : 0;
 }

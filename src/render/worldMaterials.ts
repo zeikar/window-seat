@@ -54,6 +54,7 @@ import { WET_GLSL } from './rain/wet';
 import { ROAD_DRY_SHADE } from './roads';
 import { RICE_ROWS_GLSL, RICE_TUFTS, RICE_TUFTS_GLSL, riceRange } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
+import { LEAF_GLSL } from './vegetation/leafStands';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { CLOUD_WASH_DEFINE } from './water/cloudMirror';
@@ -939,6 +940,7 @@ uniform sampler2D uTrees;
 uniform vec4 uCanopy[3];
 uniform vec3 uGreens[5];
 uniform vec3 uTones[2];
+${LEAF_GLSL}
 
 // How many texels high a picture is.
 float treetopTexels() {
@@ -946,25 +948,26 @@ float treetopTexels() {
 }
 
 // The treetops of a row at a height in it (0 its foot, 1 its head): which picture stands there, which
-// way round and in what tone, by its number along the strip, of round, and the row's.
-vec4 treetops(float along, float round, float row, float up, float lod, out vec2 which) {
+// way round and in what tone, by its number along the strip, of round, and the row's; and how far along its middle is, in pictures.
+vec4 treetops(float along, float round, float row, float up, float lod, out vec3 which) {
   float u = along + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
   float cell = floor(u);
   vec2 h = fract(vec2(mod(cell, round), row) * vec2(0.1031, 0.1037));
   h += dot(h, h.yx + 33.33);
   h = fract((h.x + h.y) * h.yx);
-  which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
+  which = vec3(h.x < 0.5 ? -1.0 : 1.0, h.y, cell + 0.5 - u);
   vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
   vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
   return textureLod(uTrees, place.xy + place.zw * at, lod);
 }
 
-// The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it.
-vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm) {
+// The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it. Its place on the hill (m: along, up, out),
+// and how wide and high a picture is there, say which leaves the season has given each (vegetation/leafStands.ts).
+vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm, vec3 place, vec2 wide) {
   float row = floor(rows.y);
   float up = 1.0 - ROW_DOWN * (rows.y - row);
-  vec2 which;
-  vec2 other;
+  vec3 which;
+  vec3 other;
   vec4 t = treetops(rows.x, round, row + 1.0, up, lod, which);
   float before = smoothstep(0.3, 0.7, t.a);
   vec4 behind = t;
@@ -979,6 +982,12 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
   color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
   color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
+  if (uLeafTurn[0].w > 0.0) {
+    // Each picture as one, by its middle, as a card is (vegetation/treeCards.ts).
+    vec3 turned = leafTurned(color, leafStand(place + vec3(which.z * wide.x, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
+    if (before < 1.0) turned = mix(leafTurned(color, leafStand(place + vec3(other.z * wide.x, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
+    color = turned;
+  }
   return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));
 }
 `;
@@ -998,9 +1007,10 @@ export function woodedMass(below: number, crest: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
-/** What {@link TREETOPS_GLSL} reads: the trees' pictures, and five greens and the trees' tones of the hour in force. */
-export function treetopUniforms(look: Look, greens: IUniform<Color[]>): Record<'uTrees' | 'uCanopy' | 'uGreens' | 'uTones', IUniform> {
-  return { ...canopyOf(look), uGreens: greens, uTones: look.uniforms.uTreeTones };
+/** What {@link TREETOPS_GLSL} reads: the trees' pictures, and five greens and the trees' tones of the hour in force, and the season's leaves. */
+export function treetopUniforms(look: Look, greens: IUniform<Color[]>): Record<'uTrees' | 'uCanopy' | 'uGreens' | 'uTones' | 'uLeafTurn' | 'uLeafStands', IUniform> {
+  const { uTreeTones: uTones, uLeafTurn, uLeafStands } = look.uniforms;
+  return { ...canopyOf(look), uGreens: greens, uTones, uLeafTurn, uLeafStands };
 }
 export const TREETOPS_DEFINES = { ROW_DOWN: RIDGE_WOODS.down.toFixed(2) } as const;
 
@@ -1069,7 +1079,7 @@ void main() {
     float mass = woodedMass(from - vHeight, from);
     lean += ${WOODED_FORM.lean.toFixed(3)} * (mass - 0.5) + ${WOODED_FORM.slope.toFixed(3)} * vSlope * ALONG * uSunFlat.x;
     // Out of the light a wood is quiet and bluer: one dark body under its lit heads.
-    color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w + ${WOODED_FORM.calm.toFixed(3)} * (1.0 - mass)), vShaded, vBlue + ${WOODED_FORM.blue.toFixed(3)} * (1.0 - mass)) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
+    color = ridgeWood(treetopSlope(rows, vWoods.x, lod, vKey, lean, vWoods.w + ${WOODED_FORM.calm.toFixed(3)} * (1.0 - mass), vec3(vRows.x / vWoods.x * STRIP_M, vHeight, -vWorld.z), vec2(STRIP_M / vWoods.x, 1.0 / vWoods.z)), vShaded, vBlue + ${WOODED_FORM.blue.toFixed(3)} * (1.0 - mass)) * mix(${WOODED_FORM.level.map((v) => v.toFixed(3)).join(', ')}, mass);
   }
 
   color = ridgeHaze(color, vWorld, vHeight, vec2(vFog.x * (1.0 - vClear.z * head), vFog.y));

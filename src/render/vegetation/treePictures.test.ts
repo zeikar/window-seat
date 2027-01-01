@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { COAST_FEATURE } from '../../config';
+import { SEASONS, type Season } from '../../sim/season';
 import { PRESETS } from '../quality';
 import { treePictures } from './treeCards';
-import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, type TreePicture, WOOD_TONE } from './treePictures';
+import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, SEASON_PICTURES, type TreePicture, WOOD_TONE } from './treePictures';
 
 type Point = readonly [number, number];
 
@@ -27,9 +28,9 @@ for (let i = 0; i < library.length; i += DAB_FLOATS) {
 }
 
 /** Every point a picture's paint reaches: across from its middle (shares of its half-width) and up it. */
-function painted(p: TreePicture): Point[] {
+function painted(p: TreePicture, season: Season): Point[] {
   const dabs: number[] = [];
-  dabPicture(p, dabs);
+  dabPicture(p, dabs, season);
   const out: Point[] = [];
   for (let i = 0; i < dabs.length; i += DAB_FLOATS) {
     const [x, y, along, across, turn] = dabs.slice(i, i + 5) as [number, number, number, number, number];
@@ -46,16 +47,16 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
 
   it('are as many of a pine as a coast plants looks of one', () => expect(COAST_FEATURE.pines.looks).toBe(PINES));
 
-  it('hold every dab of every picture, and leave out a good part of its empty corners', () => {
+  it.each(SEASONS)('hold every dab of every picture of %s’s, and leave out a good part of its empty corners', (season) => {
     for (const p of pictures) {
       if (p.style === 'canopy') continue;
-      const { up, half, mid = [0, 0, 0] } = OUTLINES[outlineOf(p)]!;
+      const { up, half, mid = [0, 0, 0] } = OUTLINES[outlineOf(p, season)]!;
       let area = 0;
       for (let r = 0; r < 2; r++) area += ((half[r]! + half[r + 1]!) / 2) * (up[r + 1]! - up[r]!);
       expect(area, p.style).toBeLessThan(0.91);
       let above = -1;
       let beside = -1;
-      for (const [x, y] of painted(p)) {
+      for (const [x, y] of painted(p, season)) {
         const r = y < up[1] ? 0 : 1;
         const t = (y - up[r]!) / (up[r + 1]! - up[r]!);
         above = Math.max(above, y - up[2]);
@@ -64,6 +65,24 @@ describe('the outlines Low’s tree cards are cut to (#149)', () => {
       // To a texel or so.
       expect(above, `${p.style} ${p.variant}`).toBeLessThan(0.005);
       expect(beside, `${p.style} ${p.variant}`).toBeLessThan(0.02);
+    }
+  });
+});
+
+describe('the seasons’ own pictures (#361)', () => {
+  it.each(SEASONS)('have no more dabs than summer’s in %s, one by one and all together', (season) => {
+    for (const { trees } of [PRESETS.low, PRESETS.high]) {
+      const pictures = treePictures(trees);
+      layOut(pictures, 2048);
+      const dabs = (p: TreePicture, of: Season): number => {
+        const out: number[] = [];
+        dabPicture(p, out, of);
+        return out.length / DAB_FLOATS;
+      };
+      const most = Math.max(...pictures.map((p) => dabs(p, 'summer')));
+      for (const p of pictures) if (SEASON_PICTURES[season][p.style]) expect(dabs(p, season), `${p.style} ${p.variant}`).toBeLessThanOrEqual(most);
+      const total = (of: Season): number => pictures.reduce((n, p) => n + dabs(p, of), 0);
+      expect(total(season)).toBeLessThanOrEqual(total('summer'));
     }
   });
 });

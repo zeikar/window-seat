@@ -2123,6 +2123,9 @@ export interface SeasonColours {
   readonly ground?: Partial<GroundPaint>;
   /** The trees that turn, in three paints by stand, and those in blossom. */
   readonly leaves?: readonly [number, number, number, number];
+  /** Small plants in other paints, by name (render/vegetation/plants.ts, PLANTS), as VERGE and YARD_CROP have them: also of what the season draws in the place of one that is out. With the hydrangea's its three in the rain. */
+  readonly plants?: { readonly [plant: string]: { readonly leaves: number; readonly bloom: readonly [number, number] } };
+  readonly rainBlooms?: readonly [number, number, number];
 }
 
 /** Autumn (#366): gold rice, red and ochre hills, a high clear sky. */

@@ -379,6 +379,8 @@ export interface DebugHandle {
    * differs, an equal one is a hash collision. For equality checks, not a cryptographic hash.
    */
   frameDigest(): { width: number; height: number; digest: string };
+  /** The size of the trees' atlas, and a digest of all its texels at their full size. */
+  treesDigest(): string;
   /**
    * Paint at once the trees' pictures still to come, a few a frame over the ride's first ones (render/forests.ts):
    * each may shift the edge of one in view, its neighbour in the atlas, by a level.
@@ -966,6 +968,16 @@ export function installDebugHandle(
       const painter = treePainter(look);
       painter.paint([...painter.pictures.keys()]);
     },
+    treesDigest() {
+      const atlas = treePainter(look).texture.value!.renderTarget as WebGLRenderTarget;
+      const data = new Uint8Array(atlas.width * atlas.height * 4);
+      // Its levels are painted one by one, each with a framebuffer of its own.
+      engine.renderer.setRenderTarget(atlas, 0, 0);
+      const gl = engine.renderer.getContext();
+      gl.readPixels(0, 0, atlas.width, atlas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      engine.renderer.setRenderTarget(null);
+      return `${atlas.width}x${atlas.height} ${digestOf(data)}`;
+    },
     frameDigest() {
       engine.renderFrame();
       const gl = engine.renderer.getContext();
@@ -973,23 +985,7 @@ export function installDebugHandle(
       const height = gl.drawingBufferHeight;
       const data = new Uint8Array(width * height * 4);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      // FNV-1a over 32-bit words in two lanes (different seeds, the second word rotated), each
-      // avalanched at the end so a difference in any byte reaches every bit of the digest.
-      const words = new Uint32Array(data.buffer);
-      let a = 0x811c9dc5;
-      let b = 0x01000193;
-      for (let i = 0; i < words.length; i++) {
-        const w = words[i] ?? 0;
-        a = Math.imul(a ^ w, 0x01000193) >>> 0;
-        b = Math.imul(b ^ ((w << 7) | (w >>> 25)), 0x01000193) >>> 0;
-      }
-      const fmix = (h: number): number => {
-        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-        return (h ^ (h >>> 16)) >>> 0;
-      };
-      const hex = (h: number): string => fmix(h).toString(16).padStart(8, '0');
-      return { width, height, digest: hex(a) + hex(b) };
+      return { width, height, digest: digestOf(data) };
     },
     nextFeature(kind: FeatureKind, from: number) {
       if (!FEATURE_KINDS.includes(kind)) throw new RangeError(`no feature kind ${kind}`);
@@ -1011,6 +1007,27 @@ export function installDebugHandle(
     writable: false,
     configurable: false,
   });
+}
+
+/** A digest of pixels: frameDigest's. */
+function digestOf(data: Uint8Array): string {
+  // FNV-1a over 32-bit words in two lanes (different seeds, the second word rotated), each
+  // avalanched at the end so a difference in any byte reaches every bit of the digest.
+  const words = new Uint32Array(data.buffer);
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i] ?? 0;
+    a = Math.imul(a ^ w, 0x01000193) >>> 0;
+    b = Math.imul(b ^ ((w << 7) | (w >>> 25)), 0x01000193) >>> 0;
+  }
+  const fmix = (h: number): number => {
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+  const hex = (h: number): string => fmix(h).toString(16).padStart(8, '0');
+  return hex(a) + hex(b);
 }
 
 function readPixels(engine: Engine, points: readonly (readonly [number, number])[]): Pixel[] {

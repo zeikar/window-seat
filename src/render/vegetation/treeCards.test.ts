@@ -23,7 +23,7 @@ import { PALM_LOOKS } from './palmPicture';
 import { Wind } from './wind';
 import { ATLAS_LEVELS, layOut } from './treePictures';
 
-const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false });
+const newPick = (): TreePick => ({ leaves: 0, stem: -1, tone: 0, mirrored: false, leaf: 0, season: 'summer' });
 const SAMPLE = [1, 7, 42, 99].flatMap((seed) => Array.from({ length: 120 }, (_, i) => generateChunk(seed, i - 20)));
 /** Every tree a slot draws: the land's and a tunnel hill's (#149). */
 const treesOf = ({ middle }: (typeof SAMPLE)[number]): readonly Tree[] => [...middle.trees, ...middle.hillTrees];

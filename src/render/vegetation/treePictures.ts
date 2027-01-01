@@ -1,11 +1,15 @@
 import { HEDGE_CARDS, VERGE_PLANT_WIDE } from '../../config';
 import { createRandom, type Random } from '../../sim/random';
+import type { Season } from '../../sim/season';
 import type { WoodCard } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
+import { AUTUMN_PICTURES } from './autumnPictures';
+import { SPRING_PICTURES } from './springPictures';
 import { STAND_ASPECT, STAND_OUTLINES, STAND_PLANS } from './standPictures';
 import { sword, WAYSIDE_OUTLINES, WAYSIDE_PLANS } from './waysidePictures';
+import { WINTER_PICTURES } from './winterPictures';
 import { type YardStyle, YARD_ASPECT, YARD_OUTLINES, YARD_PLANS } from './yardPictures';
-import { blade, clamp, type Clump, type Limb, mix, type Stroke, type TreePlan } from './treePlan';
+import { blade, clamp, type Clump, type Limb, mix, type SeasonPicture, type SeasonPictures, type Stroke, type TreePlan } from './treePlan';
 
 /*
  * The painted trees' pictures (#136), as lists of dabs: no Three.js, no texels.
@@ -79,8 +83,17 @@ export const OUTLINES: Readonly<Record<string, TreeOutline>> = {
 };
 
 interface TreeOutline { readonly up: readonly [number, number, number]; readonly half: readonly [number, number, number]; readonly mid?: readonly [number, number, number] }
+type Shown = { readonly style: TreeStyle; readonly variant: number };
+
+/** The pictures that are otherwise in a season, each in a file of its own. (Tests put some of theirs in.) */
+export const SEASON_PICTURES: Record<Season, SeasonPictures> = { summer: {}, autumn: AUTUMN_PICTURES, winter: WINTER_PICTURES, spring: SPRING_PICTURES };
+/** The season's own in a picture's box, if it has one there. */
+export function seasonPicture(p: Shown, season: Season): SeasonPicture | undefined {
+  const own = SEASON_PICTURES[season][p.style];
+  return own?.variants && !own.variants.includes(p.variant) ? undefined : own;
+}
 /** The outline in OUTLINES a picture is painted within. */
-export const outlineOf = (p: { readonly style: TreeStyle; readonly variant: number }): string => (p.style === 'pine' ? `pine${p.variant}` : p.style);
+export const outlineOf = (p: Shown, season: Season = 'summer'): string => seasonPicture(p, season)?.outline ?? (p.style === 'pine' ? `pine${p.variant}` : p.style);
 
 const BROAD: Record<string, readonly (readonly [number, number, number])[]> = {
   round: [[0, 0.8, 0.2], [-0.24, 0.66, 0.19], [0.25, 0.62, 0.2], [-0.36, 0.46, 0.14], [0.37, 0.42, 0.13], [0.03, 0.55, 0.22], [-0.14, 0.4, 0.17], [0.17, 0.36, 0.15]],
@@ -613,11 +626,12 @@ export function dabLibrary(out: number[]): void {
 /** What stands farther back than this (crown radii) is behind, with the wood. */
 const BEHIND = -0.3;
 
-/** Append a picture's dabs and stamps, in the atlas's texels, back to front. */
-export function dabPicture(p: TreePicture, out: number[]): void {
+/** Append a picture's dabs and stamps as a season has it, in the atlas's texels, back to front. */
+export function dabPicture(p: TreePicture, out: number[], season: Season = 'summer'): void {
   const rng = createRandom(9000 + p.variant * 131 + p.style.length * 17 + p.style.charCodeAt(0));
   const { style } = p;
-  const plan = PLANS[style]?.(rng, p.variant) ?? broadleaf(style, rng);
+  const summer = (): TreePlan => PLANS[style]?.(rng, p.variant) ?? broadleaf(style, rng);
+  const plan = seasonPicture(p, season)?.plan(rng, p.variant, summer) ?? summer();
   const cx = p.x + p.w / 2;
   const s = p.h;
   const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number, rooted = false): void => {

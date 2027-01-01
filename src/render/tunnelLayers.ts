@@ -713,7 +713,7 @@ void main() {
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
       float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
-      vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3) * ${f(HILL_WOODS.shade)};
+      vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3, vec3(vOnHill.xy, 0.0), vec2(${f(1.4 * HILL_WOODS.topsM)}, ${f(HILL_WOODS.topsM)})) * ${f(HILL_WOODS.shade)};
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
   }
