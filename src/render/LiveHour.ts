@@ -1,7 +1,7 @@
 import { DAY_LIGHT_STEP, DAY_RAMP_SOFT, DAY_STEP, WEATHER_STEP } from '../config';
 import type { Atmosphere } from './atmosphere/luts';
 import type { Engine } from './Engine';
-import { changesLight, clearOf, createHour, createSkies, mixHoursInto, mixSkiesInto, rainyOf, type Hour, type HourBuffer, type SkiesBuffer } from './hours';
+import { changesLight, clearOf, closeOverInto, createHour, createSkies, mixSkiesInto, rainyOf, type Hour, type HourBuffer, type SkiesBuffer } from './hours';
 import type { SkyLight } from './light/ibl';
 import { applyPalette, type Look } from './toon';
 import type { GlassReflection } from './tunnelGlass';
@@ -215,7 +215,7 @@ export class LiveHour {
 
   /** The hour there now, its sky as far closed as it is. */
   private closeOver(): void {
-    mixHoursInto(this.skies.clear, this.skies.rainy, this.cover, this.inForce);
+    closeOverInto(this.skies, this.cover, this.inForce);
     this.coverInForce = this.cover;
   }
 

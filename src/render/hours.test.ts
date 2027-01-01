@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Color, Mesh, Object3D, PerspectiveCamera, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DUSK, GOLDEN_HOUR, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY, type Palette } from '../palette';
+import { DAY_STEP, WEATHER_STEP } from '../config';
 import { stripComments } from '../testing/source';
 import { Atmosphere } from './atmosphere/luts';
 import { getBakedTextures } from './bake';
@@ -12,7 +13,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { clearOf, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf } from './hours';
+import { clearOf, closeOverInto, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -130,6 +131,45 @@ describe('the hour between two', () => {
     expect(out.rainy.skyAway).not.toBe(RAINY_DAY.skyAway);
     expect(mixSkiesInto(day, golden, 0.3, out)).toEqual({ clear: mixHours(SUMMER_DAY, GOLDEN_HOUR, 0.3), rainy: mixHours(RAINY_DAY, RAINY_GOLDEN, 0.3) });
     expect([clearOf(day), rainyOf(day), clearOf(DUSK), rainyOf(DUSK)]).toEqual([SUMMER_DAY, RAINY_DAY, DUSK, DUSK]);
+  });
+
+  const SKIES = { day: [SUMMER_DAY, RAINY_DAY], golden: [GOLDEN_HOUR, RAINY_GOLDEN], dusk: [DUSK, RAINY_DUSK], night: [NIGHT, RAINY_NIGHT] } as const;
+
+  it('closes over evenly but for the lamps, which wait until about half the sky is gone, and come on whole with the rest (#347)', () => {
+    for (const [name, [clear, rainy]] of Object.entries(SKIES)) {
+      const at = (cover: number): Palette => closeOverInto({ clear, rainy }, cover, createHour(NIGHT));
+      for (const cover of [0, 0.07, 0.3, 0.4, 0.55, 0.8, 1]) {
+        const { lampsOn, lampPool, ...rest } = at(cover);
+        expect({ ...rest, lampsOn: 0, lampPool: 0 }, `${name} at ${cover}`).toEqual({ ...mixHours(clear, rainy, cover), lampsOn: 0, lampPool: 0 });
+        if (cover <= 0.4) expect([lampsOn, lampPool], `${name} at ${cover}`).toEqual([clear.lampsOn, clear.lampPool]);
+      }
+      expect(at(0)).toEqual(clear);
+      expect(at(1)).toEqual(rainy);
+    }
+  });
+
+  it('lets no lamp jump as the sky closes over, nor as the hour passes under any sky (#347)', () => {
+    // A lamp that casts light comes on over 0.02 of lampsOn (render/lampGlow.ts): a step is a small part of that.
+    const mostAStep = 0.02 / 15;
+    const samples = 200;
+    const worst = (step: number, at: (t: number) => Palette): number => {
+      let most = 0;
+      let { lampsOn, lampPool } = at(0);
+      for (let i = 1; i <= samples; i++) {
+        const now = at(i / samples);
+        most = Math.max(most, Math.abs(now.lampsOn - lampsOn), Math.abs(now.lampPool - lampPool));
+        ({ lampsOn, lampPool } = now);
+      }
+      return most * samples * step;
+    };
+    const out = createHour(NIGHT);
+    const hours = Object.values(SKIES).map(([clear, rainy]) => ({ clear, rainy }));
+    for (const [i, from] of hours.entries()) {
+      expect(worst(WEATHER_STEP, (cover) => closeOverInto(from, cover, out))).toBeLessThan(mostAStep);
+      const skies = createSkies(from);
+      const to = hours[(i + 1) % hours.length]!;
+      for (const cover of [0, 0.6, 1]) expect(worst(DAY_STEP.share, (share) => closeOverInto(mixSkiesInto(from, to, share, skies), cover, out))).toBeLessThan(mostAStep);
+    }
   });
 
   it('knows each field for what it is: a colour is a whole number of 24 bits, and what is mixed as a number is none', () => {

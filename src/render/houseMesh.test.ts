@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { HOUSE_AERIAL_M, HOUSE_DETAIL } from '../config';
-import { DUSK, FOREST, GOLDEN_HOUR, NIGHT, SUMMER_DAY, VILLAGE } from '../palette';
+import { DUSK, FOREST, GOLDEN_HOUR, NIGHT, RAINY_DAY, SUMMER_DAY, VILLAGE } from '../palette';
 import { generateChunk } from '../world/generate';
 import { HOUSE_FORMS, type HouseForm } from '../world/houseLooks';
 import { houseBox, spotBox, type House } from '../world/villages';
 import { getBakedTextures, KAWARA_ATLAS_HEIGHT, KAWARA_BANDS, type KawaraBand, type Raster } from './bake';
 import { depthStep } from './depthSteps';
 import { houseBand, houseCell, housePaint, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
+import { closeOverInto, createHour } from './hours';
 import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
 import { lampOnAt } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
@@ -234,8 +235,10 @@ describe('the houses’ mesh', () => {
 
   it('lights no window by day, a few by the golden hour, and more on into the night (#194)', () => {
     const cells = (['sash4Lit', 'sash2Lit', 'smallLit'] as const).map(houseCell);
-    const hours = [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT].map((h) => h.lampsOn);
-    const lit = [0, 0, 0, 0];
+    // And by day as a shower closes the sky over, or leaves it (#347).
+    const clouded = [0.07, 0.4, 1].map((cover) => closeOverInto({ clear: SUMMER_DAY, rainy: RAINY_DAY }, cover, createHour(NIGHT)));
+    const hours = [SUMMER_DAY, GOLDEN_HOUR, DUSK, NIGHT, ...clouded, RAINY_DAY].map((h) => h.lampsOn);
+    const lit = hours.map(() => 0);
     let homes = 0;
     for (const houses of HOUSES.values()) {
       for (const h of houses) {
@@ -260,6 +263,9 @@ describe('the houses’ mesh', () => {
     expect(lit[1]! / 4 / homes).toBeLessThan(1);
     expect(lit[2]).toBeGreaterThan(2 * lit[1]!);
     expect(lit[3]).toBeGreaterThan(1.3 * lit[2]!);
+    expect(lit.slice(4, 6)).toEqual([0, 0]);
+    expect(lit[6]).toBe(lit[7]);
+    expect(lit[7]).toBeGreaterThan(lit[1]!);
   });
 
   it('writes nothing for a chunk without houses', () => {

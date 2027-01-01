@@ -3802,6 +3802,8 @@ export const RAIN_WET = { soakS: 40, dryS: 240 } as const;
 export const WEATHER_SWITCH = { skyS: 6, rainS: 8 } as const;
 /** The sky's colours close over by this much at a time (render/LiveHour.ts), some ten times a second as a spell comes: a level of a colour at most. */
 export const WEATHER_STEP = 0.001;
+/** How far the sky closes over (0–1) as the lamps come on for it (render/hours.ts): none of them under the blue sky that is left before. */
+export const LAMPS_UNDER_CLOUD = { from: 0.4, to: 1 } as const;
 
 /**
  * The rain on the window (#190, sim/GlassRain.ts), in metres of glass; it steps `stepS` at a time, whatever the frame rate.
