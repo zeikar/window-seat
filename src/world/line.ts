@@ -273,6 +273,17 @@ export function openingStation(seed: number): StationFeature {
   return nextStop(seed, segmentStart(seed, -1));
 }
 
+/**
+ * How far from where a ride begins ({@link openingStation}) its first coast is (m), where the coast's weight passes a half;
+ * Infinity where none begins within `maxSegments` segments.
+ */
+export function firstCoast(seed: number, maxSegments = 100): number {
+  for (let k = 0; k < maxSegments; k++) {
+    for (const { biome, start } of segmentStretches(seed, k)) if (biome === 'coast') return start - openingStation(seed).stop;
+  }
+  return Infinity;
+}
+
 /** The station a train stands at with its window at `distance` (m), or null: its stop point is within a metre. */
 export function stopAt(seed: number, distance: number): StationFeature | null {
   const station = nextStop(seed, distance - 1.001);
