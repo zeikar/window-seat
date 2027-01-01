@@ -474,7 +474,7 @@ export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130
  * In spring alone: `thin`, how much of the sky shows through the woods, and `blossom`, through the cherries.
  */
 export const LAND_IN_WATER = {
-  crownsM: 4, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067, thin: 0.68, blossom: 0.2,
+  crownsM: 4, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067, thin: 0.76, blossom: 0.2,
 } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
