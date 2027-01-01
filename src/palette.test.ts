@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import * as config from './config';
 import * as materials from './materials';
 import * as palette from './palette';
-import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, ALBEDO, CARRIAGE, DUSK, GLASS_TINT_OPACITY, GOLDEN_HOUR, NIGHT, POSTER, POSTER_FIGURES, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SEASON_COLOURS, SUMMER_DAY } from './palette';
+import { HOUR_FIELDS } from './render/hours';
 import { stripComments } from './testing/source';
 
 // The palette guard: `src/palette.ts` is the one place colours live.
@@ -205,6 +206,8 @@ const OWN_COLOURS = [
   'WEAR', 'STATION_BOARD', 'STATION_SWATCHES', 'STATION_BRICK', 'POLE_FITTINGS', 'CROSSING', 'LAND', 'VILLAGE', 'FOREST', 'OTHER_TRAIN', 'BIRD_COLOURS', 'BLOSSOM',
   'VERGE', 'RAIN_BLOOMS', 'YARD_CROP', 'FENCE', 'FIREWORK_LIGHTS',
 ];
+/** What the seasons have otherwise, by season. */
+const SEASONS = ['SEASON_COLOURS'];
 const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT, ACTIVE_PALETTE };
 
 /** Words of a light, or of what it does. */
@@ -218,9 +221,9 @@ const LAMPS = [
 ];
 
 describe('the hour guard', () => {
-  it('has every colour in an hour’s entry or in a table of things’ own colours', () => {
+  it('has every colour in an hour’s entry, in a table of things’ own colours or in a season’s', () => {
     const colours = Object.entries(palette).filter(([, value]) => typeof value !== 'function').map(([name]) => name);
-    expect(colours.sort()).toEqual([...OWN_COLOURS, ...Object.keys(HOURS)].sort());
+    expect(colours.sort()).toEqual([...OWN_COLOURS, ...SEASONS, ...Object.keys(HOURS)].sort());
   });
 
   it('has no light among those tables but the lamps’ own', () => {
@@ -249,6 +252,38 @@ describe('the hour guard', () => {
     const names = new RegExp(`\\b(?:${Object.keys(HOURS).join('|')})\\b`);
     const knowing = guardedFiles(SRC).filter((file) => names.test(stripComments(readFileSync(file, 'utf8')))).map((file) => relative(SRC, file));
     expect(knowing).toEqual(['main.ts']);
+  });
+
+  it('is told the season’s colours in two places: with the hours, and with the look’s own of the season', () => {
+    const knowing = guardedFiles(SRC).filter((file) => /\bSEASON_COLOURS\b/.test(stripComments(readFileSync(file, 'utf8')))).map((file) => relative(SRC, file));
+    expect(knowing.sort()).toEqual(['render/hours.ts', 'render/seasonLook.ts']);
+  });
+});
+
+describe('the seasons’ tables', () => {
+  const colour = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff;
+  const all = (v: unknown): unknown[] => (typeof v === 'object' && v ? Object.values(v).flatMap(all) : [v]);
+
+  it('leave summer all that stands for it already', () => {
+    expect(SEASON_COLOURS.summer).toEqual({});
+  });
+
+  it('have only what there is of an hour, each of its own kind, nothing that the day’s way or the weather rests on, and valid colours of the land', () => {
+    for (const [season, { hours = {}, ...land }] of Object.entries(SEASON_COLOURS)) {
+      for (const [hour, skies] of Object.entries(hours)) {
+        for (const [sky, over] of Object.entries(skies)) {
+          for (const [field, value] of Object.entries(over as object)) {
+            const where = `${season}.${hour}.${sky}.${field}`;
+            const was: unknown = SUMMER_DAY[field as keyof typeof SUMMER_DAY];
+            expect(typeof value, where).toBe(typeof was);
+            if (HOUR_FIELDS[field as keyof typeof HOUR_FIELDS] === 'colour') for (const c of [value].flat()) expect(colour(c), where).toBe(true);
+            expect(Array.isArray(value) && value.length, where).toBe(Array.isArray(was) && was.length);
+            expect(['sunElevationDeg', 'sunAzimuthDeg', 'moon', 'cloudCover'], where).not.toContain(field);
+          }
+        }
+      }
+      for (const c of all(land)) expect(colour(c), `${season} ${c}`).toBe(true);
+    }
   });
 });
 

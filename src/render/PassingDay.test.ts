@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DAY_START_REST_S, HOUR_SWITCH_S } from '../config';
 import { GOLDEN_HOUR, SUMMER_DAY } from '../palette';
 import { DayClock, type DayLine } from '../sim/DayClock';
-import { mixHours, mixSkiesInto, type Hour } from './hours';
+import { createSkies, mixHours, mixSkiesInto, type DayHours, type Hour, type Skies } from './hours';
 import { PassingDay } from './PassingDay';
 
 const LINE: DayLine = { hiddenAhead: () => 0, tunnelAhead: () => Infinity, stopAhead: () => Infinity };
@@ -21,6 +21,7 @@ function setup({ auto = true, atOnce = false, at = 0 } = {}) {
   const name = (hour: Hour): string => (hour === SUMMER_DAY ? 'day' : hour === GOLDEN_HOUR ? 'golden' : 'between');
   const told: string[] = [];
   const passes: { from: Hour; share: number; sun: number; quick: boolean }[] = [];
+  const put: Hour[] = [];
   const mode = { atOnce };
   const inForce = mixHours(SUMMER_DAY, GOLDEN_HOUR, 0.3);
   const day = new PassingDay({
@@ -29,7 +30,10 @@ function setup({ auto = true, atOnce = false, at = 0 } = {}) {
     auto,
     atOnce: () => mode.atOnce,
     live: {
-      put: (hour) => void told.push(name(hour)),
+      put: (hour) => {
+        put.push(hour);
+        told.push(name(hour));
+      },
       pass: (from, to, share, sun, quick = false) => {
         const way = `${name(from)}>${name(to)}`;
         if (told.at(-1) !== way) told.push(way);
@@ -41,7 +45,7 @@ function setup({ auto = true, atOnce = false, at = 0 } = {}) {
   const run = (seconds: number): void => {
     for (let i = 0; i < Math.round(seconds * 20); i++) day.update(0.05, i, 25);
   };
-  return { clock, day, told, passes, mode, inForce, run };
+  return { clock, day, told, put, passes, mode, inForce, run };
 }
 
 describe('the passing day', () => {
@@ -115,6 +119,33 @@ describe('the passing day', () => {
     expect(paused.told).toEqual(['between>golden', 'golden']);
     paused.day.settle();
     expect(paused.told).toHaveLength(2);
+  });
+
+  describe('in another season', () => {
+    const other = (stars: number): Skies => createSkies({ ...SUMMER_DAY, stars });
+    const turned: DayHours = { day: other(1), golden: other(2), dusk: other(3), night: other(4) };
+
+    it('puts the hour it rests in or holds there again, and one still on its way whole', () => {
+      for (const [auto, hold, at] of [[true, null, 0], [false, 0, 0], [false, 1, 1]] as const) {
+        const { day, put, run } = setup({ auto });
+        if (hold !== null) day.hold(hold);
+        run(1);
+        put.length = 0;
+        day.turn(turned);
+        expect(put).toEqual([at === 0 ? turned.day : turned.golden]);
+        expect([day.switching, day.hours[1]]).toEqual([false, turned.golden]);
+      }
+    });
+
+    it('puts what lies between two hours there from its own, and goes on between those', () => {
+      const { clock, day, put, passes, run } = setup();
+      run(30);
+      put.length = 0;
+      day.turn(turned);
+      expect((put[0] as Skies).clear.stars).toBeCloseTo(1 + clock.share, 9);
+      run(0.05);
+      expect(passes.at(-1)!.from).toBe(turned.day);
+    });
   });
 
   it('tells the hour it is now: the nearer of two as it passes, and one the rider chose from that moment', () => {

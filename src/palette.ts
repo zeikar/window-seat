@@ -6,6 +6,8 @@
 // shadows a cool, nearly neutral blue: white in the shade is a cool white, never violet, grey or
 // black.
 
+import type { Season } from './sim/season';
+
 /** One band of the shared toon ramp: it starts at an `N·L` of `from` and lights to `level`. */
 export interface RampStop {
   /** `N·L` (0–1) at which this band begins. */
@@ -2100,3 +2102,36 @@ export const FOREST = {
   /** The forest floor: moss and fern, and the leaf litter between them. */
   floor: [0x55703a, 0x8f6f42],
 } as const;
+
+// The seasons (#359; render/hours.ts, seasonHours, and render/seasonLook.ts). Summer is all that stands above. Each of the others is one
+// table with only what it has otherwise, so that an empty one is summer.
+
+/** What a season may have otherwise in an hour's entry. Not where the sun stands, nor whose light it is or how far the sky is closed: the day's way and the weather's rest on those. */
+export type SeasonHour = Partial<Omit<Palette, 'sunElevationDeg' | 'sunAzimuthDeg' | 'moon' | 'cloudCover'>>;
+
+/** The ground's own colours that go by the season: the verge's two tints (LAND.verge), a wood's floor (FOREST.floor), a garden's soil and its rows (LAND). */
+export interface GroundPaint {
+  readonly verge: readonly [number, number];
+  readonly floor: readonly [number, number];
+  readonly gardenSoil: number;
+  readonly gardenRow: readonly [number, number];
+}
+
+export interface SeasonColours {
+  /** By hour, in the clear and under a closed sky. */
+  readonly hours?: { readonly [hour in 'day' | 'golden' | 'dusk' | 'night']?: { readonly clear?: SeasonHour; readonly rainy?: SeasonHour } };
+  readonly ground?: Partial<GroundPaint>;
+  /** The trees that turn, in three paints by stand, and those in blossom. */
+  readonly leaves?: readonly [number, number, number, number];
+}
+
+/** Autumn (#366): gold rice, red and ochre hills, a high clear sky. */
+const AUTUMN: SeasonColours = {};
+
+/** Spring (#367): mirror paddies, cherries among fresh green, a milder sky. */
+const SPRING: SeasonColours = {};
+
+/** Winter (#369): white land and blue shade, warm lamps at night. */
+const WINTER: SeasonColours = {};
+
+export const SEASON_COLOURS: Readonly<Record<Season, SeasonColours>> = { summer: {}, autumn: AUTUMN, winter: WINTER, spring: SPRING };

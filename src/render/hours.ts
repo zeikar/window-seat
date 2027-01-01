@@ -1,4 +1,5 @@
-import type { Palette } from '../palette';
+import { SEASON_COLOURS, type Palette, type SeasonColours } from '../palette';
+import type { Season } from '../sim/season';
 import { HANDOVER, LAMPS_UNDER_CLOUD } from '../config';
 
 // An hour part of the way to another: two whole entries of the palette mixed field by field, a
@@ -252,6 +253,20 @@ export function mixSkiesInto(a: Hour, b: Hour, t: number, out: SkiesBuffer): Ski
   mixHoursInto(clearOf(a), clearOf(b), t, out.clear);
   mixHoursInto(rainyOf(a), rainyOf(b), t, out.rainy);
   return out;
+}
+
+/** The day's hours by name (config.ts, DAY_STATIONS). */
+export type DayHours = Readonly<Record<keyof NonNullable<SeasonColours['hours']>, Skies>>;
+
+/** The day's hours in a season (#360), from summer's: the same objects wherever it has nothing otherwise, and so all of them in summer. `colours` is given by tests alone. */
+export function seasonHours(hours: DayHours, season: Season, colours: Readonly<Record<Season, SeasonColours>> = SEASON_COLOURS): DayHours {
+  const over = colours[season].hours;
+  if (!over) return hours;
+  const turned = (name: keyof DayHours): Skies => {
+    const { clear, rainy } = hours[name];
+    return over[name] ? { clear: { ...clear, ...over[name].clear }, rainy: { ...rainy, ...over[name].rainy } } : hours[name];
+  };
+  return { day: turned('day'), golden: turned('golden'), dusk: turned('dusk'), night: turned('night') };
 }
 
 /**

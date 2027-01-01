@@ -101,6 +101,11 @@ export interface FeatureLayer<C> {
    */
   build(chunk: C): void;
   /**
+   * Optional: write again what of the season (`look.season`) went into the buffers as `chunk`, which the slot holds, was built:
+   * called when another is put in force (render/LiveSeason.ts). Only for what no uniform reaches; as `build`, it rewrites in place.
+   */
+  renew?(chunk: C): void;
+  /**
    * Optional per-frame update of this slot while it holds a chunk (one crossing's lights and
    * barriers). Called after streaming, for every slot holding a chunk. Must not allocate.
    */
@@ -112,6 +117,8 @@ export interface FeatureLayer<C> {
 /** Makes one slot's layer; made once per world by a LayerKind. */
 export interface LayerFactory<C> {
   create(): FeatureLayer<C>;
+  /** Optional: the same for what the kind shares across its slots (a painted atlas), before any slot's {@link FeatureLayer.renew}. */
+  renew?(): void;
   /**
    * Optional per-frame update of what the kind shares across its slots (the crossing lights'
    * shared blink uniform, a shared uniform following the tunnel darkness). Called exactly once
@@ -371,6 +378,8 @@ export class NearSlot {
   readonly ground: Mesh;
   /** The registered feature layers, built after the poles, fence and embankment. */
   readonly layers: readonly FeatureLayer<ChunkDescription>[];
+  /** The chunk it holds, or held last. */
+  private chunk: ChunkDescription | null = null;
   /** The embankment's full triangle index, from which each build leaves out the quads under a bridge. */
   private readonly groundIndex: Uint16Array | Uint32Array;
 
@@ -422,6 +431,7 @@ export class NearSlot {
   }
 
   build(chunk: ChunkDescription, poleDensity: number): void {
+    this.chunk = chunk;
     // Poles (thinned by index under reduced motion; the description is untouched).
     const poles = keptPoles(chunk, poleDensity);
     let n = 0;
@@ -559,6 +569,10 @@ export class NearSlot {
     this.ground.geometry.dispose();
     for (const layer of this.layers) layer.dispose();
   }
+  /** Have the layers write the season again (World.renew calls it while the slot holds a chunk). */
+  renewLayers(): void {
+    for (const layer of this.layers) layer.renew?.(this.chunk!);
+  }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {
     for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
@@ -575,6 +589,8 @@ export class MiddleSlot {
   readonly ground: Mesh;
   /** The registered feature layers, built after the ground. */
   readonly layers: readonly FeatureLayer<ChunkDescription>[];
+  /** The chunk it holds, or held last. */
+  private chunk: ChunkDescription | null = null;
   /** How each cover's strips are drawn (render/layers.ts, GROUND_COVER_DRAW). */
   private readonly coverDraw: GroundCoverDraw;
   private readonly arrays: GroundArrays;
@@ -617,6 +633,7 @@ export class MiddleSlot {
   }
 
   build(chunk: ChunkDescription): void {
+    this.chunk = chunk;
     const g = this.ground.geometry;
     const w = this.writer;
     // The strips, each one quad (no more than the strips' share of the pool), then the paddies'
@@ -678,6 +695,10 @@ export class MiddleSlot {
     this.ground.geometry.dispose();
     for (const layer of this.layers) layer.dispose();
   }
+  /** Have the layers write the season again (World.renew calls it while the slot holds a chunk). */
+  renewLayers(): void {
+    for (const layer of this.layers) layer.renew?.(this.chunk!);
+  }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {
     for (let i = 0; i < this.layers.length; i++) this.layers[i]?.update?.(frame);
@@ -691,6 +712,8 @@ export class FarSlot {
   readonly plain: Mesh;
   /** The registered feature layers, built after the ridges. */
   readonly layers: readonly FeatureLayer<FarChunk>[];
+  /** The chunk it holds, or held last. */
+  private chunk: FarChunk | null = null;
   /** First vertex of each ridge layer. */
   private readonly layerStart: number[] = [];
 
@@ -720,6 +743,7 @@ export class FarSlot {
    * come straight from the descriptions.
    */
   build(far: FarChunk): void {
+    this.chunk = far;
     const chunks = far.chunks;
     const g = this.ridges.geometry;
     const pos = float32(g, 'position');
@@ -769,6 +793,10 @@ export class FarSlot {
   dispose(): void {
     this.ridges.geometry.dispose();
     for (const layer of this.layers) layer.dispose();
+  }
+  /** Have the layers write the season again (World.renew calls it while the slot holds a chunk). */
+  renewLayers(): void {
+    for (const layer of this.layers) layer.renew?.(this.chunk!);
   }
   /** Run the layers' per-frame updates (World.update calls it while the slot holds a chunk). */
   updateLayers(frame: LayerFrame): void {

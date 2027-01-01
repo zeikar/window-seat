@@ -351,6 +351,12 @@ export class World {
     return built;
   }
 
+  /** Have everything built write the season in force again, where it went into its buffers (FeatureLayer.renew): each kind first, then its slots. */
+  renew(): void {
+    for (const factory of this.layerFactories) factory.renew?.();
+    for (const slot of [...this.near.slots, ...this.middle.slots, ...this.far.slots]) if (slot.group.visible) slot.renewLayers();
+  }
+
   /** Stream to `distance` with no budget: everything in view and ahead is built now. */
   prime(distance: number): number {
     return this.update(distance, 0, Number.POSITIVE_INFINITY);

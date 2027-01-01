@@ -1,0 +1,78 @@
+import { Color, Vector4, type IUniform } from 'three';
+import { SEASON_FIELDS } from '../config';
+import { FOREST, LAND, SEASON_COLOURS, type GroundPaint, type SeasonColours } from '../palette';
+import type { Season } from '../sim/season';
+import type { Look } from './toon';
+
+/*
+ * What of the shared look goes by the season (#360), beside what goes by the hour (toon.ts, applyPalette). Each subject has a block
+ * of its own in the interface, the values and the writing. In summer all of it is as if there were no seasons: a shader asks of
+ * each only behind a branch that is shut then, for summer's picture must stay as it is to the last bit, and a define would be
+ * another program.
+ */
+
+export interface SeasonUniforms {
+  // The fields (#362).
+  /**
+   * What the season makes of a field (config.ts, SEASON_FIELDS): how much of its own growth a growing one has kept, and how far
+   * all of them are ripe, so that one stands at `own * x + y`; whether the paddies hold water; and whether the dry fields' summer
+   * crops stand.
+   */
+  uFieldSeason: IUniform<Vector4>;
+  /** The ground's own colours that the season changes (palette.ts, GroundPaint). */
+  uVergeTint: IUniform<Color[]>;
+  uForest: IUniform<Color[]>;
+  uGardenSoil: IUniform<Color>;
+  uGardenRow: IUniform<Color[]>;
+
+  // The leaves (#361).
+  /** The paints of the trees that turn, by three stands, and of those in blossom, each with how far it takes the place of the hour's greens: 0 in summer. */
+  uLeafTurn: IUniform<Vector4[]>;
+
+  // The snow (#368).
+  /** How much of it lies (0–1). */
+  uSnow: IUniform<number>;
+}
+
+const SUMMER_GROUND: GroundPaint = { verge: LAND.verge, floor: FOREST.floor, gardenSoil: LAND.gardenSoil, gardenRow: LAND.gardenRow };
+
+/** The season's uniforms, to be written by {@link applySeason}. */
+export function createSeasonUniforms(): SeasonUniforms {
+  const colours = (list: readonly number[]): IUniform<Color[]> => ({ value: list.map(() => new Color()) });
+  return {
+    uFieldSeason: { value: new Vector4() },
+    uVergeTint: colours(SUMMER_GROUND.verge),
+    uForest: colours(SUMMER_GROUND.floor),
+    uGardenSoil: { value: new Color() },
+    uGardenRow: colours(SUMMER_GROUND.gardenRow),
+
+    uLeafTurn: { value: Array.from({ length: 4 }, () => new Vector4()) },
+
+    uSnow: { value: 0 },
+  };
+}
+
+const paint = new Color();
+
+/** Write a season into the shared uniforms, in place, and have the look say which it is. `colours` is given by tests alone. */
+export function applySeason(look: Look, season: Season, colours: Readonly<Record<Season, SeasonColours>> = SEASON_COLOURS): void {
+  const u = look.uniforms;
+  look.season = season;
+
+  const { kept, ripe, wet, crops } = SEASON_FIELDS[season];
+  u.uFieldSeason.value.set(kept, ripe, wet, crops);
+  const ground = { ...SUMMER_GROUND, ...colours[season].ground };
+  ground.verge.forEach((c, i) => u.uVergeTint.value[i]!.set(c));
+  ground.floor.forEach((c, i) => u.uForest.value[i]!.set(c));
+  u.uGardenSoil.value.set(ground.gardenSoil);
+  ground.gardenRow.forEach((c, i) => u.uGardenRow.value[i]!.set(c));
+
+  const { leaves } = colours[season];
+  u.uLeafTurn.value.forEach((turn, i) => {
+    if (!leaves) return void turn.set(0, 0, 0, 0);
+    paint.set(leaves[i]!);
+    turn.set(paint.r, paint.g, paint.b, 1);
+  });
+
+  u.uSnow.value = season === 'winter' ? 1 : 0;
+}

@@ -35,7 +35,7 @@ import {
 } from './render/quality';
 import { SkyLight } from './render/light/ibl';
 import { Sky } from './render/Sky';
-import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, type Skies } from './render/hours';
+import { closeOverInto, createHour, createSkies, hourShare, mixSkiesInto, seasonHours, type DayHours, type Hour, type Skies } from './render/hours';
 import { LiveHour } from './render/LiveHour';
 import { PassingDay } from './render/PassingDay';
 import { createLook, setDepthEdges, setOutlineViewport, setSurfaceQuality, surfaceTextures } from './render/surface';
@@ -43,6 +43,8 @@ import { readStoredTime, resolveTime, TimeOfDay, type TimeChoice } from './rende
 import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } from './render/tunnelGlass';
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
+import { LiveSeason } from './render/LiveSeason';
+import { readStoredSeason, resolveSeason } from './render/seasonSetting';
 import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
@@ -51,6 +53,7 @@ import { pictureName, savePicture } from './picture';
 import { choiceStorage, copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
+import { SEASONS, SEASONS_READY } from './sim/season';
 import { WeatherClock, type WeatherChoice } from './sim/Weather';
 import { installControls } from './ui/controls';
 import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
@@ -86,13 +89,18 @@ const from = left?.search ?? window.location.search;
 // the golden hour, held. E2e and dev builds take what lies between the hours too, held (`?time=` or `?sky=`, 0–1).
 // A choice made on a page opened from a link stands from then on, also through a reload.
 const storage = choiceStorage(pageStorage(window), window);
-const HOURS: Readonly<Record<(typeof DAY_STATIONS)[number]['hour'], Skies>> = {
+const SUMMER_HOURS: DayHours = {
   day: { clear: SUMMER_DAY, rainy: RAINY_DAY },
   golden: { clear: ACTIVE_PALETTE, rainy: RAINY_GOLDEN },
   dusk: { clear: DUSK, rainy: RAINY_DUSK },
   night: { clear: NIGHT, rainy: RAINY_NIGHT },
 };
-const dayHours = DAY_STATIONS.map((station) => HOURS[station.hour]);
+// The season (#360): `?season=`, else the rider's stored choice, else summer: one of those that are ready, or by the address of an e2e or dev build any.
+// A frozen or a measured view is summer unless its address names another, whatever the rider has chosen.
+const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage), testable ? SEASONS : SEASONS_READY);
+const startSeason = seasonChoice === 'passing' ? 'summer' : seasonChoice;
+const startHours = seasonHours(SUMMER_HOURS, startSeason);
+const dayHours = DAY_STATIONS.map((station) => startHours[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
 const timeChoice = measuring ? 'golden' : resolveTime(from, readStoredTime(storage));
 const startHour = timeChoice !== 'auto' ? stationOf(timeChoice) : timeStands ? stationOf('golden') : (hourParam(from, DAY_STATIONS) ?? 0);
@@ -116,9 +124,12 @@ const weather = new WeatherClock({ seed, choice: weatherHeld(weatherChoice), dis
 // The look and the baked textures are made once, here, and shared by every material. The
 // atmosphere (#52) puts its uniforms into the look first, so the dome and every reflection of
 // the sky share them; its table is drawn once the renderer exists.
-const hourAt = (t: number): Skies => mixSkiesInto(HOURS.golden, HOURS.day, t, createSkies(HOURS.golden));
-const firstHour = share === null ? dayHours[startHour]! : hourAt(share);
-const look = createLook(closeOverInto(firstHour, weather.overcast, createHour(firstHour.clear)));
+const hourAt = (t: number, hours: readonly Hour[] = day.hours): Skies => {
+  const golden = hours[stationOf('golden')]!;
+  return mixSkiesInto(golden, hours[stationOf('day')]!, t, createSkies(golden));
+};
+const firstHour = share === null ? dayHours[startHour]! : hourAt(share, dayHours);
+const look = createLook(closeOverInto(firstHour, weather.overcast, createHour(firstHour.clear)), startSeason);
 const atmosphere = new Atmosphere(look);
 const textures = getBakedTextures();
 // The sun's shadow cascades, which the engine puts in force with each preset. They follow the
@@ -294,7 +305,7 @@ const sound = new SoundSetting({
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
     const fireworks = { time: () => world.time, shown: () => shownUnder(hour.starsNow), calm: () => motion.reduced };
     const hourNow = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, meeting, weather, fireworks, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, season: () => look.season, meeting, weather, fireworks, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;
@@ -326,6 +337,8 @@ const day = new PassingDay(
   { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce },
   share === null ? startHour : null,
 );
+// The one way to another season (#360).
+const season = new LiveSeason({ look, world, day, hour, engine, hours: SUMMER_HOURS });
 const time = new TimeOfDay({
   choice: timeChoice,
   storage,
@@ -483,7 +496,7 @@ if (gpuOverlay && engine.timer) showGpuOverlay(engine.timer);
 // debug module) is dropped from the production bundle.
 if (import.meta.env.MODE === 'e2e') {
   Object.assign(window, { __treeSteps: treePainter(look).steps });
-  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, dayHours, weather, posters, fronts);
+  installDebugHandle(engine, sky, carriage, look, textures, world, meeting, () => motion.reduced, tunnels, quality, () => quality.auto, atmosphere, sun, skyLight, hour, hourAt, clock, day, season, weather, posters, fronts);
 }
 
 function formatStats(stats: FrameTimeStats): string {

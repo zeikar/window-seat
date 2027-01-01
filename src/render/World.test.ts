@@ -658,6 +658,41 @@ describe('World', () => {
     expect(log.slice(-3)).toEqual(['dispose kit near-test', 'dispose kit middle-test', 'dispose kit far-test']);
   });
 
+  it('has what was built in every band write the season again from the chunk it holds, each kind first and then the slots, and no empty one', () => {
+    const log: string[] = [];
+    const seasonal = <C>(name: string): LayerKind<C> => ({
+      name,
+      setup: () => ({
+        create: () => {
+          let built: C | null = null;
+          return {
+            object: new Group(),
+            build: (chunk) => void (built = chunk),
+            renew: (chunk) => {
+              expect(chunk).toBe(built);
+              log.push(name);
+            },
+            dispose: () => {},
+          };
+        },
+        renew: () => log.push(`kind ${name}`),
+        dispose: () => {},
+      }),
+    });
+    // A kind that has nothing of the season in its buffers need not know of it.
+    const plain: LayerKind<FarChunk> = { name: 'plain', setup: () => ({ create: () => ({ object: new Group(), build: () => {}, dispose: () => {} }), dispose: () => {} }) };
+    const world = new World(look, textures, { seed: 5, layers: { near: [seasonal('near')], middle: [seasonal('middle')], far: [plain, seasonal('far')] } });
+    const kinds = ['kind near', 'kind middle', 'kind far'];
+    world.renew();
+    expect(log).toEqual(kinds);
+    world.prime(4000);
+    log.length = 0;
+    world.renew();
+    const { active } = world.stats;
+    expect(log).toEqual([...kinds, ...(['near', 'middle', 'far'] as const).flatMap((band) => new Array<string>(active[band]).fill(band))]);
+    world.dispose();
+  });
+
   it('hands far layers a fresh, frozen far chunk per build, which they may keep', () => {
     const kept: FarChunk[] = [];
     const farKind: LayerKind<FarChunk> = {
