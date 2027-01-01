@@ -1,6 +1,6 @@
 import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type InstancedBufferAttribute, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, STREAK_SUN_FADE_DEG, SUN_DISC_RADIUS_DEG } from '../config';
+import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_HAZE, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, STREAK_SUN_FADE_DEG, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
 import { CloudField, SKY_LANES } from './cloudField';
@@ -179,6 +179,10 @@ describe('Sky', () => {
     const tallest = (widest / STREAK_STRETCH) * (8 / 21);
     expect(Math.hypot(widest / CLOUD_COLUMNS / 2, tallest / 3 / 2)).toBeLessThan(STREAK_SUN_FADE_DEG[1]);
     expect(vertexShader).toMatch(/uCloudStreaks\.x\) \* \(1\.0 - smoothstep\([\d.]+, [\d.]+, toSun\) \* uDiscOut\);/);
+
+    // And low over the hills the air takes less of a streak than of the rest.
+    const { fragmentShader } = new Sky(look, textures).clouds.material;
+    expect(fragmentShader).toContain(`max((streaks ? ${CLOUD_HAZE.streaks} : ${CLOUD_HAZE.most}) *`);
   });
 
   it('is captured under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {
