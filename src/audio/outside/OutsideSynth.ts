@@ -25,7 +25,7 @@ export interface Word {
   readonly scenery?: Scenery;
   /** Songs that have been made. */
   readonly songs?: Songs;
-  /** Who sings at the hour that has come. */
+  /** Who sings at the hour, and in the season, that has come. */
   readonly hour?: HourSongs;
   /** The train met at the station ahead or at hand (otherTrain.ts); null for none. */
   readonly meeting?: MetTrain | null;
@@ -119,7 +119,7 @@ export class OutsideSynth {
     const singing = open * beside;
     // The night's frogs, and those the rain has called out, whom no station has of its own.
     const nightly = hour.frogs * (1 + RAIN_FROGS.more * air.rain);
-    const called = (1 - hour.frogs) * RAIN_FROGS.byDay * air.rain;
+    const called = (1 - hour.frogs) * RAIN_FROGS.byDay * air.rain * (hour.called ?? 1);
     choruses.frogs.add(left, right, nightly + called, called > 0 ? (open * (nightly * beside + called)) / (nightly + called) : singing, scenery.frogs, moment);
     const dry = insectsUnder(air.overcast);
     choruses.cicadas.add(left, right, hour.cicadas * dry, singing, scenery.trees, moment);

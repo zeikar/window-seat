@@ -123,6 +123,23 @@ describe('Birds', () => {
     expect(wet.drawn.triangles).toBe(0);
   });
 
+  it('come and go with the season in sight, as all of it does, and only those it has not (#365)', () => {
+    const [b, s, kite] = [birds(), first('egrets'), first('kite')];
+    b.update(s.at, 10);
+    expect(b.drawn.triangles).toBeGreaterThan(0);
+    look.season = 'winter';
+    b.update(s.at, 10.1);
+    expect(b.drawn.triangles).toBe(0);
+    b.update(kite.at, 0);
+    expect(b.drawn.triangles).toBeGreaterThan(0);
+    b.update(s.at, 10.2);
+    look.season = 'spring';
+    b.update(s.at, 10.3);
+    expect(b.drawn.triangles).toBeGreaterThan(0);
+    look.season = 'summer';
+    b.dispose();
+  });
+
   it('beat their wings, and under reduced motion hold them out', () => {
     // Over a second or so, how the first crow's highest and lowest points come apart and together: its wings' tips.
     applyPalette(look, DUSK);

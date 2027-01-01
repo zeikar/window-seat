@@ -1,4 +1,5 @@
 import { PLATFORM_LENGTH_MAX_M } from '../../config';
+import type { Season } from '../../sim/season';
 import type { DoorSide } from '../../world/line';
 import type { Hour } from './insects';
 import { hasMelody } from './melody';
@@ -34,6 +35,8 @@ export interface StopsOptions {
   readonly openingDwell: number;
   /** What sings outside now. */
   readonly hour: () => Hour;
+  /** And in which season; summer unless given. */
+  readonly season?: () => Season;
   readonly maker: StopMaker;
   readonly sound: Pick<StopSound, 'station' | 'melody' | 'frame' | 'hold' | 'close'>;
   /** Whether a train runs through while we stand where we are: no station plays its melody over one. */
@@ -44,13 +47,14 @@ export interface StopsOptions {
 export class Stops {
   private station: HeardStation | null = null;
   private at = NaN;
-  /** The hour its sounds were asked for in. */
+  /** The hour and the season its sounds were asked for in. */
   private hour: Hour | null = null;
+  private season: Season | undefined;
   /** Tells one station's order from the next. */
   private nth = 0;
   /** The train stands, and whether there is a melody here is settled: nothing that changes meanwhile starts or cuts one. */
   private settled = false;
-  /** The station's sounds have come, in whichever hour. */
+  /** The station's sounds have come, in whichever hour and season. */
   private made = false;
   /** The train has not left the station the ride opened at. */
   private opening: boolean;
@@ -77,8 +81,8 @@ export class Stops {
       this.options.sound.station(null, null);
       this.settled = this.made = false;
       this.order(this.options.stationAfter(past));
-    } else if (this.made && this.options.hour() !== this.hour) {
-      // Another hour has come: what sings there is made anew, and until it is, the old one's are heard. Those still in the
+    } else if (this.made && (this.options.hour() !== this.hour || this.options.season?.() !== this.season)) {
+      // Another hour, or another season, has come: what sings there is made anew, and until it is, the old one's are heard. Those still in the
       // making are waited for: a rider who changes the hour just then would hear no doors for twice as long.
       this.order(station);
     }
@@ -101,9 +105,10 @@ export class Stops {
     const nth = ++this.nth;
     this.station = station;
     this.hour = this.options.hour();
+    this.season = this.options.season?.();
     const opening = this.opening && station.id === opensAt;
     const stop: Stop = { dwell: opening ? this.options.openingDwell : this.options.dwell, opening, melody: hasMelody(seed, station.id) };
-    maker.make({ seed, station: station.id, stop: station.stop, doors: station.doors, hour: this.hour, opening }, (sounds) => {
+    maker.make({ seed, station: station.id, stop: station.stop, doors: station.doors, hour: this.hour, ...(this.season ? { season: this.season } : {}), opening }, (sounds) => {
       if (nth !== this.nth) return;
       this.made = true;
       sound.station(stop, sounds);

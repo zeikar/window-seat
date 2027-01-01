@@ -1,4 +1,6 @@
 import { hash, hash01 } from '../../sim/random';
+import type { Season } from '../../sim/season';
+import { LIFE } from '../../sim/seasonLife';
 import type { DoorSide } from '../../world/line';
 import { distantFrogs } from '../outside/distant';
 import { RAIN_FROGS } from '../outside/tone';
@@ -32,6 +34,8 @@ export interface StopRequest {
   /** The side the doors open on: the right is the window's. */
   readonly doors: DoorSide;
   readonly hour: Hour;
+  /** Summer unless given. */
+  readonly season?: Season;
   /** The ride opens here: only what is heard there is made. */
   readonly opening: boolean;
 }
@@ -45,6 +49,8 @@ export type StopSounds = Readonly<Partial<Record<Part, Stereo>>> & {
 
 /** How loud each part is at the ear (dB, against its maker's own level), full scale being 1. */
 const LEVELS_DB = { doors: -5.5, melody: -18, whistle: -18, chime: -17.5, insects: -20, air: -34 } as const;
+/** In winter the land is a little duller: its open air is softened above this (Hz). */
+const WINTER_AIR_HZ = 700;
 
 /**
  * The doorways of a car open and shut together, but not quite. Ours: along the line (m), how much softer than the
@@ -60,7 +66,7 @@ const SPEAKER = [5.5, 4] as const;
 const GUARD_AT = [-21, 1.6] as const;
 
 /** Makes what is heard of one stop. The same request, the same samples. */
-export function makeStop({ seed, station, stop, doors, hour, opening }: StopRequest, placer: Placer): StopSounds {
+export function makeStop({ seed, station, stop, doors, hour, season = 'summer', opening }: StopRequest, placer: Placer): StopSounds {
   const variation = hash(seed, station, 0x57a6);
   const behind = doors === 'left';
   const put = (parts: readonly Heard[], seconds: number, echo = true): Stereo => heard(parts, seconds, placer, behind, echo);
@@ -74,13 +80,15 @@ export function makeStop({ seed, station, stop, doors, hour, opening }: StopRequ
       db: LEVELS_DB.doors + db,
       place: [along, DOORS_OUT[doors]],
     }));
-  const frogs = (hour === 'night' ? distantFrogs(seed, stop) : []).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: [along, out] }));
+  const croak = hour === 'night' ? LIFE.frogs[season] : 0;
+  const frogs = (croak > 0 ? distantFrogs(seed, stop) : []).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level * croak), place: [along, out] }));
+  const air = (own: number): Samples => (season === 'winter' ? through(openAir(own, SONG_S), [new Filter('low', WINTER_AIR_HZ)]) : openAir(own, SONG_S));
   const outside = put(
     [
-      ...insects(hour, variation).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: beyond(along, out) })),
+      ...insects(hour, variation, season).map(({ sound, along, out, level }): Heard => ({ sound, at: 0, db: LEVELS_DB.insects + 20 * Math.log10(level), place: beyond(along, out) })),
       ...frogs,
-      { sound: openAir(variation, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(-1.5, 3) },
-      { sound: openAir(variation ^ 1, SONG_S), at: 0, db: LEVELS_DB.air, place: beyond(4, 3) },
+      { sound: air(variation), at: 0, db: LEVELS_DB.air, place: beyond(-1.5, 3) },
+      { sound: air(variation ^ 1), at: 0, db: LEVELS_DB.air, place: beyond(4, 3) },
     ],
     SONG_S,
     false,

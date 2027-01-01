@@ -12,7 +12,7 @@ import type { Songs } from './chorus';
 import { OutsideSynth } from './OutsideSynth';
 import { CLEAR, Rain, type Air } from './rain';
 import { NOWHERE, type Scenery } from './scenery';
-import { HOUR_SONGS } from './tone';
+import { HOUR_SONGS, songsAt } from './tone';
 import { STOP_RATE } from '../stop/kit';
 import type { Hour } from '../stop/insects';
 
@@ -272,6 +272,22 @@ describe('who sings in the rain', () => {
       expect(sung(song, hour, { overcast: 0.5 })).toBeLessThan(0.8 * fair);
       expect(sung(song, hour, { overcast: 1 })).toBe(0);
     }
+  });
+
+  it('calls no frogs out where the season has none (#365)', () => {
+    const air = { ...CLEAR, overcast: 1, rain: 1 };
+    const scenery = { ...NOWHERE, frogs: { first: 77, along: Float64Array.of(1000), out: Float32Array.of(20) } };
+    const songs = { frogs: [{ sound: Float32Array.from({ length: RATE }, (_, i) => Math.sin(i / 7)), level: 1 }] };
+    const heard = (season: 'autumn' | 'spring'): number => {
+      const synth = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+      synth.tell({ scenery, songs, hour: songsAt('day', season) });
+      const without = new OutsideSynth({ sampleRate: RATE, seed: 7 });
+      const of = (s: OutsideSynth) => render(3, 0, (left, right, _, position) => s.render({ position, speed: 0, rolling: false }, 0, left, right, air))[0];
+      const bare = of(without);
+      return loudness(of(synth).map((x, i) => x - bare[i]!), 2);
+    };
+    expect(heard('autumn')).toBe(0);
+    expect(heard('spring')).toBeGreaterThan(0);
   });
 
   it('the frogs are louder in it, and some call by day', () => {

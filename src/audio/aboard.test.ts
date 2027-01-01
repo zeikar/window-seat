@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OPENING_DWELL_S, STATION_DWELL_S } from '../config';
 import { FEATURE_ID_STRIDE, nextStop, openingStation, type DoorSide, type StationFeature } from '../world/line';
+import { showNear } from '../world/fireworks';
 import { meetingAt, MeetingWatch, openingDwell } from '../world/meetings';
 import { Ride } from '../sim/Ride';
-import { aboard } from './aboard';
+import type { Season } from '../sim/season';
+import { aboard, heardWeather } from './aboard';
 import type { SoundGraph } from './graph';
 import type { Job as OutsideJob } from './outside/Lookout';
 import type { Word } from './outside/OutsideSynth';
 import { NOWHERE } from './outside/scenery';
-import { HOUR_SONGS } from './outside/tone';
+import { HOUR_SONGS, songsAt } from './outside/tone';
 import { DOOR_CHIME } from './stop/platform';
 import { hasMelody, MELODY_MAX_S } from './stop/melody';
 import type { StopRequest } from './stop/stage';
@@ -23,6 +25,8 @@ let played: { name: string; from: number; to: number }[] = [];
 /** When what goes on beyond the doors was let run. */
 let beyond: number[] = [];
 let workers: FakeWorker[] = [];
+/** The season of each stop's sounds asked for. */
+let asked: (Season | undefined)[] = [];
 
 class FakeParam {
   value = 0;
@@ -78,7 +82,10 @@ class FakeWorker {
     if ('song' in job) return this.onmessage!({ data: { songs: { [job.song]: [] } } });
     // The guard goes by the station's number, as its board does; the stop's sounds by its id.
     if ('cue' in job) this.asked.push({ station: job.station, doors: job.doors });
-    else this.asked.push({ station: Math.floor(job.request.station / FEATURE_ID_STRIDE), doors: job.request.doors });
+    else {
+      asked.push(job.request.season);
+      this.asked.push({ station: Math.floor(job.request.station / FEATURE_ID_STRIDE), doors: job.request.doors });
+    }
     if ('cue' in job) {
       const { nth, cue, seed, station, doors, muffle } = job;
       if (cue !== 'radio') this.onmessage!({ data: { nth, cue, sound: guardAnnouncement({ seed, station, line: cue, doors }, muffle) } });
@@ -95,6 +102,7 @@ beforeEach(() => {
   played = [];
   beyond = [];
   workers = [];
+  asked = [];
   clock.currentTime = 0;
   for (const name of ['GainNode', 'BiquadFilterNode', 'ConvolverNode']) vi.stubGlobal(name, FakeNode);
   vi.stubGlobal('AudioBuffer', FakeBuffer);
@@ -104,14 +112,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 /** The ride from the station it opens at (or from another that a link opens it at), or from shortly before `station` or another way from its stop, with the trains it meets. */
-function riding({ station, from = -400, first = openingStation(SEED), reduced = false }: { station?: StationFeature; from?: number; first?: StationFeature; reduced?: boolean } = {}) {
+function riding({ station, from = -400, first = openingStation(SEED), reduced = false, season = 'summer' }: { station?: StationFeature; from?: number; first?: StationFeature; reduced?: boolean; season?: Season } = {}) {
   const dwell = openingDwell(SEED, first);
   const ride = new Ride({ stops: (d) => nextStop(SEED, d), ...(station ? { distance: station.stop + from } : { startAt: first, startDwell: dwell }) });
   const meeting = new MeetingWatch(SEED);
   const motion = { reduced };
+  const outside = { season };
   const words: Word[] = [];
   const graph = { context: clock, beside: new FakeNode(), ride: new FakeNode(), pass: (word: Word) => void words.push(word) } as unknown as SoundGraph;
-  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: station ? null : first.id, openingDwell: dwell, hour: () => 'day', meeting });
+  const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: station ? null : first.id, openingDwell: dwell, hour: () => 'day', season: () => outside.season, meeting });
   const run = (until: () => boolean): void => {
     for (let i = 0; !until(); i++) {
       if (i > 60 * 1200) throw new Error('it never came');
@@ -121,8 +130,20 @@ function riding({ station, from = -400, first = openingStation(SEED), reduced = 
       crew.frame(DT);
     }
   };
-  return { ride, crew, run, words, motion, graph };
+  return { ride, crew, run, words, motion, graph, outside };
 }
+
+describe('the weather as it is heard (#365)', () => {
+  it('has no rain and no wet in winter, under the same sky, and is the weather itself in every other season', () => {
+    const weather = { overcast: 1, rain: 0.8, wet: 0.6, opening: 0.2, tear: 0.4 };
+    let season: Season = 'winter';
+    const heard = heardWeather(weather, () => season);
+    expect({ ...heard }).toEqual({ ...weather, rain: 0, wet: 0 });
+    for (season of ['summer', 'autumn', 'spring'] as const) expect({ ...heard }).toEqual(weather);
+    weather.rain = 0.3;
+    expect(heard.rain).toBe(0.3);
+  });
+});
 
 describe('the guard and the station together', () => {
   it('take turns: from the opening through five stops nothing said, sung or rung falls on another', () => {
@@ -226,6 +247,30 @@ describe('the guard and the station together', () => {
     expect(graph.doors).toBe(0);
     run(() => ride.dwellRemaining < STATION_DWELL_S / 2);
     expect(graph.doors).toBe(1);
+  });
+
+  it('all go by the season outside (#365)', () => {
+    const { ride, run, words, outside } = riding({ season: 'winter' });
+    run(() => ride.state === 'RUNNING');
+    expect(words[0]).toEqual({ hour: songsAt('day', 'winter') });
+    expect(new Set(asked)).toEqual(new Set(['winter']));
+    outside.season = 'autumn';
+    run(() => ride.dwellRemaining > 0);
+    expect(words).toContainEqual({ hour: songsAt('day', 'autumn') });
+    expect(asked.at(-1)).toBe('autumn');
+  });
+
+  it('hear the fireworks of the summer alone (#365)', () => {
+    const { x } = showNear(SEED, 4000, 3000)!;
+    for (const season of ['winter', 'summer'] as const) {
+      played = [];
+      let time = 0;
+      const ride = { distance: x, speed: 0, state: 'RUNNING' } as unknown as Ride;
+      const { graph } = riding();
+      const crew = aboard(graph, { ride, seed: SEED, stationAfter: (d) => nextStop(SEED, d), opensAt: null, openingDwell: 0, hour: () => 'night', season: () => season, fireworks: { time: () => time, shown: () => 1, calm: () => false } });
+      for (; time < 30; time += DT) crew.frame(DT);
+      expect(played.length > 0, season).toBe(season === 'summer');
+    }
   });
 
   it('are both gone when the sound is, and so is who looks out for what passes', () => {

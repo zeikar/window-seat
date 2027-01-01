@@ -3,7 +3,7 @@ import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU
 import { readLeft } from './comeback';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
-import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY } from './palette';
+import { ACTIVE_PALETTE, DUSK, NIGHT, RAINY_DAY, RAINY_DUSK, RAINY_GOLDEN, RAINY_NIGHT, SUMMER_DAY, type Palette } from './palette';
 import { REFERENCE_SEED } from './referenceViews';
 import { Atmosphere } from './render/atmosphere/luts';
 import { gapCast } from './render/atmosphere/rainAir';
@@ -44,7 +44,7 @@ import { DEFAULT_REFLECTION_MODE, GlassReflection, reflectionMode, TunnelView } 
 import { setGrassQuality } from './render/vegetation/grass';
 import { setTreeQuality, treePainter } from './render/forests';
 import { LiveSeason } from './render/LiveSeason';
-import { readStoredSeason, resolveSeason } from './render/seasonSetting';
+import { readStoredSeason, resolveSeason, SeasonSetting, seasonsParam } from './render/seasonSetting';
 import { readStoredWeather, resolveWeather, WeatherSetting } from './render/weatherSetting';
 import { Rain } from './render/rain/Rain';
 import { createWorld } from './render/World';
@@ -53,10 +53,11 @@ import { pictureName, savePicture } from './picture';
 import { choiceStorage, copyLink, hourParam, placeParam, shareLink } from './share';
 import { DayClock } from './sim/DayClock';
 import { Ride } from './sim/Ride';
-import { SEASONS, SEASONS_READY } from './sim/season';
+import { SEASONS, SEASONS_READY, type Season, type SeasonChoice } from './sim/season';
 import { WeatherClock, type WeatherChoice } from './sim/Weather';
 import { installControls } from './ui/controls';
 import { FirstPaint, firstPicture, watchContext } from './ui/firstPaint';
+import { skyGradient } from './ui/firstSky';
 import { installWakeLock } from './ui/wakeLock';
 import { dayLine } from './world/dayLine';
 import { shownUnder } from './world/fireworks';
@@ -96,9 +97,12 @@ const SUMMER_HOURS: DayHours = {
   night: { clear: NIGHT, rainy: RAINY_NIGHT },
 };
 // The season (#360): `?season=`, else the rider's stored choice, else summer: one of those that are ready, or by the address of an e2e or dev build any.
-// A frozen or a measured view is summer unless its address names another, whatever the rider has chosen.
-const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage), testable ? SEASONS : SEASONS_READY);
-const startSeason = seasonChoice === 'passing' ? 'summer' : seasonChoice;
+// A frozen or a measured view is summer unless its address names another, whatever the rider has chosen. The menu offers those that are ready; in an
+// e2e or dev build, those `?seasons=` names.
+const seasonsOffered = (testable ? seasonsParam(window.location.search) : null) ?? SEASONS_READY;
+const seasonChoice = resolveSeason(from, timeStands ? null : readStoredSeason(storage, seasonsOffered), testable ? SEASONS : SEASONS_READY);
+const seasonOf = (choice: SeasonChoice): Season => (choice === 'passing' ? 'summer' : choice);
+const startSeason = seasonOf(seasonChoice);
 const startHours = seasonHours(SUMMER_HOURS, startSeason);
 const dayHours = DAY_STATIONS.map((station) => startHours[station.hour]);
 const stationOf = (choice: TimeChoice): number => DAY_STATIONS.findIndex((station) => station.hour === choice);
@@ -300,12 +304,13 @@ const sound = new SoundSetting({
     return new AudioContext();
   },
   load: async (lost) => {
-    const [{ RideSound }, { aboard }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
+    const [{ RideSound }, { aboard, heardWeather }] = await Promise.all([import('./audio/RideSound'), import('./audio/aboard'), import('./audio/files').then(({ keepFiles }) => keepFiles())]);
     const { ride } = engine;
     const line = { stationAfter: (after: number) => nextStop(seed, after), opensAt: opening?.id ?? null, openingDwell: openingStop };
     const fireworks = { time: () => world.time, shown: () => shownUnder(hour.starsNow), calm: () => motion.reduced };
+    const heard = heardWeather(weather, () => look.season);
     const hourNow = () => DAY_STATIONS[day.hour ?? stationOf('golden')]!.hour;
-    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, season: () => look.season, meeting, weather, fireworks, ...line }), onLost: lost });
+    return new RideSound({ ride, seed, time: () => world.time, stood: () => meeting.stood, weather: heard, page: document, onUnseen: (dt) => engine.rideUnseen(dt), crew: (graph) => aboard(graph, { ride, seed, hour: hourNow, season: () => look.season, meeting, weather: heard, fireworks, ...line }), onLost: lost });
   },
 });
 sound.paused = engine.paused || frozen !== null;
@@ -373,13 +378,46 @@ if (left?.paused) engine.redraw();
 // The page's first paint, its sky and the name, gives way to the first picture: at once under reduced motion, and in a
 // frozen view, which is one picture. It comes back with a word if the graphics context is lost for good.
 const firstPaint = new FirstPaint(document.getElementById('first'));
+const nextDraw = (callback: () => void): unknown => requestAnimationFrame(callback);
 const showPicture = (): void => firstPaint.pass(motion.reduced || frozen !== null);
-const pictured = firstPicture(() => engine.frames > 0, (callback) => requestAnimationFrame(callback));
+const pictured = firstPicture(() => engine.frames > 0, nextDraw);
 void pictured.then(showPicture);
 watchContext(engine.renderer.domElement, () => engine.renderer.getContext().isContextLost(), document, { lost: () => firstPaint.lost(), back: showPicture });
 
+// Another season the rider chooses comes over all at once, under the first paint's sky, as that season has it at this hour and in this
+// weather: no frame is of two. At once where an hour would, and where a tunnel's wall fills the window, as that sky would only dazzle there.
+const skyIn = (to: Season): Palette => {
+  const sky = seasonHours(SUMMER_HOURS, to)[DAY_STATIONS[day.hour ?? startHour]!.hour];
+  return closeOverInto(sky, weather.overcast, createHour(sky.clear));
+};
+const seasonSetting = new SeasonSetting({
+  choice: seasonChoice,
+  offered: seasonsOffered,
+  storage,
+  apply: (choice) => {
+    const turn = (): void => season.put(seasonOf(seasonSetting.choice));
+    if (atOnce() || tunnels.hidden) return turn();
+    firstPaint.turn(skyGradient(skyIn(seasonOf(choice))), turn, () => {
+      // The one after the first: that one sends the graphics card all that has turned, and the veil's way out would go by while it does.
+      const { frames } = engine;
+      return firstPicture(() => {
+        // Paused meanwhile, no frame comes by itself.
+        if (!engine.looping) engine.redraw();
+        return engine.frames > frames + 1;
+      }, nextDraw);
+    });
+  },
+});
+
 const linkToHere = (): string =>
-  shareLink(window.location.href, { seed, distance: engine.ride.distance, time: time.choice, hour: DAY_STATIONS[day.hour ?? startHour]!.hour, weather: weatherSetting.choice });
+  shareLink(window.location.href, {
+    seed,
+    distance: engine.ride.distance,
+    time: time.choice,
+    hour: DAY_STATIONS[day.hour ?? startHour]!.hour,
+    weather: weatherSetting.choice,
+    season: seasonSetting.choice,
+  });
 void pictured.then(() => {
   if (window.comeback) window.comeback.now = () => ({ search: new URL(linkToHere()).search, speed: engine.targetSpeed, paused: engine.paused });
 });
@@ -461,6 +499,8 @@ if (measuring) {
     quality,
     time,
     weather: weatherSetting,
+    season: seasonSetting,
+    snows: () => seasonOf(seasonSetting.choice) === 'winter',
     sound,
     share: () => copyLink(linkToHere(), window),
     reload: () => (window.comeback ?? window.location).reload(),

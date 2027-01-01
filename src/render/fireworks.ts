@@ -1,6 +1,7 @@
 import { DynamicDrawUsage, InstancedMesh, type Object3D } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_HEIGHT, FIREWORKS, SEA_LIFT_M, VIEW_HALF_WIDTH_TAN } from '../config';
 import { hash01 } from '../sim/random';
+import { LIFE } from '../sim/seasonLife';
 import { shoreLateral } from '../world/coast';
 import { trackRise } from '../world/rise';
 import { SHELLS, showNear, shownUnder, volley, volleysAt, type FireworkShow, type Shell } from '../world/fireworks';
@@ -85,7 +86,7 @@ export class Fireworks {
   /** Put the show about a train at `distance` (m) as it is at `time` (ride seconds). */
   update(distance: number, time: number): void {
     const { mesh } = this;
-    const shown = shownUnder(this.look.uniforms.uStars.value);
+    const shown = LIFE.fireworks[this.look.season] * shownUnder(this.look.uniforms.uStars.value);
     mesh.visible = false;
     if (shown <= 0) return;
     // Which show is near changes seldom, and a look for it costs little: once in so many metres.

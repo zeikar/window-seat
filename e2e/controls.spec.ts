@@ -605,7 +605,7 @@ test.describe('a link to here (#255)', () => {
     await share.evaluate((el) => (el as HTMLElement).click());
     await expect(share).toHaveText('Link copied');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain`);
+    expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain&season=summer`);
     expect(errors).toEqual([]);
   });
 
