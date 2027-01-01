@@ -41,7 +41,7 @@ export interface Standing {
 export interface SeasonPlants {
   /** What doesn't stand. Its boxes in the atlas are free for the season's own pictures. */
   readonly out?: ReadonlySet<PlantName>;
-  /** What has one leaf wherever it stands: an evergreen that turns, a grass gone dry, an oak that is ochre and never red. Hedges, conifers, camphors and small plants have summer's without. */
+  /** What has one leaf wherever it stands: an evergreen that turns, a grass gone dry, an oak that is ochre and never red. Hedges, conifers, camphors and small plants have summer's without. The cedars' is also the far villages' and the headlands' dark trees'. */
   readonly leaves?: Readonly<Partial<Record<PlantName, Leaf>>>;
   /** Which of the trees that turn (no conifer, hedge or small plant) are in blossom. */
   readonly blossoms?: (t: Readonly<Tree>, chunk: ChunkDescription) => boolean;
@@ -50,8 +50,8 @@ export interface SeasonPlants {
    * shared by all that draw it, so without one every tree of the style would bloom.
    */
   readonly kept?: Readonly<Partial<Record<TreeStyle, number>>>;
-  /** What stands besides, each by the name of a plant that is out, whose box its picture takes; among the field's plants. A pure function of the chunk. */
-  readonly more?: (chunk: ChunkDescription) => readonly Tree[];
+  /** What stands besides, each by the name of a plant that is out, whose box its picture takes, in the leaf it says or, without, its name's in `leaves`; among the field's plants. A pure function of the chunk. */
+  readonly more?: (chunk: ChunkDescription) => readonly SeasonTree[];
 }
 
 /** Each season's own. (Tests put rows of theirs in.) */
@@ -72,13 +72,16 @@ const SALT_LEAF = 0x9d40;
  */
 const turns = (t: Readonly<Tree>): boolean => (t.kind === 'broadleaf' || t.kind === 'bush') && !t.verge && !t.crop && !t.hedge && t.card !== 'palm' && t.card !== 'bough' && t.card !== 'boughShade';
 
+/** The leaf of the stand at a place on a hill (m: along, up), by the season's shares: none in a season that turns nothing. */
+const standing = (along: number, up: number, shares: readonly [number, number, number, number]): Leaf => (shares.some((s) => s > 0) ? leafStand(along, up, 0, shares) : 0);
+
 /** The leaf of a tree that turns, at a place along the line (world m) and out from it, by the season's shares; `seed` and the place give those that stray from their stand. */
 export function woodLeaf(seed: number, x: number, lateral: number, season: Season): Leaf {
   const [a, b, c] = SEASON_LEAVES[season].woods;
   const key = Math.round(x * 100) + Math.round(lateral * 100) * 7919;
-  const own = hash01(seed, key, SALT_LEAF + 1);
-  if (hash01(seed, key, SALT_LEAF) < LEAF_STANDS.strayed) return own < a ? 1 : own < a + b ? 2 : own < a + b + c ? 3 : 0;
-  return leafStand(x, lateral / LEAF_STANDS.deepM, 0, [a, b, c, 0]);
+  // One that strays has the leaf of some stand elsewhere.
+  const away = hash01(seed, key, SALT_LEAF) < LEAF_STANDS.strayed ? hash01(seed, key, SALT_LEAF + 1) * 1e6 : 0;
+  return standing(LEAF_STANDS.near * x + away, (LEAF_STANDS.near * lateral) / LEAF_STANDS.deepM, [a, b, c, 0]);
 }
 
 /** Which leaves `season` gives each tree of `chunk`. */
@@ -94,13 +97,13 @@ function leavesOf(chunk: ChunkDescription, season: Season, row: SeasonPlants): (
       // As the slope it stands on (tunnelLayers.ts): by its place along the hill, and up it.
       const off = ({ x0, x1 }: { readonly x0: number; readonly x1: number }): number => Math.max(x0 - t.x, t.x - x1);
       const under = chunk.middle.tunnelHills.reduce((a, b) => (off(b) < off(a) ? b : a));
-      return leafStand(t.x - under.x0, (t.ground ?? 0) + t.height / 2, 0, hills);
+      return standing(LEAF_STANDS.near * (t.x - under.x0), LEAF_STANDS.near * ((t.ground ?? 0) + t.height / 2), hills);
     }
     return woodLeaf(chunk.seed, chunk.start + t.x, t.lateral, season);
   };
 }
 
-const built = new WeakMap<ChunkDescription, { readonly season: Season; readonly row: SeasonPlants; readonly standing: Standing }>();
+const built = new WeakMap<ChunkDescription, { readonly season: Season; readonly row: SeasonPlants; readonly stands: Standing }>();
 
 /** What stands of a chunk's trees and plants in a season, each in its leaves. In summer the chunk's own lists. */
 export function seasonTrees(chunk: ChunkDescription, season: Season): Standing {
@@ -109,7 +112,7 @@ export function seasonTrees(chunk: ChunkDescription, season: Season): Standing {
   if (season === 'summer') return own;
   const row = SEASON_PLANTS[season];
   const held = built.get(chunk);
-  if (held?.season === season && held.row === row) return held.standing;
+  if (held?.season === season && held.row === row) return held.stands;
   const leafOf = leavesOf(chunk, season, row);
   const inSeason = <T extends Tree>(list: readonly T[]): (T & SeasonTree)[] => {
     const out: (T & SeasonTree)[] = [];
@@ -120,10 +123,10 @@ export function seasonTrees(chunk: ChunkDescription, season: Season): Standing {
     }
     return out;
   };
-  const standing: Standing = {
+  const stands: Standing = {
     vergePlants: inSeason(vergePlants), wayside: inSeason(wayside), trees: inSeason(trees), stationTrees: inSeason(stationTrees), pines: inSeason(pines), yardPlants: inSeason(yardPlants),
-    fieldPlants: [...inSeason(fieldPlants), ...(row.more?.(chunk) ?? [])], bankPlants: inSeason(bankPlants), hillTrees: inSeason(hillTrees),
+    fieldPlants: [...inSeason(fieldPlants), ...(row.more?.(chunk) ?? []).map((t) => ({ leaf: row.leaves?.[nameOf(t)], ...t }))], bankPlants: inSeason(bankPlants), hillTrees: inSeason(hillTrees),
   };
-  built.set(chunk, { season, row, standing });
-  return standing;
+  built.set(chunk, { season, row, stands });
+  return stands;
 }

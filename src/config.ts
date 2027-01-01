@@ -3600,20 +3600,21 @@ export const MAX_RIDGE_CARDS = 2304;
  */
 export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
 /**
- * The stands the woods turn in (#361; render/vegetation/leafStands.ts): how long a stand is along a hill and how high up it, and
- * a tuft of crowns in blossom (m), and over how many metres out a wood on the plain changes as a hill's does over one up; the share of the trees by the line that go their own way. Of a turned green: how much of it is the leaf's paint,
- * and how light a paint leaves it as light as it was: a lighter one lightens it by the root of that, a darker one darkens it; and how much more light the petals of a tree in blossom let through.
+ * The stands the woods turn in (#361; render/vegetation/leafStands.ts): how long a stand is along the far hills and how high up them, and
+ * a tuft of crowns in blossom (m); by how much a stand by the line is smaller than those, in the woods and on a tunnel's hill, where a window shows some thirty metres; over how many metres out a wood on
+ * the plain changes as a hill's does over one up; the share of the trees by the line that go their own way. Of a turned green: how much of it is the leaf's paint, and how much of the light's own colour that takes;
+ * how light a paint leaves it as light as it was: a lighter one lightens it by the root of that, a darker one darkens it; and how much more light the petals of a tree in blossom let through.
  */
-export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], deepM: 2.5, strayed: 0.3, takes: 0.88, level: 0.4, petals: 1.4 } as const;
+export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, deepM: 2.5, strayed: 0.3, takes: 0.88, light: 0.5, level: 0.4, petals: 1.4 } as const;
 /**
  * How many of the stands have which leaves, by season: the share of the first paint, the second and the third (palette.ts, SeasonColours.leaves),
- * the rest as green as they are. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
+ * the rest evergreens. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
  */
 export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'spring', { readonly hills: readonly [number, number, number, number]; readonly woods: readonly [number, number, number] }>> = {
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   autumn: { hills: [0.14, 0.24, 0.24, 0], woods: [0.36, 0.3, 0.28] },
   winter: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
-  spring: { hills: [0.3, 0.22, 0, 0.07], woods: [0.5, 0.35, 0] },
+  spring: { hills: [0.38, 0.28, 0, 0.1], woods: [0.5, 0.35, 0] },
 };
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s

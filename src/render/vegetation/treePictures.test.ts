@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COAST_FEATURE } from '../../config';
 import { SEASONS, type Season } from '../../sim/season';
 import { PRESETS } from '../quality';
-import { treePictures } from './treeCards';
+import { isDrawn, treePictures } from './treeCards';
 import { DAB_FLOATS, dabLibrary, dabPicture, layOut, LIBRARY, outlineOf, OUTLINES, PINES, SEASON_PICTURES, type TreePicture, WOOD_TONE } from './treePictures';
 
 type Point = readonly [number, number];
@@ -81,7 +81,8 @@ describe('the seasons’ own pictures (#361)', () => {
       };
       const most = Math.max(...pictures.map((p) => dabs(p, 'summer')));
       for (const p of pictures) if (SEASON_PICTURES[season][p.style]) expect(dabs(p, season), `${p.style} ${p.variant}`).toBeLessThanOrEqual(most);
-      const total = (of: Season): number => pictures.reduce((n, p) => n + dabs(p, of), 0);
+      // Of what is drawn: the pictures of a plant that is out are not painted.
+      const total = (of: Season): number => pictures.reduce((n, p) => n + (isDrawn(p, of) ? dabs(p, of) : 0), 0);
       expect(total(season)).toBeLessThanOrEqual(total('summer'));
     }
   });

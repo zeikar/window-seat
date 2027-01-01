@@ -27,7 +27,7 @@ export interface SeasonUniforms {
   uGardenRow: IUniform<Color[]>;
 
   // The leaves (#361).
-  /** The paints of the trees that turn, by three stands, and of those in blossom, each with how far it takes the place of the hour's greens: 0 in summer. */
+  /** The paints of the trees that turn, by three stands, of those in blossom and of the evergreens among them, each with how far it takes the place of the hour's greens: 0 in summer, and where the season has none. */
   uLeafTurn: IUniform<Vector4[]>;
   /** How many of the wooded hills' stands have which (config.ts, SEASON_LEAVES). */
   uLeafStands: IUniform<Vector4>;
@@ -53,7 +53,7 @@ export function createSeasonUniforms(): SeasonUniforms {
     uGardenSoil: { value: new Color() },
     uGardenRow: colours(SUMMER_GROUND.gardenRow),
 
-    uLeafTurn: { value: Array.from({ length: 4 }, () => new Vector4()) },
+    uLeafTurn: { value: Array.from({ length: 5 }, () => new Vector4()) },
     uLeafStands: { value: new Vector4() },
     uPlantLeaves: colours(PLANTS.map((p) => PLANT_PAINT[p].leaves)),
     uPlantBlooms: colours(PLANTS.flatMap((p) => PLANT_PAINT[p].bloom)),
@@ -80,8 +80,9 @@ export function applySeason(look: Look, season: Season, colours: Readonly<Record
 
   const { leaves, plants, rainBlooms } = colours[season];
   u.uLeafTurn.value.forEach((turn, i) => {
-    if (!leaves) return void turn.set(0, 0, 0, 0);
-    paint.set(leaves[i]!);
+    const own = leaves?.[i];
+    if (own === undefined) return void turn.set(0, 0, 0, 0);
+    paint.set(own);
     turn.set(paint.r, paint.g, paint.b, 1);
   });
   u.uLeafStands.value.set(...SEASON_LEAVES[season].hills);

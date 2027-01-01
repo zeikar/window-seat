@@ -948,14 +948,14 @@ float treetopTexels() {
 }
 
 // The treetops of a row at a height in it (0 its foot, 1 its head): which picture stands there, which
-// way round and in what tone, by its number along the strip, of round, and the row's; and how far along its middle is, in pictures.
-vec4 treetops(float along, float round, float row, float up, float lod, out vec3 which) {
+// way round and in what tone, by its number along the strip, of round, and the row's.
+vec4 treetops(float along, float round, float row, float up, float lod, out vec2 which) {
   float u = along + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
   float cell = floor(u);
   vec2 h = fract(vec2(mod(cell, round), row) * vec2(0.1031, 0.1037));
   h += dot(h, h.yx + 33.33);
   h = fract((h.x + h.y) * h.yx);
-  which = vec3(h.x < 0.5 ? -1.0 : 1.0, h.y, cell + 0.5 - u);
+  which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
   vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
   vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
   return textureLod(uTrees, place.xy + place.zw * at, lod);
@@ -966,8 +966,8 @@ vec4 treetops(float along, float round, float row, float up, float lod, out vec3
 vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm, vec3 place, vec2 wide) {
   float row = floor(rows.y);
   float up = 1.0 - ROW_DOWN * (rows.y - row);
-  vec3 which;
-  vec3 other;
+  vec2 which;
+  vec2 other;
   vec4 t = treetops(rows.x, round, row + 1.0, up, lod, which);
   float before = smoothstep(0.3, 0.7, t.a);
   vec4 behind = t;
@@ -983,9 +983,10 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
   color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
   if (uLeafTurn[0].w > 0.0) {
-    // Each picture as one, by its middle, as a card is (vegetation/treeCards.ts).
-    vec3 turned = leafTurned(color, leafStand(place + vec3(which.z * wide.x, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
-    if (before < 1.0) turned = mix(leafTurned(color, leafStand(place + vec3(other.z * wide.x, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
+    // Each row by its middle, as a card is (vegetation/treeCards.ts); and along it a stand ends with a mass of leaves, or it would end where two pictures meet, in a line.
+    place.x += 0.4 * wide.x * n.x;
+    vec3 turned = leafTurned(color, leafStand(place + vec3(0.0, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
+    if (before < 1.0) turned = mix(leafTurned(color, leafStand(place + vec3(0.0, (0.5 - up + ROW_DOWN) * wide.y, 0.0))), turned, before); // palette-guard: not a colour
     color = turned;
   }
   return color * mix(uTones[0], uTones[1], mix(other.y, which.y, before));

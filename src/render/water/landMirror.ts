@@ -7,6 +7,7 @@ import type { Tree } from '../../world/forests';
 import type { ChunkDescription } from '../../world/generate';
 import { ridgeHeight } from '../../world/generate';
 import type { Look } from '../toon';
+import { LEAF_GLSL, STRIP_M } from '../vegetation/leafStands';
 
 // The land in the paddies' water (#302): the woods, the hills behind them and the trees out in the fields
 // stand upside down in it. No second rendering: what stands on the far side of still water is mirrored
@@ -226,6 +227,8 @@ export interface LandMirrorUniforms {
   uLandTones: IUniform<Color[]>;
   /** Where the eye is along the line (m), within the round of the crowns' pattern. */
   uLandAt: IUniform<number>;
+  /** And within a far chunk's strip, over which the season's stands come round (vegetation/leafStands.ts). */
+  uLandStrip: IUniform<number>;
   /** A grove's gate, and how much of the sun stands clear of the grove ({@link LandMirror}); the paint of a gate, one of stone's, and its lanterns' light. */
   uLandGate: IUniform<Vector4>;
   uLandOpen: IUniform<number>;
@@ -237,7 +240,7 @@ export interface LandMirrorUniforms {
 const PATTERN_M = 2000;
 
 export function landMirrorUniforms(look: Look): LandMirrorUniforms {
-  const { uWoodGreens, uRidge, uRidgeSunward } = look.uniforms;
+  const { uWoodGreens, uRidge, uRidgeSunward, uLeafTurn, uLeafStands } = look.uniforms;
   const vectors = (n: number): Vector4[] => Array.from({ length: n / 4 }, () => new Vector4());
   return {
     uLandWoods: { value: vectors(WOOD_BEARINGS) },
@@ -245,6 +248,9 @@ export function landMirrorUniforms(look: Look): LandMirrorUniforms {
     // The look's own colours, which follow the hour.
     uLandTones: { value: [uWoodGreens.value[0]!, uWoodGreens.value[1]!, uWoodGreens.value[2]!, uRidgeSunward.value[0]!, uRidge.value[2]!, uRidgeSunward.value[2]!] },
     uLandAt: { value: 0 },
+    uLandStrip: { value: 0 },
+    uLeafTurn,
+    uLeafStands,
     uLandGate: { value: new Vector4() },
     uLandOpen: { value: 1 },
     uLandGateTones: { value: [new Color(VILLAGE.vermilion), new Color(VILLAGE.fieldStone[1]), new Color(VILLAGE.windowLit[1])] },
@@ -263,6 +269,7 @@ export function writeLandMirror(uniforms: Record<string, IUniform>, land: LandMi
   put(land.woods, uniforms.uLandWoods!.value as Vector4[]);
   put(land.hills, uniforms.uLandHills!.value as Vector4[]);
   uniforms.uLandAt!.value = distance % PATTERN_M;
+  uniforms.uLandStrip!.value = distance % STRIP_M;
   (uniforms.uLandGate!.value as Vector4).copy(land.gate);
   uniforms.uLandOpen!.value = land.open;
 }
@@ -276,10 +283,12 @@ const turns = (m: number): string => f((2 * Math.PI * Math.round(PATTERN_M / m))
  * `wave` (its slope) breaks the outlines; `clear` (0-1): how far the picture holds together.
  */
 export const LAND_MIRROR_GLSL = /* glsl */ `
+${LEAF_GLSL}
 uniform vec4 uLandWoods[${WOOD_BEARINGS / 4}];
 uniform vec4 uLandHills[${HILL_BEARINGS / 4}];
 uniform vec3 uLandTones[6];
 uniform float uLandAt;
+uniform float uLandStrip;
 uniform vec4 uLandGate;
 uniform float uLandOpen;
 uniform vec3 uLandGateTones[3];
@@ -318,6 +327,8 @@ vec3 landInWater(vec3 sky, float way, float fall, float wave, float sunward, flo
     float light = smoothstep(0.55, 0.95, up + 0.25 * (crowns - 0.9) + ${f(LAND_IN_WATER.strokes)} * wave);
     vec3 wood = mix(uLandTones[0], uLandTones[1], smoothstep(0.15, 0.7, up));
     wood = mix(wood, uLandTones[2], 0.5 * light);
+    // In the leaves the nearest hill has there (#361): by the place along its strip, and as far up it as this is.
+    if (uLeafTurn[0].w > 0.0) wood = leafTurned(wood, leafStand(vec3(uLandStrip ${TRAVEL_SCREEN_X < 0 ? '-' : '+'} way * ${f(RIDGE_LAYERS[0]!.depth)}, up * woods * ${f(RIDGE_LAYERS[0]!.depth / LAND_IN_WATER.stretch)}, 0.0)));
     wood = mix(wood, mix(uLandTones[3], sky, 0.2), sunward * ${f(LAND_IN_WATER.sunward)});
     landThere = smoothstep(-soft, soft, edge) * mix(${f(LAND_IN_WATER.far)}, 1.0, clear);
     color = mix(color, mix(wood, sky, ${f(LAND_IN_WATER.woodsHaze)}), landThere);

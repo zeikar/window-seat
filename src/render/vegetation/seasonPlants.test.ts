@@ -1,6 +1,6 @@
 import { type BufferAttribute, DataArrayTexture, type InstancedMesh, Texture } from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, FAR_CHUNK_SPAN, MAX_TREE_CARDS, SEASON_LEAVES } from '../../config';
+import { CHUNK_LENGTH, FAR_CHUNK_SPAN, LEAF_STANDS, MAX_TREE_CARDS, SEASON_LEAVES } from '../../config';
 import { GOLDEN_HOUR, SEASON_COLOURS } from '../../palette';
 import { SEASONS, type Season } from '../../sim/season';
 
@@ -11,9 +11,9 @@ import { forestLayer, pictureNeeds, ridgeCrownLayer, setTreeQuality, treePainter
 import { PRESETS, type QualityPreset } from '../quality';
 import { applySeason } from '../seasonLook';
 import { createLook, type Look } from '../toon';
-import { BLOSSOM, LEAF_SHARE, leafStand } from './leafStands';
+import { BLOSSOM, EVERGREEN, LEAF_SHARE, leafStand } from './leafStands';
 import { PLANTS } from './plants';
-import { nameOf, SEASON_PLANTS, type SeasonPlants, seasonTrees, type SeasonTree, type Standing } from './seasonPlants';
+import { nameOf, SEASON_PLANTS, type SeasonPlants, seasonTrees, type SeasonTree, type Standing, woodLeaf } from './seasonPlants';
 import { isDrawn, pickTree, type TreePick, treePictures } from './treeCards';
 import { layOut, outlineOf, OUTLINES, SEASON_PICTURES, type TreeStyle } from './treePictures';
 
@@ -24,7 +24,7 @@ const all = (s: Standing): SeasonTree[] => [...s.vergePlants, ...s.wayside, ...s
 /** A season of everything a row can have: what stands left out, a style with a tree kept for the cherries, a grass gone dry, and something in the sunflower's place. */
 const TRIAL: SeasonPlants = {
   out: new Set(['hydrangea', 'corn', 'himawari', 'ajisai'] as const),
-  leaves: { susuki: 3, oak: 2 },
+  leaves: { susuki: 3, oak: 2, himawari: 3 },
   kept: { round: 1, wide: 0 },
   blossoms: (t) => !t.card && t.kind === 'broadleaf' && Math.round(t.x * 10) % 4 === 0,
   more: (chunk) => [{ kind: 'bush', crop: 'himawari', x: 50, lateral: 30 + (chunk.index % 5), height: 1.6, crown: 0.6, rotation: 0 }],
@@ -52,7 +52,7 @@ describe('what stands in a season (#361)', () => {
 
   it('turns no conifer, bamboo, palm, camphor, hedge or small plant, and of the others the shares it is given', () => {
     SEASON_PLANTS.autumn = {};
-    const count = [0, 0, 0, 0, 0];
+    const count = [0, 0, 0, 0, 0, 0];
     for (const chunk of SAMPLE) for (const t of all(seasonTrees(chunk, 'autumn'))) {
       if (t.kind === 'cedar' || t.kind === 'bamboo' || t.pine || t.verge || t.crop || t.hedge || t.card === 'palm' || t.card === 'bough' || t.card === 'boughShade') expect(t.leaf ?? 0, nameOf(t)).toBe(0);
       else if (!chunk.middle.hillTrees.some((h) => h.x === t.x && h.lateral === t.lateral)) count[t.leaf ?? 0]!++;
@@ -60,6 +60,19 @@ describe('what stands in a season (#361)', () => {
     const total = count.reduce((a, b) => a + b);
     SEASON_LEAVES.autumn.woods.forEach((share, i) => expect(Math.abs(count[i + 1]! / total - share), `${i + 1}`).toBeLessThan(0.12));
     expect(count[BLOSSOM]).toBe(0);
+  });
+
+  it('turns nothing where no stand has a leaf, and a wood by the line in stands a window shows several of', () => {
+    for (const season of ['summer', 'winter'] as const) for (let x = 0; x < 2000; x += 7) expect(woodLeaf(7, x, 20, season)).toBe(0);
+    const leaves = [10, 20, 30, 40].flatMap((lateral) => Array.from({ length: 4000 }, (_, i) => woodLeaf(7, 4 * i, lateral, 'autumn')));
+    expect(leaves).toContain(EVERGREEN);
+    // Thirty metres of it have a few leaves, and next to most trees stands one in the same.
+    const windows = Array.from({ length: 500 }, (_, i) => new Set(leaves.slice(8 * i, 8 * i + 8)).size);
+    // (With stands as large as a hill's 0.58 of them would, and 2.5 leaves; with no strays 0.65, and 2.45.)
+    expect(windows.reduce((a, b) => a + b) / windows.length).toBeGreaterThan(2.7);
+    const alike = leaves.filter((leaf, i) => leaf === leaves[i + 1]).length / leaves.length;
+    expect(alike).toBeGreaterThan(0.42);
+    expect(alike).toBeLessThan(0.53);
   });
 
   it('turns a tunnel hill’s trees by their place on it, whichever chunk they are in, as its slope is', () => {
@@ -73,7 +86,7 @@ describe('what stands in a season (#361)', () => {
       const from = chunk.start + hill.x0;
       const key = `${chunk.seed} ${hill.id} ${from.toFixed(3)}`;
       hills.set(key, (hills.get(key) ?? new Set()).add(chunk.index));
-      if (t.kind === 'broadleaf' || t.kind === 'bush') expect(t.leaf ?? 0).toBe(leafStand(chunk.start + t.x - from, (t.ground ?? 0) + t.height / 2, 0, SEASON_LEAVES.autumn.hills));
+      if (t.kind === 'broadleaf' || t.kind === 'bush') expect(t.leaf ?? 0).toBe(leafStand(LEAF_STANDS.near * (chunk.start + t.x - from), LEAF_STANDS.near * ((t.ground ?? 0) + t.height / 2), 0, SEASON_LEAVES.autumn.hills));
     }
     expect([...hills.values()].some((chunks) => chunks.size > 1)).toBe(true);
   });
@@ -82,7 +95,7 @@ describe('what stands in a season (#361)', () => {
     trial();
     const chunk = SAMPLE.find((c) => c.middle.yardPlants.some((t) => t.crop === 'corn') && c.near.vergePlants.length + c.near.wayside.length > 0)!;
     const standing = seasonTrees(chunk, 'autumn');
-    expect(all(standing).filter((t) => TRIAL.out!.has(nameOf(t)))).toEqual(TRIAL.more!(chunk));
+    expect(all(standing).filter((t) => TRIAL.out!.has(nameOf(t)))).toEqual(TRIAL.more!(chunk).map((t) => ({ ...t, leaf: 3 })));
     expect(all(standing).length).toBeLessThan(all(seasonTrees(chunk, 'summer')).length);
     expect(seasonTrees(chunk, 'autumn')).toBe(standing);
     seasonTrees(chunk, 'spring');
@@ -134,6 +147,20 @@ describe('the pictures of what stands in a season (#361)', () => {
     expect(painter.pictures.filter((_, i) => !drawn[i]).map((p) => p.style).filter((s, i, a) => a.indexOf(s) === i).sort()).toEqual(['ajisai', 'corn', 'hydrangea'] satisfies TreeStyle[]);
     painter.pictures.forEach((_, i) => expect(painter.isPainted(i)).toBe(!drawn[i]));
     for (const chunk of SAMPLE) pictureNeeds([chunk], chunk.start - 500, painter, null, new Float64Array(painter.pictures.length), 'autumn').forEach((need, i) => drawn[i] || expect(need).toBe(Infinity));
+  });
+
+  it('are all to paint again after a turn, over an atlas cleared whole', () => {
+    trial();
+    const look = createLook(GOLDEN_HOUR);
+    setTreeQuality(look, 'low');
+    const painter = treePainter(look);
+    // As if all had been painted: there is no GPU here to do it.
+    const inside = painter as unknown as { painted: boolean[]; cleared: boolean };
+    inside.painted.fill(true);
+    inside.cleared = true;
+    painter.turn('autumn', (p) => isDrawn(p, 'autumn'));
+    expect(painter.pictures.map((_, i) => painter.isPainted(i))).toEqual(painter.pictures.map((p) => !isDrawn(p, 'autumn')));
+    expect(inside.cleared).toBe(false);
   });
 
   it('have their paints by the names of the small plants', () => {
@@ -201,7 +228,7 @@ describe('the slots from season to season (#361)', () => {
     const made = world(look);
     made.put('autumn');
     const { width, height } = painter.size;
-    const shown = [0, 0, 0, 0, 0];
+    const shown = [0, 0, 0, 0, 0, 0];
     for (const { name, cards } of made.holds()) for (let o = 0; name !== 'trees-ridge' && o < cards.length; o += 16) {
       const leaf = Math.round((cards[o + 11]! % 1) / LEAF_SHARE);
       const p = painter.pictures.find((q) => Math.abs(q.x - width * cards[o + 12]!) < 2 && Math.abs(q.y - height * cards[o + 13]!) < 2)!;
@@ -229,6 +256,34 @@ describe('the slots from season to season (#361)', () => {
     };
     expect(inFlower('summer')).toBeGreaterThan(0);
     expect(inFlower('autumn')).toBe(0);
+  });
+
+  it('turn a far village’s trees in the near ones’ greens, and its dark ones with the cedars; those in the ridges’ greens keep a slope there', () => {
+    trial();
+    const look = createLook(GOLDEN_HOUR);
+    setTreeQuality(look, 'low');
+    const crowns = ridgeCrownLayer.setup({ look, textures } as unknown as LayerContext).create();
+    /** What the cards of each greens hold for their leaves: near, dark, and a ridge's. */
+    const held = (season: Season): number[][] => {
+      treePainter(look).turn(season, () => true);
+      const all: number[][] = [[], [], []];
+      for (let i = 0; i < 12; i++) {
+        crowns.build(farChunk(i));
+        const { count, instanceMatrix: { array } } = crowns.object as InstancedMesh;
+        for (let k = 0; k < count; k++) if (array[16 * k + 7]! >= 0) all[Math.min(array[16 * k + 7]!, 2)]!.push(array[16 * k + 11]!);
+      }
+      return all;
+    };
+    const [summer, autumn] = [held('summer'), held('autumn')];
+    expect(autumn[0]!.length).toBeGreaterThan(0);
+    expect(autumn[0]!.every((leaf) => leaf > 0)).toBe(true);
+    expect(summer[0]!.every((leaf) => leaf === 0)).toBe(true);
+    expect(autumn[1]!.length).toBeGreaterThan(0);
+    expect(new Set(autumn[1])).toEqual(new Set([0]));
+    SEASON_PLANTS.autumn = { ...TRIAL, leaves: { cedar: EVERGREEN } };
+    expect(new Set(held('autumn')[1])).toEqual(new Set([EVERGREEN * LEAF_SHARE]));
+    expect(held('summer')).toEqual(summer);
+    expect(autumn[2]).toEqual(summer[2]);
   });
 
   it('hold in a season what a world made in it holds', () => {

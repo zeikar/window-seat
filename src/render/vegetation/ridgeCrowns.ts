@@ -109,8 +109,10 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       out[o + 15] = ((1 - low) * p.h) / size.height;
       bounds.expandByPoint(corner.set(x - height, y, z)).expandByPoint(corner.set(x + height, y + height, z));
     };
-    // The trees in the near ones' greens turn as those do (the ridges' own by their place, in the shader): their outline is 0, for it is the quad.
-    const leaf = (greens: number, x: number, lateral: number): number => (greens === GREENS.near ? woodLeaf(far.seed, x, lateral, season) * LEAF_SHARE : 0);
+    // The trees in the near ones' greens turn as those do, and the dark ones have the leaf the season gives its cedars: their outline is 0, for it is
+    // the quad. The ridges' own, and a village's in their greens, turn by their place, in the shader: this number is the slope's there.
+    const cedar = season === 'summer' ? 0 : (SEASON_PLANTS[season].leaves?.cedar ?? 0);
+    const leaf = (greens: number, x: number, lateral: number): number => (greens === GREENS.near ? woodLeaf(far.seed, x, lateral, season) : greens === GREENS.dark ? cedar : 0) * LEAF_SHARE;
     // A bay's headland stands before the ridges, its woods in the near trees' own greens (world/bay.ts). Low has fewer cards of them, and larger.
     const bay = bayIn(far.seed, origin, origin + far.length);
     if (bay) {

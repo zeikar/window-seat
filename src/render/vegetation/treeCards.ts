@@ -466,7 +466,7 @@ void main() {
   // The mixed wood's wall holds four crowns side by side (mixedPictures.ts) and the shrubs at their feet: each turns as one, its edge going by the sprays of its leaves.
   if (vHeight.z < 0.0) {
     vec2 at = (vUv - vWithin.xy) / (vWithin.zw - vWithin.xy);
-    color = leafTurned(color, leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), -vHeight.z))));
+    color = leafTurned(color, leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), round(-vHeight.z)))));
   }
   float wood = 1.0 - smoothstep(0.0, 0.05, paint - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)}));
   bool inside = vKey.w > 0.0 && vKey.w < INSIDE_FOOT;

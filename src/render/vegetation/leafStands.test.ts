@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHUNK_LENGTH, FAR_CHUNK_SPAN, LEAF_STANDS, RIDGE_LAYERS, SEASON_LEAVES } from '../../config';
-import { BLOSSOM, LEAF_GLSL, type Leaf, leafStand } from './leafStands';
+import { BLOSSOM, EVERGREEN, LEAF_GLSL, type Leaf, leafStand } from './leafStands';
 
 const STRIP_M = CHUNK_LENGTH * FAR_CHUNK_SPAN;
 const SHARES = [0.14, 0.24, 0.24, 0.07] as const;
@@ -18,7 +18,7 @@ describe('the stands the woods turn in (#361)', () => {
   });
 
   it('turn nothing in summer', () => {
-    expect(hill(NEARER, SEASON_LEAVES.summer.hills).flat().every((leaf) => leaf === 0)).toBe(true);
+    expect(hill(NEARER, SEASON_LEAVES.summer.hills).flat().every((leaf) => leaf === EVERGREEN)).toBe(true);
   });
 
   it('are many crowns wide, and run on over a far chunk’s edge', () => {
@@ -36,7 +36,7 @@ describe('the stands the woods turn in (#361)', () => {
 
   it('ask nothing of the shader that the twin has not', () => {
     // The same terms, by the numbers in them: to change one is to change both.
-    for (const term of ['0.1031', '0.1037', '33.33', '37.0 * round', '53.0 * round', '23.0 * round', '11.0 * round', '0.37 * at.y', '+ 64.0', '+ 31.0', '+ 7.0']) {
+    for (const term of ['uint(c.x) * 374761393u', 'uint(c.y) * 668265263u', 'h >> 13', '* 1274126177u', 'h >> 16', '>> 8', '37.0 * round', '53.0 * round', '23.0 * round', '11.0 * round', '0.37 * at.y', '71.0 * round', '0.25 * sin(1.3 * at.y)', '0.12 * sin(1.3 * at.y)', '+ 64.0', '+ 31.0', '+ 7.0']) {
       expect(LEAF_GLSL.replace('? 64.0', '+ 64.0'), term).toContain(term);
     }
     expect(LEAF_GLSL).toContain(String(1 / LEAF_STANDS.upM));

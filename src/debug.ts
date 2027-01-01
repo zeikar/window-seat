@@ -21,6 +21,7 @@ import {
 import { CAMERA_ACROSS_AISLE, CAMERA_FAR_M, INTERIOR_LIGHT_DIRECTION, MAX_DT_S, MEASURE_FLAG } from './config';
 import { ALBEDO, CARRIAGE, NEUTRAL_ALBEDO } from './palette';
 import { treePainter } from './render/forests';
+import { ATLAS_LEVELS } from './render/vegetation/treePictures';
 import type { Hour } from './render/hours';
 import { bakeCount, bakeTimes, type BakedTextures, type BakeTimes } from './render/bake';
 import type { Carriage } from './render/Carriage';
@@ -379,7 +380,7 @@ export interface DebugHandle {
    * differs, an equal one is a hash collision. For equality checks, not a cryptographic hash.
    */
   frameDigest(): { width: number; height: number; digest: string };
-  /** The size of the trees' atlas, and a digest of all its texels at their full size. */
+  /** The size of the trees' atlas, and a digest of all its texels, those of the levels drawn from besides. */
   treesDigest(): string;
   /**
    * Paint at once the trees' pictures still to come, a few a frame over the ride's first ones (render/forests.ts):
@@ -970,13 +971,18 @@ export function installDebugHandle(
     },
     treesDigest() {
       const atlas = treePainter(look).texture.value!.renderTarget as WebGLRenderTarget;
-      const data = new Uint8Array(atlas.width * atlas.height * 4);
-      // Its levels are painted one by one, each with a framebuffer of its own.
-      engine.renderer.setRenderTarget(atlas, 0, 0);
       const gl = engine.renderer.getContext();
-      gl.readPixels(0, 0, atlas.width, atlas.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      let digests = '';
+      for (let level = 0; level < ATLAS_LEVELS; level++) {
+        const [w, h] = [atlas.width >> level, atlas.height >> level];
+        const data = new Uint8Array(w * h * 4);
+        // They are painted one by one, each with a framebuffer of its own.
+        engine.renderer.setRenderTarget(atlas, 0, level);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        digests += ` ${digestOf(data)}`;
+      }
       engine.renderer.setRenderTarget(null);
-      return `${atlas.width}x${atlas.height} ${digestOf(data)}`;
+      return `${atlas.width}x${atlas.height}${digests}`;
     },
     frameDigest() {
       engine.renderFrame();
