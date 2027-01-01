@@ -1,11 +1,12 @@
-import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { BackSide, Group, InstancedBufferGeometry, PerspectiveCamera, Vector3, type InstancedBufferAttribute, type Mesh, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, SUN_DISC_RADIUS_DEG } from '../config';
+import { CAMERA_FAR_M, CLOUD_DISTANCE_M, CLOUD_HAZE, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_HAZE, RIDGE_LAYERS, SKY_RADIUS_M, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, STREAK_SUN_FADE_DEG, SUN_DISC_RADIUS_DEG } from '../config';
 import { GOLDEN_HOUR } from '../palette';
 import { getBakedTextures } from './bake';
-import { CloudField } from './cloudField';
+import { CloudField, SKY_LANES } from './cloudField';
+import { CLOUD_COLUMNS, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, STREAK_STRETCH } from './cloudPaint';
 import { Sky } from './Sky';
-import { createLook } from './toon';
+import { applyPalette, createLook } from './toon';
 
 const DEG = Math.PI / 180;
 
@@ -113,7 +114,7 @@ describe('Sky', () => {
     const sky = new Sky(look, textures);
     sky.update(0, new PerspectiveCamera(), 0);
     const round = sky.object.children.find((o) => o.name === 'clouds-round') as Mesh<InstancedBufferGeometry>;
-    expect(round.geometry.instanceCount).toBe(new CloudField(1).count);
+    expect(round.geometry.instanceCount).toBe(new CloudField(1).common);
     expect(round.material).toBe(sky.clouds.material);
     const drawn: boolean[][] = [];
     const renderer = { render: () => drawn.push([sky.clouds.visible, round.visible]) } as unknown as WebGLRenderer;
@@ -127,6 +128,61 @@ describe('Sky', () => {
     expect(freed).toEqual([round.geometry]);
     for (const name of Object.keys(round.geometry.attributes)) expect(round.geometry.getAttribute(name), name).not.toBe(sky.clouds.geometry.getAttribute(name));
     expect(round.geometry.index === null || round.geometry.index !== sky.clouds.geometry.index).toBe(true);
+  });
+
+  it('has of heaps and high streaks what the hour has: none of a season’s streaks in summer, and what comes is sent to the GPU as it comes (#363)', () => {
+    const own = createLook(GOLDEN_HOUR);
+    const sky = new Sky(own, textures);
+    const camera = new PerspectiveCamera(50, 16 / 9);
+    const round = sky.object.children.find((o) => o.name === 'clouds-round') as Mesh<InstancedBufferGeometry>;
+    const { common, count } = new CloudField(1);
+    const sent = (): number => (round.geometry.getAttribute('aPlace') as InstancedBufferAttribute).version;
+    const kinds = (): Set<string> => new Set(sky.billboards().map((c) => c.kind));
+    const all = { ...GOLDEN_HOUR, cloudHeaps: 0, cloudStreaks: 0.5, cloudLift: 2, cloudSoft: 0.4, cloudSlant: 0.1 };
+    sky.update(0, camera, 0);
+    expect(round.geometry.instanceCount).toBe(common);
+    expect(kinds()).toEqual(new Set(['tower', 'bank', 'wisp', 'streak']));
+    let last = sent();
+    // A season's light is made as it is put in force, before any frame of it: from its own clouds.
+    applyPalette(own, all);
+    sky.capture({ render: () => undefined } as unknown as WebGLRenderer, camera);
+    expect(round.geometry.instanceCount).toBe(count);
+    expect(sent()).toBeGreaterThan(last);
+    applyPalette(own, GOLDEN_HOUR);
+    sky.update(0, camera, 0);
+    last = sent();
+    for (const [hour, instances, here] of [[all, count, ['streak', 'wisp']], [GOLDEN_HOUR, common, ['bank', 'streak', 'tower', 'wisp']]] as const) {
+      applyPalette(own, hour);
+      expect([own.uniforms.uCloudHeaps.value, own.uniforms.uCloudWisps.value, ...own.uniforms.uCloudStreaks.value]).toEqual([hour.cloudHeaps, hour.cloudWisps, hour.cloudStreaks, hour.cloudLift, hour.cloudSoft, hour.cloudSlant]);
+      sky.update(0, camera, 0);
+      expect(round.geometry.instanceCount).toBe(instances);
+      expect([...kinds()].sort()).toEqual(here);
+      expect(sent()).toBeGreaterThan(last);
+      last = sent();
+      // Nothing of it is written again while it stays.
+      sky.update(0, camera, 0);
+      expect(sent()).toBe(last);
+    }
+  });
+
+  it('has the clouds all round, for the light and the glass, go by the season in the shader as the field has those in view (#363)', () => {
+    const { vertexShader } = new Sky(look, textures).clouds.material;
+    // The pool holds a heap and a streak whether or not the season has any: neither is drawn of what it has none.
+    expect(vertexShader).toMatch(/if \(\(soft < 0\.5 && uCloudHeaps <= 0\.0\) \|\| \(streaks && uCloudStreaks\.x <= aLook\.x\)\) \{\s*gl_Position = vec4\(2\.0\);\s*return;/);
+    expect(vertexShader).toContain(`bool streaks = aPlace.w > ${SKY_LANES.length - STREAK_LANES.length - 0.5};`);
+    // All that is thin lies higher, a streak rises (cloudField.ts, slantOf), and one comes as the water has it (thinThere).
+    expect(vertexShader).toContain('if (soft > 0.5 && !rain) up += uCloudStreaks.y;');
+    expect(vertexShader).toContain(`up += uCloudStreaks.w * (1.0 + ${STREAK_FAN} * sin(7.0 * aPlace.x)) * (at.x - 0.5) * size.x;`);
+    expect(vertexShader).toContain(`smoothstep(aLook.x, aLook.x + ${STREAK_COMES_OVER}, uCloudStreaks.x)`);
+    // The largest have so few corners that one of them might pass the sun or the moon by: where it is nearest there is nothing of it left.
+    const widest = Math.max(...STREAK_LANES.map((lane) => lane.scale[1])) * STREAK_STRETCH * Math.max(...CLOUD_TILES.filter((t) => t.kind === 'streak').map((t) => t.width / CLOUD_TEXELS_PER_DEG));
+    const tallest = (widest / STREAK_STRETCH) * (8 / 21);
+    expect(Math.hypot(widest / CLOUD_COLUMNS / 2, tallest / 3 / 2)).toBeLessThan(STREAK_SUN_FADE_DEG[1]);
+    expect(vertexShader).toMatch(/uCloudStreaks\.x\) \* \(1\.0 - smoothstep\([\d.]+, [\d.]+, toSun\) \* uDiscOut\);/);
+
+    // And low over the hills the air takes less of a streak than of the rest.
+    const { fragmentShader } = new Sky(look, textures).clouds.material;
+    expect(fragmentShader).toContain(`max((streaks ? ${CLOUD_HAZE.streaks} : ${CLOUD_HAZE.most}) *`);
   });
 
   it('is captured under the scene’s lights, for the scene’s own programs, and draws no shadow map', () => {

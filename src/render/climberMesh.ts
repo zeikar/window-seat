@@ -76,10 +76,14 @@ const POTS: readonly (readonly [x: number, r: number, h: number, body: Swatch, r
 const SALT = 0x90a5;
 const rngOf = (p: StationProp, n: number): Random => createRandom(hash(p.segment >>> 0, SALT + n));
 
+/** Whether something climbs from the largest: a summer's plant, whose canes are taken in with it. */
+const climberOf = (w: TrimWriter, p: StationProp): boolean => p.style.climber && w.planted === 'summers';
+
 /** The pots, and the canes there are for what climbs: what an outline goes round. */
 export function potsFrame(w: TrimWriter, p: StationProp): void {
   const m = (p.x0 + p.x1) / 2;
-  const { side, climber, make } = p.style;
+  const { side, make } = p.style;
+  const climber = climberOf(w, p);
   for (const [x, r, h, body, rim] of POTS) pot(w, m + side * x, p.lateral0 + 0.18, p.bottom, r, h, body, rim);
   if (!climber || !(make in STATION_POTS) || STATION_POTS[make as keyof typeof STATION_POTS].up !== 'canes') return;
   const [y0, y1, l] = [p.bottom + 0.2, p.top + 0.02, p.lateral0 + 0.2];
@@ -94,7 +98,9 @@ export function potPlants(w: TrimWriter, p: StationProp): void {
   const { deck } = p.style;
   const shade = createRandom(hash(p.segment >>> 0, SALT + 3));
   for (const [x, r] of POTS) blot(w, deckOf(p.bottom, 0.0045), m + p.style.side * x + 0.03, p.lateral0 + 0.14, r * 1.25, r * 0.95, deck === 'slabs' ? 'damp' : deck === 'asphalt' ? 'asphaltPatch' : 'earthPatch', shade);
-  const { side, climber } = p.style;
+  if (w.planted === 'bare') return;
+  const { side } = p.style;
+  const climber = climberOf(w, p);
   const rng = rngOf(p, 1);
   const first = rng.int(0, 3);
   POTS.forEach(([x, r, h], i) => {

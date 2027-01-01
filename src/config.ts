@@ -614,6 +614,25 @@ export const RAIN_LANES: readonly RainLane[] = [
   { kind: 'tower', pitchDeg: 36, jitterDeg: 10, share: 1, scale: [1, 1.5], footDeg: [9.5, 12], driftDegPerKm: 4, windDegPerMin: 2.4, haze: 0, opacity: 1, tone: [0.1, 0.35], comes: [0, 0.4], salt: 7 },
   { kind: 'wisp', pitchDeg: 24, jitterDeg: 8, share: 0.8, scale: [1.2, 2], footDeg: [4.5, 9], driftDegPerKm: 4.4, windDegPerMin: 3, haze: 0, opacity: 1, tone: [0.45, 0.75], comes: [0.2, 0.5], salt: 9 },
 ];
+
+/** One lane of the high streaks a season has in place of the heaps (#363; Palette.cloudStreaks). */
+export interface StreakLane extends CloudLane {
+  /** How many of them there are (Palette.cloudStreaks) as they come (0–1): each within its own moment, and over STREAK_COMES_OVER. */
+  readonly comes: readonly [number, number];
+}
+/** The same two painted streaks as above, at other sizes: broad veils, long strokes before them, and short ones lower down. All stand behind the rest of the sky's clouds. */
+export const STREAK_LANES: readonly StreakLane[] = [
+  { kind: 'streak', pitchDeg: 24, jitterDeg: 9, share: 1, scale: [1.5, 2.3], footDeg: [5, 17], driftDegPerKm: 1.5, windDegPerMin: 4, haze: 0, opacity: 0.8, comes: [0, 0.6], salt: 10 },
+  { kind: 'streak', pitchDeg: 18, jitterDeg: 7, share: 0.9, scale: [0.8, 1.4], footDeg: [4.5, 15], driftDegPerKm: 1.8, windDegPerMin: 5, haze: 0, opacity: 1, comes: [0, 0.6], salt: 11 },
+  { kind: 'streak', pitchDeg: 15, jitterDeg: 6, share: 0.8, scale: [0.4, 0.8], footDeg: [3, 9], driftDegPerKm: 2.2, windDegPerMin: 6, haze: 0, opacity: 0.9, comes: [0.1, 0.6], salt: 12 },
+];
+/** Over how much of that one comes, from none of it to all. */
+export const STREAK_COMES_OVER = 0.4;
+/** One fades round the sun or the moon as a wisp does (CLOUD_SUN_FADE_DEG), only from farther off: the largest have an edge but every 12 degrees to do it at, and one of those has always to be near enough. */
+export const STREAK_SUN_FADE_DEG = [22, 8] as const;
+/** How much one's slant differs from another's, as a share of it. */
+export const STREAK_FAN = 0.5;
+
 /** How much wider than it was painted a rain cloud lies: flat layers, not heaps. */
 export const RAIN_STRETCH = 1.8;
 /** Over how much of the closing a cloud comes, from none of it to all. */
@@ -637,8 +656,8 @@ export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
 export const CLOUD_ROSE = { share: 0.3, upDeg: [0.5, 5] } as const;
 export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;
 export const CLOUD_LIGHT_TOP = [0.72, 1.06] as const;
-/** The air low over the horizon: how much of a cloud it washes out at the horizon, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
-export const CLOUD_HAZE = { most: 0.72, topDeg: 8.5, tint: 0.4 } as const;
+/** The air low over the horizon: how much of a cloud it washes out at the horizon, and of a season's high streak, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
+export const CLOUD_HAZE = { most: 0.72, streaks: 0.3, topDeg: 8.5, tint: 0.4 } as const;
 
 // The air (#52; render/atmosphere/skyRadiance.ts): Earth's, in km and per km. The palette scales
 // the Rayleigh, Mie and ozone terms (palette.ts); these are the physical constants it scales. They

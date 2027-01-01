@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Mesh, PerspectiveCamera, Points, Raycaster, ShaderMaterial, Texture, Vector3, type BufferGeometry, type Material } from 'three';
+import { Group, InstancedMesh, Mesh, PerspectiveCamera, Points, Raycaster, ShaderMaterial, Texture, Vector3, type BufferAttribute, type BufferGeometry, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CAMERA_ACROSS_AISLE,
@@ -277,6 +277,38 @@ describe('the stations layer', () => {
 
     layer.build(chunkAt(a.start - 1000));
     for (const o of meshes) expect(o.visible, o.name).toBe(false);
+    layer.dispose();
+    factory.dispose();
+  });
+
+  it('has what grows by the season in force, built in it or put in it, and its boards not painted again (#363)', () => {
+    const canvases = surfaces();
+    const own = createLook(GOLDEN_HOUR);
+    const factory = createStationLayerKind({ surface: canvases.factory, fontReady: () => true }).setup({ look: own, textures } as never) as StationLayerFactory;
+    const layer = factory.create();
+    const chunk = stations(12).map((f) => chunkAt(f.stop)).find((c) => c.near.stations.some((p) => p.kind === 'pots' && p.style.climber))!;
+    const { geometry } = layer.object.children.find((o) => o.name === 'station-trim') as Mesh;
+    const writer = new TrimWriter(MAX_STATION_QUADS);
+    const held = (): number[] => Array.from((geometry.getAttribute('position').array as Float32Array).subarray(0, writer.count * 12));
+    layer.build(chunk);
+    const { bakes } = factory.boards;
+    for (const season of ['autumn', 'winter', 'summer'] as const) {
+      own.season = season;
+      const { version } = geometry.getAttribute('position') as BufferAttribute;
+      layer.renew!(chunk);
+      expect((geometry.getAttribute('position') as BufferAttribute).version).toBeGreaterThan(version);
+      const parts = writeStation(writer, chunk, season);
+      expect(held(), season).toEqual(Array.from(writer.position.subarray(0, writer.count * 12)));
+      const trim = layer.object.children.find((o) => o.name === 'station-trim') as Mesh;
+      (trim.onBeforeRender as () => void)();
+      expect(geometry.drawRange.count, season).toBe(writer.count * 6);
+      (layer.object.children.find((o) => o instanceof Mesh && o !== trim && o.name === '') as Mesh & { onBeforeRender: () => void }).onBeforeRender();
+      expect(geometry.drawRange.count, season).toBe(parts.outlined * 6);
+      // Built in that season it is the same.
+      layer.build(chunk);
+      expect(held(), season).toEqual(Array.from(writer.position.subarray(0, writer.count * 12)));
+    }
+    expect(factory.boards.bakes).toBe(bakes);
     layer.dispose();
     factory.dispose();
   });

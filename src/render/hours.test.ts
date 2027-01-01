@@ -13,7 +13,7 @@ import { Sky } from './Sky';
 import { applyPalette, createLook } from './toon';
 import { World } from './World';
 import { setGrassQuality } from './vegetation/grass';
-import { clearOf, closeOverInto, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf, seasonHours, type DayHours } from './hours';
+import { CLEAR_SKY, clearOf, closeOverInto, copyHour, createHour, createSkies, HOUR_FIELDS, hourShare, mixColour, mixHours, mixHoursInto, mixSkiesInto, rainyOf, seasonHours, type DayHours } from './hours';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -145,6 +145,14 @@ describe('the hour between two', () => {
       }
       expect(at(0)).toEqual(clear);
       expect(at(1)).toEqual(rainy);
+    }
+  });
+
+  it('keeps the clouds of the clear sky its own as it closes over: no heap of the closed one’s comes up in a season without them (#363)', () => {
+    const clear = { ...SUMMER_DAY, cloudHeaps: 0, cloudWisps: 0.5, cloudStreaks: 0.9, cloudLift: -1, cloudSoft: 0.3, cloudSlant: 0.2 };
+    for (const cover of [0, 0.2, 0.5, 0.9, 1]) {
+      const at = closeOverInto({ clear, rainy: RAINY_DAY }, cover, createHour(NIGHT));
+      for (const key of CLEAR_SKY) expect(at[key], `${key} at ${cover}`).toBe(clear[key]);
     }
   });
 

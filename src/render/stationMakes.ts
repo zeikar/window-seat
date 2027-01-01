@@ -10,6 +10,7 @@ import {
   WAGON,
 } from '../config';
 import { createRandom, hash } from '../sim/random';
+import type { Season } from '../sim/season';
 import type { FramePaint, StationLook } from '../world/stationLooks';
 import type { StationCarProp, StationProp } from '../world/stations';
 import { BRICK_CELL_M, bandCell, brickCell, flatCell, paintCell, plantCell, STATION_TILE_M, swatchCell, type AtlasCell, type PaintCell, type Swatch } from './stationAtlas';
@@ -599,6 +600,9 @@ function hedgeLeaves(w: TrimWriter, p: StationProp, start: number, length: numbe
   });
 }
 
+/** What grows at a station by the season (#363): summer's own, a plain border in its place and no morning glory, or nothing but the soil. A hedge stays. */
+export const PLANTED = { spring: 'plain', summer: 'summers', autumn: 'plain', winter: 'bare' } as const satisfies Readonly<Record<Season, string>>;
+
 /** Low leaves behind all that grows in a bed, the upper part of the hedge's picture in longer pieces: no gap between two clumps goes down to the soil. */
 function lowLeaves(w: TrimWriter, p: StationProp, start: number, length: number, soil: number, high: number): void {
   const { u0, u1, v0, v1 } = plantCell('hedge');
@@ -614,22 +618,22 @@ function lowLeaves(w: TrimWriter, p: StationProp, start: number, length: number,
   }
 }
 
-/** Clumps in a bed by turns nearer and farther, so that the round edge of one falls over the next: `step` apart where the window shows them at the stop, and up to `sparse` apart along the rest, which it only passes. */
-function moundOverMound(p: StationProp, start: number, seed: number, step: number, sparse: number, visit: Parameters<typeof eachStep>[5]): void {
+/** Clumps in a bed by turns nearer and farther, so that the round edge of one falls over the next: `step` apart where the window shows them at the stop, and up to `sparse` apart along the rest, which it only passes (null: none there). */
+function moundOverMound(p: StationProp, start: number, seed: number, step: number, sparse: number | null, visit: Parameters<typeof eachStep>[5]): void {
   const off = (x: number): number => Math.abs(x - p.stopX);
   eachStep(p, start, seed, step, DRAWN_WHOLE_M, (x, rng, near, k) => near && visit(x, rng, near, k));
   eachStep(p, start, seed, step * 1.25, STATION_BACKS.plantedM, (x, rng, near, k) => near && off(x) >= DRAWN_WHOLE_M && visit(x, rng, false, k));
-  eachStep(p, start, seed, sparse, STATION_BACKS.plantedM, (x, rng, near, k) => !near && visit(x + rng.range(-0.25, 0.25), rng, false, k));
+  if (sparse) eachStep(p, start, seed, sparse, STATION_BACKS.plantedM, (x, rng, near, k) => !near && visit(x + rng.range(-0.25, 0.25), rng, false, k));
 }
 
 /** What grows in the bed, in full where the window shows it, and sparser along the rest; and a hedge's leaves. */
 export function bedFlowers(w: TrimWriter, p: StationProp, start: number, length: number, seed: number): void {
   if (p.style.back === 'hedge') return hedgeLeaves(w, p, start, length, seed);
-  if (p.style.back !== 'brick') return;
+  if (p.style.back !== 'brick' || w.planted === 'bare') return;
   const soil = PLATFORM_HEIGHT_M + STATION_BACKS.brick.heightM - 0.08;
-  const room = p.top - soil;
+  const kind = w.planted === 'plain' ? 'mixed' : p.style.flowers;
+  const room = (kind === p.style.flowers ? p.top : PLATFORM_HEIGHT_M + STATION_BACKS.brick.plantsM[kind]) - soil;
   const inside = (x: number, half: number): boolean => x - half > p.x0 && x + half < p.x1;
-  const kind = p.style.flowers;
   lowLeaves(w, p, start, length, soil, kind === 'sunflowers' ? 0.26 : room * 0.38);
   if (kind === 'sunflowers') {
     eachStep(p, start, seed, 0.6, DRAWN_WHOLE_M, (at0, rng, close, k) => {
@@ -656,7 +660,9 @@ export function bedFlowers(w: TrimWriter, p: StationProp, start: number, length:
   }
   const hydrangeas = kind === 'hydrangeas';
   const half = hydrangeas ? 0.4 : 0.5;
-  moundOverMound(p, start, seed, hydrangeas ? 0.58 : 0.72, hydrangeas ? 1 : 2, (x, rng, near, k) => {
+  // Along the rest a sunflower bed has the low leaves alone: the few that stand there in summer are less of a mesh than its mounds.
+  const sparse = hydrangeas ? 1 : p.style.flowers === 'sunflowers' ? null : 2;
+  moundOverMound(p, start, seed, hydrangeas ? 0.58 : 0.72, sparse, (x, rng, near, k) => {
     if (!inside(x, half)) return;
     const violet = hydrangeas && rng.next() < 0.4;
     clumpAt(w, hydrangeas ? (violet ? 'hydrangeaViolet' : 'hydrangeaBlue') : 'border', {
