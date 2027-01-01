@@ -812,16 +812,18 @@ void main() {
   // Snow of winter (render/snow.ts, snowCover): a term of its own the mirrors leave out, no other season's.
   float white = 0.0;
   float hollow = 0.0;
+  #ifndef SURFACE_CABIN
   if (uSnow > 0.0 && uEnvSky > 0.5) {
     white = snowCover(turn, vWorld, vSnow, uMapped > 0.5, bend, hollow);
     if (vUv.x > 128.0 && vUv.x < 512.0) white = snowOpen(vWorld);
     if (uMapped > 0.5 && turn.y - abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y) > 0.3) white *= smoothstep(0.24, 0.32, texel.g) * step(1.1 * texel.r, texel.g);
-    if (vSnow < 0.5 && hollow <= 0.0) hollow = snowSlope(turn, linePlace(vWorld), vWorld.y + 1.0);
+    if (white > 0.0 && vSnow < 0.5 && hollow <= 0.0) hollow = snowSlope(turn, linePlace(vWorld), vWorld.y + 1.0);
     hollow *= white;
     base = mix(base, snowWhite(hollow), white);
     n = normalize(mix(n, turn, white));
     orm = mix(orm, vec3(1.0, 0.9, 0.0), white);
   }
+  #endif
   vec3 v = normalize(cameraPosition - vWorld);
   vec3 l = uSunDir;
   float nl = dot(n, l);
