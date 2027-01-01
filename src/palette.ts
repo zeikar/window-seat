@@ -242,7 +242,7 @@ export interface Palette {
   /** How much of the mirrored sky is that paint (0–1; the rest, on the presets that have it, the true reflection), and the least share of the water that mirrors at all. */
   readonly waterPaint: number;
   readonly waterMirror: number;
-  /** How much of the towers' own painting lies in it, over all that (0–1; render/water/cloudMirror.ts). */
+  /** How much of the towers' own painting lies in it, over all that, or of the thin clouds' where a season has no towers (0–1; render/water/cloudMirror.ts). */
   readonly waterCloud: number;
   /** The paint's share of what the paddies mirror (0–1), over the sky itself (render/water/waterShading.ts, stillMirror). */
   readonly paddyPaint: number;
@@ -320,8 +320,9 @@ export interface Palette {
   readonly cloudHeaps: number;
   readonly cloudWisps: number;
   /**
-   * The high streaks a season has in their place (config.ts, STREAK_LANES; none in summer): how many (0–1, one after another), how much higher
-   * than in their lanes they lie (deg), how soft they are (0: brushed, with an edge; 1: as veils), and how steeply they rise to the right (the rise over the run).
+   * The high streaks a season has in their place (config.ts, STREAK_LANES; none in summer): how many (0–1, one after another), how soft
+   * they are (0: brushed, with an edge; 1: as veils), and how steeply they rise to the right (the rise over the run). And how much higher than in
+   * their lanes all the thin clouds lie, the wisps and the torn ones too (deg; below 0: down over the hills).
    */
   readonly cloudStreaks: number;
   readonly cloudLift: number;

@@ -648,8 +648,8 @@ export const CLOUD_LIGHT_EDGE = [0.2, 0.3] as const;
 export const CLOUD_ROSE = { share: 0.3, upDeg: [0.5, 5] } as const;
 export const CLOUD_LIGHT_BODY = [0.42, 0.62] as const;
 export const CLOUD_LIGHT_TOP = [0.72, 1.06] as const;
-/** The air low over the horizon: how much of a cloud it washes out at the horizon, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
-export const CLOUD_HAZE = { most: 0.72, topDeg: 8.5, tint: 0.4 } as const;
+/** The air low over the horizon: how much of a cloud it washes out at the horizon, and of a season's high streak, up to which elevation (deg), and the palette's share of its colour (the rest is the sky behind). */
+export const CLOUD_HAZE = { most: 0.72, streaks: 0.3, topDeg: 8.5, tint: 0.4 } as const;
 
 // The air (#52; render/atmosphere/skyRadiance.ts): Earth's, in km and per km. The palette scales
 // the Rayleigh, Mie and ozone terms (palette.ts); these are the physical constants it scales. They

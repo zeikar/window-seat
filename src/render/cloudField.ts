@@ -1,4 +1,4 @@
-import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, STREAK_FAN, STREAK_LANES, TRAVEL_SCREEN_X, type CloudLane, type RainLane, type StreakLane } from '../config';
+import { CLOUD_FIRST_TOWER, CLOUD_FIRST_TOWER_ALONE, CLOUD_LANES, CLOUD_SUN_CLEARANCE_DEG, CLOUD_SUN_EASE_DEG, RAIN_LANES, RAIN_STRETCH, STREAK_COMES_OVER, STREAK_FAN, STREAK_LANES, TRAVEL_SCREEN_X, type CloudLane, type RainLane, type StreakLane } from '../config';
 import { hash01 } from '../sim/random';
 import { CLOUD_ATLAS_HEIGHT, CLOUD_ATLAS_WIDTH, CLOUD_TEXELS_PER_DEG, CLOUD_TILES, FIRST_STREAK, STREAK_STRETCH, type CloudTile } from './cloudPaint';
 
@@ -48,6 +48,9 @@ export function sunkFor(sun: number, away: number, half: number, top: number): n
 
 /** Whether a kind is thin and soft: it fades near the sun, and has no foot. */
 export const isSoft = (kind: CloudLane['kind']): boolean => kind === 'wisp' || kind === 'streak';
+
+/** How steeply the streak at a place of its lane (deg) rises to the right where they all slant by `slant`: each a little otherwise. The clouds' vertex shader does the same. */
+export const slantOf = (place: number, slant: number): number => slant * (1 + STREAK_FAN * Math.sin(7 * place));
 
 type SkyLane = CloudLane | RainLane | StreakLane;
 /** The sky's lanes: those of a clear sky, then those that close it over, and a season's high streaks last, so that where there are none nothing of them is drawn (render/Sky.ts). */
@@ -198,9 +201,14 @@ export class CloudField {
   /** Whether the heaps of a clear sky are there, and a season's high streaks (Palette.cloudHeaps, cloudStreaks). */
   heaps = true;
   streaks = false;
-  /** How much higher than their lanes the streaks lie (deg), and how steeply they slant (the rise over the run). */
+  /** How much higher than in their lanes the thin clouds lie (deg), how steeply the streaks slant (the rise over the run), and how soft a season's are. */
   lift = 0;
   slant = 0;
+  soft = 0;
+  /** How many of a season's there are, and how far the wisps are there, and the small torn ones (Palette.cloudStreaks, cloudWisps, cloudTorn): for the water, which mirrors them (render/water/cloudMirror.ts). */
+  many = 0;
+  wisps = 1;
+  torn = 1;
   /** Whether that sky is breaking open (#304): the gap (render/Sky.ts) is then drawn after all of them, in the lane {@link GAP_LANE}. */
   opening = false;
   /** Which instances the view's arrays hold. */
@@ -276,6 +284,20 @@ export class CloudField {
     return isRain(spec) ? this.closing : isSeasons(spec) ? this.streaks : this.heaps || !isHeap(spec);
   }
 
+  private liftOf(spec: SkyLane): number {
+    return isSoft(spec.kind) && !isRain(spec) ? this.lift : 0;
+  }
+
+  /** How much of the thin cloud in place `i` of the pool is there under a clear sky (0–1), as the clouds' vertex shader has it; 0 for a heap or a rain cloud. */
+  thinThere(i: number): number {
+    const { looks, places } = this;
+    const o = i * CLOUD_PLACE_SIZE;
+    const { spec } = this.lanes[places[o + 3]!]!;
+    if (!isSoft(spec.kind) || isRain(spec) || places[o + 2] === 0) return 0;
+    if (isSeasons(spec)) return looks[o + 1]! * smoothstep(looks[o]!, looks[o]! + STREAK_COMES_OVER, this.many);
+    return looks[o + 1]! * (spec.torn ? this.torn : spec.kind === 'wisp' ? this.wisps : 1);
+  }
+
   /**
    * Gather the clouds a camera sees into {@link view}: those any part of which may stand within
    * `half` degrees of the azimuth `heading` and between the elevations `low` and `high`. `rewritten` says the
@@ -291,9 +313,8 @@ export class CloudField {
       const wide = (tiles[o + 2]! * CLOUD_ATLAS_WIDTH * scale * this.lanes[places[o + 3]!]!.stretch) / CLOUD_TEXELS_PER_DEG;
       const tall = (tiles[o + 3]! * CLOUD_ATLAS_HEIGHT * scale) / CLOUD_TEXELS_PER_DEG;
       // One that slants reaches higher at one end and lower at the other.
-      const streak = looks[o + 2]! >= FIRST_STREAK;
-      const leans = streak ? (Math.abs(this.slant) * (1 + STREAK_FAN) * wide) / 2 : 0;
-      const bottom = places[o + 1]! - looks[o + 3]! * scale - leans + (streak ? this.lift : 0);
+      const leans = looks[o + 2]! >= FIRST_STREAK ? (Math.abs(this.slant) * (1 + STREAK_FAN) * wide) / 2 : 0;
+      const bottom = places[o + 1]! - looks[o + 3]! * scale - leans + this.liftOf(this.lanes[places[o + 3]!]!.spec);
       const seen = scale > 0 && bottom < high && bottom + tall + 2 * leans > low && Math.abs(turned(places[o]! + slid[places[o + 3]!]! - heading)) < half + wide / 2 ? 1 : 0;
       if (seen !== shown[i]) changed = true;
       shown[i] = seen;
@@ -335,7 +356,7 @@ export class CloudField {
         const tile = lane.tileAt(k);
         const azimuth = turned(lane.at(k) + lane.slid);
         const span = (tile.width / CLOUD_TEXELS_PER_DEG) * scale * lane.stretch;
-        const standing = lane.footAt(k) + (lane.spec.kind === 'streak' ? this.lift : 0);
+        const standing = lane.footAt(k) + this.liftOf(lane.spec);
         const height = (tile.height / CLOUD_TEXELS_PER_DEG) * scale;
         const top = standing - tile.foot * scale + height;
         const sunk = sun && !isSoft(lane.spec.kind) && !isRain(lane.spec) ? sunkFor(sun.elevation, Math.abs(turned(azimuth - sun.azimuth)), span / 2, top) : 0;
