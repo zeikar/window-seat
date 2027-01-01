@@ -473,7 +473,7 @@ export const STILL_WATER = { tilt: 0.4, paler: 0.6, stars: 0.8, clearM: [35, 130
  * high so near the water, for each metre the eye is over it: from up on a bank one sees as much more of the water.
  */
 export const LAND_IN_WATER = {
-  crownsM: 6, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067,
+  crownsM: 4, stretch: 1.4, crowns: 0.013, aside: 0.16, breaks: 0.12, strokes: 4, soft: [0.004, 0.02], far: 0.55, woodsHaze: 0.04, hillsHaze: 0.25, sunward: 0.6, grove: 0.06, gate: 0.067,
 } as const;
 /**
  * What a flooded paddy mirrors where the preset's reflection has the clouds in it (Medium and up),
@@ -571,6 +571,15 @@ export const LAND_FORM = { grass: 0.2, blades: 0.08, meadow: 0.5, soil: 0.35, fu
  * shadow band to full light.
  */
 export const RIDGE_FORM = { crest: 1.6, relief: [0.55, 0.58, 0.9, 0.9], dark: -0.5, lit: 0.9 } as const;
+
+/**
+ * The wooded hills' masses of light (#353): a back or a spur is lit at its head and goes dark down to `down` of its height,
+ * so each stands off the one behind it by a step. How far that leans the leaves to the light and out of it
+ * (`lean`), how dark and how light it makes their greens (`level`), from what height (`hillM`) a spur has a head of its own, and how far a slope towards the sun or away from it leans
+ * them (`slope`, for a rise of 1). Out of the light a wood is one quiet, bluer body: how much nearer its light and shade draw together (`calm`) and its greens to the ridge's own paint (`blue`).
+ * A card of crowns leans out of the light to its foot by `foot`, so that no edge shows where it ends on the slope.
+ */
+export const WOODED_FORM = { down: [0.02, 0.46], lean: 0.75, level: [0.62, 1.2], hillM: [6, 12], slope: 0.25, calm: 0.4, blue: 0.5, foot: 0.34 } as const;
 
 /**
  * The light inside the carriage (#66; render/light/cabin.ts), which its surfaces shade in:

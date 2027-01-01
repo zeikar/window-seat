@@ -1,9 +1,9 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { EDGE_LIGHT, HEDGE_CARDS, HILL_WOODS, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
-import { WET } from '../../materials';
+import { WET, WOODED_FORM } from '../../materials';
 import { BLOSSOM, RAIN_BLOOMS, VERGE, YARD_CROP } from '../../palette';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
 import type { VergePlant } from '../../world/verge';
@@ -197,6 +197,7 @@ void main() {
   // Foot, tone; width, height, mirror, kind (a verge plant's: below 0); bulge, its middle's height and half-height, outline; the picture's place.
   // A wood's flat card has, in the place of its middle: how high its dark reaches (m, 1 and up), and how much light the foot keeps;
   // and of a bulge: how far beyond it the shadow is read (m; 0: as any tree's).
+  // A wooded ridge's card has for its tone how far it is in the light as well (0 to 1.1), and with its outline, 0, its hill's slope there.
   // A mound (its middle under 0.5) has in their place how steeply its ground rises along the line, and how round it is below.
   vec4 a = instanceMatrix[0];
   vec4 b = instanceMatrix[1];
@@ -283,6 +284,7 @@ void main() {
     // quite behind the tree nor quite level) in the picture's own frame, and the air before it.
     int k = ridge > 0.5 ? 10 : (b.w > 0.5 ? 5 : 0);
     vec3 tone = mix(uTones[0], uTones[1], a.w);
+    if (ridge > 0.5) tone *= mix(${WOODED_FORM.level.map(f).join(', ')}, a.w);
     vWood[0] = uBark[0];
     vWood[1] = uBark[1];
     float thin = 0.0;
@@ -337,12 +339,17 @@ void main() {
     int layer = ridge > 0.5 ? int(b.w - 1.5) : 0;
     vec4 of = uRidges[layer];
     if (ridge > 0.5) {
+      // Out of the light bluer, and quieter.
+      float shade = 1.0 - min(a.w, 1.0);
+      of.zw += vec2(${f(WOODED_FORM.calm)}, ${f(WOODED_FORM.blue)}) * shade;
       g0 = ridgeWood(g0, uRidge[layer], of.w);
       g1 = ridgeWood(g1, uRidge[layer], of.w);
       g2 = ridgeWood(g2, uRidge[layer], of.w);
       g3 = ridgeWood(g3, uRidge[layer], of.w);
       g4 = ridgeWood(g4, uRidge[layer], of.w);
     }
+    // Far woods have no bark to show: what is a trunk's or a rim's is their darkest green.
+    if (ridge > 0.5) vWood[0] = vWood[1] = g0;
     vGreens[0] = vec4(g0, g4.r);
     vGreens[1] = vec4(g1, g4.g);
     vGreens[2] = vec4(g2, g4.b);
@@ -357,6 +364,8 @@ void main() {
     vAir = hazed[0];
     // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
     vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
+    // A wooded hill's masses, as its slope has them (render/worldMaterials.ts).
+    if (ridge > 0.5) vHeight.y = ${f(WOODED_FORM.lean)} * (a.w - 0.5) + ${f(-TRAVEL_SCREEN_X * WOODED_FORM.slope)} * c.w * uSunFlat.x - ${f(WOODED_FORM.foot)} * (1.0 - at.y);
     vHeight.x = up / (plant >= 0 ? 0.4 * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
     // How much higher its leaves end at a mound's sides than under its middle (m).
     vHeight.z = c.y < 0.5 ? c.z * b.y : 0.0;

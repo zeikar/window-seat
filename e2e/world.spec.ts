@@ -328,28 +328,28 @@ function luminance(p: Pixel): number {
 }
 
 /**
- * Fixed points on the four far ridge layers at the paddies view (seed 7, 500 m, 1280 × 720), in
- * two columns: each point the middle of a small box ({@link boxLuminance}) inside its layer, below
- * the crest's rim, nearest layer first; and the sky just above the farthest crest (with the clouds and the wires hidden, and the
+ * Fixed points on the four far ridge layers at a paddies view (seed 7, 690 m, 1280 × 720), in
+ * two groups: each point the middle of a small box ({@link boxLuminance}) inside its layer, on the
+ * nearer two where a wooded hill goes dark under its lit crest, nearest layer first; and the sky just above the farthest crest (with the clouds and the wires hidden, and the
  * crowns on the nearer two, which hide each ridge's slope and share its haze).
  */
 const RIDGE_COLUMNS: readonly { readonly sky: [number, number]; readonly layers: readonly [number, number][] }[] = [
   {
-    sky: [180 / 1280, 224 / 720],
+    sky: [340 / 1280, 226 / 720],
     layers: [
-      [180 / 1280, 284 / 720],
-      [180 / 1280, 274 / 720],
-      [180 / 1280, 256 / 720],
-      [180 / 1280, 240 / 720],
+      [100 / 1280, 285 / 720],
+      [320 / 1280, 271 / 720],
+      [340 / 1280, 251 / 720],
+      [340 / 1280, 238 / 720],
     ],
   },
   {
-    sky: [250 / 1280, 224 / 720],
+    sky: [400 / 1280, 226 / 720],
     layers: [
-      [250 / 1280, 285 / 720],
-      [250 / 1280, 276 / 720],
-      [250 / 1280, 257 / 720],
-      [250 / 1280, 239 / 720],
+      [580 / 1280, 286 / 720],
+      [355 / 1280, 271 / 720],
+      [400 / 1280, 251 / 720],
+      [400 / 1280, 238 / 720],
     ],
   },
 ];
@@ -372,7 +372,7 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
   page,
 }, testInfo) => {
   const problems = collectErrors(page);
-  await openAt720(page, '?seed=7&freeze=500');
+  await openAt720(page, '?seed=7&freeze=690');
   // The clear sky behind the farthest ridge, whatever cloud stands or wire hangs there.
   expect(
     await page.evaluate(() => {
@@ -403,25 +403,27 @@ test('the far ridges keep their stepped layers through the atmosphere: brighter 
 });
 
 /**
- * Pairs of points at one height on the second ridge layer over a river (seed 7, 19,812 m, 1280 ×
- * 720), where it stands tall: a hillside facing the sun, and one facing away further to the right.
+ * Pairs of boxes ({@link boxLuminance}) at one height on the second ridge layer (seed 7, 5950 m,
+ * 1280 × 720): on a wooded hill's side facing the sun, and on the next one's facing away, further to the right.
  * The haze brightens to the right, so only the relief can make the first the brighter.
  */
 const RIDGE_SLOPES: readonly { readonly sunward: [number, number]; readonly away: [number, number] }[] = [
-  { sunward: [260 / 1280, 255 / 720], away: [320 / 1280, 255 / 720] },
-  { sunward: [560 / 1280, 255 / 720], away: [620 / 1280, 255 / 720] },
+  { sunward: [480 / 1280, 270 / 720], away: [640 / 1280, 270 / 720] },
+  { sunward: [500 / 1280, 274 / 720], away: [650 / 1280, 274 / 720] },
 ];
 
 test('the low sun models a tall ridge from Medium up: its slopes facing the sun are brighter than those facing away (#70)', async ({ page }, testInfo) => {
   const problems = collectErrors(page);
   await page.setViewportSize(SMALL_VIEWPORT);
-  await page.goto('./?seed=7&freeze=19812.37&quality=medium');
+  await page.goto('./?seed=7&freeze=5950&quality=medium');
   await ready(page);
+  // The slopes themselves, without the crowns that stand on them.
+  expect(await page.evaluate(() => window.__windowSeat!.setMeshesVisible('trees-ridge', false))).toBeGreaterThan(0);
   for (const { sunward, away } of RIDGE_SLOPES) {
-    const [lit, shaded] = await samples(page, [sunward, away]);
-    const where = `sunward ${lit!.slice(0, 3)} (${luminance(lit!).toFixed(4)}), away ${shaded!.slice(0, 3)} (${luminance(shaded!).toFixed(4)})`;
+    const [lit, shaded] = await boxLuminance(page, [sunward, away]);
+    const where = `sunward ${lit!.toFixed(4)}, away ${shaded!.toFixed(4)}`;
     testInfo.annotations.push({ type: 'ridge relief', description: where });
-    expect(luminance(lit!), where).toBeGreaterThan(luminance(shaded!));
+    expect(lit!, where).toBeGreaterThan(shaded! + 0.03);
   }
   expect(problems).toEqual([]);
 });

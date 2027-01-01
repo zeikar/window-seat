@@ -702,7 +702,7 @@ export class FarSlot {
       for (const i of quadIndex(n, 2)) index.push(i + vertices);
       vertices += n * 2;
     });
-    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1, aRaised: 1 }, index);
+    const g = dynamicGeometry(vertices, { position: 3, aLayer: 1, aBelow: 1, aSlope: 1, aRaised: 1, aSpur: 1 }, index);
     this.ridges = new Mesh(g, kit.ridgeMaterial);
     this.ridges.name = 'ridges';
     this.plain = createSingle(kit.plainGeometry, kit.plainMaterial);
@@ -725,6 +725,7 @@ export class FarSlot {
     const below = float32(g, 'aBelow');
     const slope = float32(g, 'aSlope');
     const raised = float32(g, 'aRaised');
+    const spur = float32(g, 'aSpur');
     const origin = chunks[0]?.start ?? 0;
     RIDGE_LAYERS.forEach((spec, layer) => {
       let v = this.layerStart[layer] ?? 0;
@@ -751,6 +752,7 @@ export class FarSlot {
           slope[v] = ridge.slopes[i] ?? 0;
           slope[v + 1] = slope[v]!;
           raised[v] = raised[v + 1] = ridge.raised[i] ?? 0;
+          spur[v] = spur[v + 1] = ridge.spurs[i] ?? 0;
           v += 2;
           written++;
         }

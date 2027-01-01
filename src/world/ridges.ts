@@ -5,9 +5,9 @@ const SALT_RIDGE = 0x5001;
 const SALT_RIDGE_SWELL = 0x5801;
 
 /**
- * The plain's own far ridges: the height (m) of ridge `layer` at a world distance, its noise between the layer's heights, its
+ * The far ridges by noise alone: the height (m) of ridge `layer` at a world distance, its noise between the layer's heights, its
  * rise swelling and sinking over long stretches where it has a `swell`. What the tunnels, the mountains and the coast make of
- * it: world/generate.ts, ridgeHeight. Pure.
+ * it, and the wooded hills that stand in place of the two nearer ones (world/hills.ts): world/generate.ts, ridgeHeight. Pure.
  */
 export function plainRidge(seed: number, layer: number, distance: number): number {
   const spec = RIDGE_LAYERS[layer];

@@ -1,6 +1,6 @@
 import { DataArrayTexture, ShaderMaterial, Texture, type Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LENGTH, FAR_CHUNK_SPAN, HILL_WOODS, MAX_RIDGE_CARDS, MAX_TREE_CARDS, TREE_CARDS, WOOD_CARDS } from '../../config';
+import { CAMERA_HEIGHT, CHUNK_LENGTH, FAR_CHUNK_SPAN, HILL_WOODS, MAX_RIDGE_CARDS, MAX_TREE_CARDS, RIDGE_CROWNS, RIDGE_LAYERS, SUN_DISC_RADIUS_DEG, TREE_CARDS, WOOD_CARDS } from '../../config';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { BAY_LOOKS, coastFeaturesIn } from '../../world/coastFeatures';
 import { farVillageFrom } from '../../world/farVillages';
@@ -11,7 +11,7 @@ import { stationLook } from '../../world/stationLooks';
 import { greatTreeOf } from '../../world/stations';
 import type { FarChunk } from '../ChunkBuilder';
 import { CARD_STEPS, depthStep } from '../depthSteps';
-import { GOLDEN_HOUR } from '../../palette';
+import { GOLDEN_HOUR, NIGHT } from '../../palette';
 import { pictureNeeds, setTreeQuality, type ShadowReach, treePainter, treeSettings } from '../forests';
 import { PRESETS } from '../quality';
 import { createLook } from '../surface';
@@ -387,6 +387,48 @@ describe('the ridges\' crowns (#136)', () => {
     crowns.build({ ...plain, chunks: plain.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => 0) })) })) });
     expect(crowns.object.count).toBe(0);
     expect(crowns.object.visible).toBe(false);
+  });
+
+  it('hang from the hills’ crests and from the spurs before them, lit at each and dark under it (#353)', () => {
+    const level = 25;
+    const { rows, rowM } = RIDGE_CROWNS[0]!;
+    const spur = 14;
+    const plain = far(7, FAR_CHUNK_SPAN);
+    crowns.build({ ...plain, chunks: plain.chunks.map((c) => ({ ...c, ridges: c.ridges.map((r) => ({ ...r, heights: r.heights.map(() => level), slopes: r.slopes.map(() => 0.3), spurs: r.spurs.map(() => spur) })) })) });
+    const at = crowns.object.instanceMatrix.array;
+    const cards = Array.from({ length: crowns.object.count }, (_, i) => ({ head: at[i * 16 + 1]! + 0.62 * at[i * 16 + 5]!, lit: at[i * 16 + 3]!, out: -at[i * 16 + 2]!, kind: at[i * 16 + 7]!, slope: at[i * 16 + 11]! })).filter((c) => c.kind === 2);
+    const mean = (from: number, to: number, before: boolean): number => {
+      const of = cards.filter((c) => c.head > from && c.head < to && c.out < RIDGE_LAYERS[0]!.depth - 1 - Math.ceil(rows / 2) * rowM === before);
+      expect(of.length).toBeGreaterThan(40);
+      return of.reduce((sum, c) => sum + c.lit, 0) / of.length;
+    };
+    // The hill's own rows, farther out, and then the spur's.
+    expect(mean(level - 1, level + 3, false)).toBeGreaterThan(mean(spur, level - 3, false) + 0.2);
+    expect(mean(spur - 1, spur + 3, true)).toBeGreaterThan(mean(spur, level - 3, false) + 0.2);
+    for (const { slope, lit } of cards) {
+      expect(slope).toBeCloseTo(0.3, 6);
+      expect(lit).toBeGreaterThanOrEqual(0);
+      // Past 1.5 a card is there for its shadow alone.
+      expect(lit).toBeLessThanOrEqual(1.11);
+    }
+  });
+
+  it('reach nowhere up to the lower edge of the night’s moon, wherever it stands (#353)', () => {
+    const rad = Math.PI / 180;
+    const moon = Math.tan((NIGHT.sunElevationDeg - SUN_DISC_RADIUS_DEG) * rad) / Math.cos(NIGHT.sunAzimuthDeg * rad);
+    for (const preset of ['low', 'high'] as const) {
+      crowns.apply(PRESETS[preset].trees.ridgeRows);
+      let top = 0;
+      // The tallest place of eighty seeds' rides among them.
+      for (const [seed, from] of [[1, 0], [23, 0], [2_850_045_954, 8]] as const) for (let i = from; i < from + 12; i++) {
+        crowns.build(far(seed, i * FAR_CHUNK_SPAN));
+        const a = crowns.object.instanceMatrix.array;
+        for (let o = 0; o < crowns.object.count * 16; o += 16) if (a[o + 7]! >= 2 && -a[o + 2]! > 240) top = Math.max(top, (a[o + 1]! + a[o + 5]! - CAMERA_HEIGHT) / -a[o + 2]!);
+      }
+      expect(top).toBeGreaterThan(0.8 * moon);
+      expect(top).toBeLessThan(moon);
+    }
+    crowns.apply(PRESETS.high.trees.ridgeRows);
   });
 
   it('are fewer on Low', () => {

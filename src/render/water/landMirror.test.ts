@@ -44,6 +44,26 @@ describe('the land in the paddies’ water', () => {
     expect(Math.max(...land.woods)).toBeGreaterThan(0.05);
   });
 
+  it('has the wooded hills as they stand, their round backs and the saddles between them (#353)', () => {
+    let off = 0;
+    for (const seed of [7, 23, 808]) {
+      const land = new LandMirror(seed);
+      for (let at = 3000; at < 12_000; at += 410) {
+        land.update(at, EYE);
+        for (let i = 0; i < WOOD_BEARINGS; i++) {
+          const away = [0, 1].map((layer) => RIDGE_LAYERS[layer]!.depth + CAMERA_ACROSS_AISLE);
+          const heights = away.map((m, layer) => ridgeHeight(seed, layer, at + TRAVEL_SCREEN_X * bearing(i, WOOD_BEARINGS) * m));
+          // Away from the sea, where they sink out of the picture.
+          if (Math.min(...heights) < 3) continue;
+          const most = Math.max(...heights.map((h, layer) => (LAND_IN_WATER.stretch * (h + EYE + LAND_IN_WATER.crownsM)) / away[layer]!));
+          off = Math.max(off, Math.abs(land.woods[i]! - most));
+        }
+      }
+    }
+    // Within half a crown's height, at the farther ridge.
+    expect(off).toBeLessThan((LAND_IN_WATER.stretch * 2.4) / RIDGE_LAYERS[1]!.depth);
+  });
+
   it('mirrors a tree beyond the water at its own bearing, the higher the nearer, and moves it as the train does', () => {
     const middleOf = (d: number, lateral: number): number => {
       const { bare, tree } = withTree(1040, d, lateral, 12, 4);
