@@ -542,6 +542,7 @@ src/
 │   ├── farVillages.ts   # The villages at the foot of the woods, beyond the fields (no Three.js)
 │   ├── crops.ts         # What each dry field grows, and the sunflowers standing in theirs (no Three.js)
 │   ├── fieldThings.ts   # What a farmer leaves in the fields: scarecrows, water gates, a kei truck on a track (no Three.js)
+│   ├── racks.ts         # What autumn puts on the paddies: racks of sheaves, spider lilies on the levees; only the season's drawing asks (no Three.js)
 │   ├── beachThings.ts   # What lies on the open sand: skiffs, driftwood, piles, floats, beach grass (no Three.js)
 │   ├── coastFeatures.ts # What each coast has of its own: pines, a harbour, a breakwater, an islet, a bay (no Three.js)
 │   ├── bay.ts           # A bay's headland: its form, its woods and its rocks (no Three.js)
@@ -748,6 +749,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
    - *The fields* (#362, done). `SEASON_FIELDS` says how far a paddy's rice stands then, by `riceGrowth` in the shaders and its twin on the CPU, and whether there is water under it. In autumn all rice is ripe and keeps its gold in any light (`RIPE_HOLD`), bowed blades from Medium up and a closed field of painted ears on Low, in the colours of the season's own table, and what stood open in summer is cut, rows of pale stubble on bare earth; in winter all is cut and no blade stands; in spring every paddy is a mirror, a fifth of them open and the rest in thin rows of seedlings. A dry paddy takes earth in place of the water, so nothing ripples or mirrors there, no lamp either, whose light in the paddies is written again at a turn; and the dry fields lie dug where summer's crops stood.
    - *The sky and what grows at a station* (#363, done). Six numbers of a season's clear hours give it another sky (section 6, clouds), and `PLANTED` in `render/stationMakes.ts` has sunflowers, hydrangeas and morning glories in summer alone, else a plain border, and bare soil in winter.
    - *The menu, the sounds and the visitors* (#364, #365, done). A rider chooses among the seasons that are ready (section 7), and each has its own voices and visitors (section 6).
+   - *Autumn* (#366, built; offered once accepted). Its colours are in `AUTUMN` in `palette.ts`, all eight hours': gold rice and straw, red, russet and gold leaves beside dark conifers and green bamboo, a high sky of streaks. In the cut paddies, the ones summer has in open water, stand racks of sheaves, and along the levees spider lilies in drifts: `world/racks.ts` places both, from the seed and the paddy, and only autumn's row in `seasonPlants.ts` asks it, so the world's own description stays summer's. Their pictures, and cosmos for the hydrangeas and persimmons in fruit, take the boxes of what is out. Where kudzu grew stands silver grass.
 
 **Done when:** each hour is accepted by eye at the reference views, a full day runs without a visible cut, night is readable and lit, every preset stays within its budgets at every hour, and a 30-minute soak stays flat.
 

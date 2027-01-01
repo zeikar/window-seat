@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { COUNTS_VIEWPORT, SMALL_VIEWPORT, watchProblems } from './views';
 
@@ -123,3 +124,17 @@ test('paused or under reduced motion another season is there at once', async ({ 
   expect(await choose('winter')).toEqual({ season: 'winter', covered: false });
   expect(problems).toEqual([]);
 });
+
+// #366: the racks and the spider lilies are cards among the trees', where two rows of racks stand before a wood.
+for (const quality of ['low', 'high'] as const)
+  test(`a cut paddy in autumn, its racks and all, is within the trees' allowance at ${quality}`, async ({ page }) => {
+    const problems = watchProblems(page);
+    await page.setViewportSize(COUNTS_VIEWPORT);
+    await page.goto(`./?seed=7&freeze=9910&quality=${quality}&season=autumn`);
+    await ready(page);
+    const { treeTriangles } = await page.evaluate(() => window.__windowSeat!.renderInfo);
+    // They are there: summer has 7 312 and 18 342 at this place.
+    expect(treeTriangles).toBeGreaterThan({ low: 7_600, high: 18_700 }[quality]);
+    expect(treeTriangles).toBeLessThanOrEqual(FOREST_TREE_TRIANGLES[quality]);
+    expect(problems).toEqual([]);
+  });

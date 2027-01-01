@@ -2242,6 +2242,17 @@ export const SEASON_FIELDS = {
   spring: { kept: 0.1, ripe: 0, wet: 1, crops: 0, blades: 1 },
 } as const;
 /**
+ * The racks a cut paddy's sheaves dry on in autumn (#366; world/racks.ts): how high they stand, and how long a span is between two pairs
+ * of legs (m); how many spans a rack has; the gap to the next along the line, how far apart their rows are, and how far in from the
+ * levees they keep (m); and how far out a paddy may begin and still have any.
+ */
+export const RACKS = { heightM: [1.78, 1.92], spanM: 4, spans: [2, 5], apartM: [3, 9], rowM: 8, edgeM: 1.6, toM: 110 } as const;
+/**
+ * Spider lilies on the paddies' levees in autumn (#366; world/racks.ts): how high they stand (m), a clump's width over that, how far apart
+ * the clumps are and how far out they still stand (m). They stand in drifts some `driftM` long, where a slow noise of 0 to 1 is over `over`.
+ */
+export const LEVEE_LILIES = { heightM: [0.55, 0.75], wide: 1.9, pitchM: 1.6, toM: 62, driftM: 12, over: 0.5 } as const;
+/**
  * Instanced grass and rice (#64; render/vegetation/grass.ts), on the presets whose
  * `grass.rangeM` is above 0, from MIDDLE_BAND_MIN out to that lateral distance (never the near
  * band: the window hides the ground nearer than about 14 m, and blades passing at 60 km/h that
@@ -3634,13 +3645,15 @@ export const TREE_PAINT = { perFrame: 1, aheadM: 10 } as const;
  * how light a paint leaves it as light as it was: a lighter one lightens it by the root of that, a darker one darkens it; and how much more light the petals of a tree in blossom let through.
  */
 export const LEAF_STANDS = { alongM: 44, upM: 13, blossomM: [13, 8], near: 2.5, deepM: 2.5, strayed: 0.3, takes: 0.88, light: 0.5, level: 0.4, petals: 1.4 } as const;
+/** Autumn's persimmons among the gardens' trees (#366): their share of those no taller than `toM`. */
+export const PERSIMMONS = { share: 0.4, toM: 7 } as const;
 /**
  * How many of the stands have which leaves, by season: the share of the first paint, the second and the third (palette.ts, SeasonColours.leaves),
  * the rest evergreens. On the wooded hills, and as the last the share of their crowns in blossom; and of the trees by the line that are no evergreens.
  */
 export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'spring', { readonly hills: readonly [number, number, number, number]; readonly woods: readonly [number, number, number] }>> = {
   summer: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
-  autumn: { hills: [0.14, 0.24, 0.24, 0], woods: [0.36, 0.3, 0.28] },
+  autumn: { hills: [0.13, 0.36, 0.3, 0], woods: [0.36, 0.3, 0.28] },
   winter: { hills: [0, 0, 0, 0], woods: [0, 0, 0] },
   spring: { hills: [0.38, 0.28, 0, 0.1], woods: [0.5, 0.35, 0] },
 };
