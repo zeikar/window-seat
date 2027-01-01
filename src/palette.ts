@@ -2309,8 +2309,93 @@ const AUTUMN: SeasonColours = {
   rainBlooms: [0xe070a8, 0xf4a8cc, 0xfce4f0],
 };
 
+/** Rape and milk vetch in flower, in the places of summer's own verge plants (render/vegetation/springPictures.ts). */
+const RAPE = { leaves: 0xcce890, bloom: [0xffdc28, 0xfff460] } as const;
+const VETCH = { leaves: 0xcce498, bloom: [0xc080d8, 0xd898dc] } as const;
+/** No summer towers: small torn clouds and soft veils. */
+const SPRING_SKY = { cloudHeaps: 0, cloudTorn: 1, cloudWisps: 0.8, cloudStreaks: 0.35, cloudSoft: 1, cloudSlant: 0.1, cloudShadow: 0 } as const;
+
+/** Spring's thin clouds' shadows, while the sun is out: pale ones. Never none, for by them the sun is known to come through the leaves and off the sea into the carriage (render/light/leafLight.ts, seaLight.ts). */
+const SPRING_SHADOW = 0.4;
+
 /** Spring (#367): mirror paddies, cherries among fresh green, a milder sky. */
-const SPRING: SeasonColours = {};
+const SPRING: SeasonColours = {
+  hours: {
+    day: {
+      clear: {
+        ...SPRING_SKY, cloudShadow: SPRING_SHADOW,
+        skyAway: [0xd4ecf8, 0xb4dcf6, 0x8cc4f2, 0x68aaec, 0x5494e2, 0x3e7ed2],
+        skySunward: [0xdcf0f8, 0xbce0f6, 0x94c8f2, 0x70b0ec, 0x5498e2, 0x4080d2],
+        waterAway: 0x78b0ec, waterAcross: 0x86baf0, waterSunward: 0x9ccaf4, waterDeep: 0x5c98e0,
+        grassTint: 0xf4fcd8, fieldTint: [0xc8ec6c, 0xdcf47c, 0xf0fca0], grassBlade: [0x4c9838, 0x94cc44, 0xd8f07c],
+        rice: [0x4c9c38, 0x84c83c, 0xbce458], riceBlade: [0x3c8c3c, 0x88cc44, 0xd0ec68], fieldSoil: 0x80684a, stubble: 0xaac860,
+        treeBroad: [0x2c6450, 0x428848, 0x78b43c, 0xb0dc4c, 0xe8f488], treeWood: [0x1e5448, 0x347844, 0x5ca038, 0x98cc44, 0xd8ec70],
+        ridge: [0x4c8868, 0x5c94b0, 0x74a8d4, 0x98c4e8], ridgeSunward: [0x4c8868, 0x5c94b0, 0x74a8d4, 0x98c4e8], ridgeLit: [0x78a860, 0x74a4b4, 0x8cb8dc, 0xa8d0f0],
+        mountain: 0x78a8d8, mountainSunward: 0x78a8d8, mountainLit: 0x98c0e8,
+      },
+      rainy: {
+        grassTint: 0xbce0b4, fieldTint: [0xb0dc78, 0xc4e284, 0xd4e898], grassBlade: [0x347848, 0x74b04c, 0xbce070],
+        rice: [0x3c9440, 0x6cb84c, 0xa4dc64], riceBlade: [0x287c44, 0x64b44c, 0xb0e46c], fieldSoil: 0x4c4434, stubble: 0x749c54,
+        treeBroad: [0x164640, 0x246848, 0x489448, 0x78b854, 0xb4e07c], treeWood: [0x103844, 0x184c48, 0x28644a, 0x447c4c, 0x74a45c],
+      },
+    },
+    golden: {
+      clear: {
+        ...SPRING_SKY, cloudShadow: SPRING_SHADOW,
+        // A pale evening, peach into rose, where summer's burns.
+        skyAway: [0xfcccb8, 0xf0bcc4, 0xc8bce4, 0x94b0e8, 0x6896dc, 0x5c90e4],
+        skySunward: [0xffe49c, 0xffd490, 0xffc09c, 0xf4b4b0, 0xbcb0d8, 0x7ca0e4],
+        cloudShade: 0xb49ccc, cloudEdge: 0xf8b494, cloudLit: 0xffccac, cloudTop: 0xfff0d4,
+        waterAway: 0x7ca4e0, waterAcross: 0xc4a8dc, waterSunward: 0xffc894, waterDeep: 0x5c84cc,
+        fieldTint: [0xf0f084, 0xfcf488, 0xfff49c], grassBlade: [0x4c8434, 0xb0c43c, 0xfcf070],
+        rice: [0x4c9438, 0x84c03c, 0xbcdc58], riceBlade: [0x3c8440, 0x88c444, 0xd0e468], fieldSoil: 0x745a40, stubble: 0xb8b856,
+        treeBroad: [0x2c5c50, 0x447c48, 0x8cac38, 0xd4d44c, 0xfcf094], treeWood: [0x285c5c, 0x3c7c58, 0x80a440, 0xccc84c, 0xf8e888],
+      },
+      rainy: {
+        fieldTint: [0xb4cc74, 0xccd080, 0xd8d898], grassBlade: [0x3c6c3c, 0x84a044, 0xd0d46c],
+        rice: [0x448440, 0x74a84c, 0xacd064], riceBlade: [0x307448, 0x70a84c, 0xc4d868], fieldSoil: 0x5c4c38, stubble: 0x949c58,
+        treeBroad: [0x1c4844, 0x306848, 0x648c40, 0xa4a84c, 0xdcd480], treeWood: [0x1c4448, 0x2c5c4c, 0x4c7844, 0x849048, 0xbcb870],
+      },
+    },
+    dusk: {
+      clear: {
+        ...SPRING_SKY,
+        skyAway: [0x987898, 0x686aa4, 0x465498, 0x304286, 0x223272, 0x18285a],
+        skySunward: [0xffa45c, 0xdc8070, 0x7c5c98, 0x465096, 0x304282, 0x1e2e68],
+        cloudShade: 0x4a4c94, cloudEdge: 0x6a5a98, cloudLit: 0x9a6a98, cloudTop: 0xe09088,
+        waterAway: 0x4c5c9c, waterAcross: 0x7c6ca8, waterSunward: 0xe89878,
+        fieldSoil: 0x4a4244, stubble: 0x6c7860,
+        treeBroad: [0x243850, 0x34505c, 0x4c6a5c, 0x74805c, 0xa88c68], treeWood: [0x283864, 0x344c68, 0x486468, 0x6c7864, 0x9c8868],
+      },
+      rainy: { fieldSoil: 0x343a48, stubble: 0x4c6058 },
+    },
+    night: {
+      clear: {
+        ...SPRING_SKY,
+        cloudEdge: 0x2c5a92, cloudLit: 0x42709e, cloudTop: 0x6a94be,
+        fieldSoil: 0x44404c, stubble: 0x5c8060,
+        treeBroad: [0x0a2034, 0x103448, 0x1c4e58, 0x307064, 0x609c88], treeWood: [0x0c2440, 0x123650, 0x1c4c5c, 0x306c6c, 0x5c9490],
+      },
+      rainy: { fieldSoil: 0x343a48, stubble: 0x4c6058 },
+    },
+  },
+  ground: { verge: [0xf0f4b4, 0xe8e8a8], floor: [0x7c9a48, 0xa08c5c], gardenSoil: 0x8c7454 },
+  // Young leaves, a yellower and a greener; the cherries; and the dark of cedars and evergreen oaks.
+  leaves: [0xb4d858, 0x98c45c, 0x8cb860, 0xffd8e8, 0x24503c],
+  plants: {
+    susuki: RAPE, goldenrod: RAPE, foxtails: RAPE, daylilies: RAPE, himawari: RAPE, imo: RAPE,
+    kudzu: VETCH, dayflowers: VETCH, aubergine: VETCH,
+    // Petals off the cherries.
+    ajisai: { leaves: 0xd8ec9c, bloom: [0xffdce8, 0xffe8f0] },
+    weeds: { leaves: 0xe0e69c, bloom: [0xf8e060, 0xf8d040] },
+    daisies: { leaves: 0xd4e49c, bloom: [0xfaf0f4, 0xf8e8f0] },
+    grasses: { leaves: 0xe8f0a0, bloom: [0xd8dc98, 0xe2e4a4] },
+    // Spiraea, which has no rain of blue and pink.
+    hydrangea: { leaves: 0xd8ec9c, bloom: [0xfcfcf6, 0xf6f8f0] },
+    hana: { leaves: 0xb4d48a, bloom: [0xf0a0b8, 0xf4cc50] },
+  },
+  rainBlooms: [0xf4f8fc, 0xf8f8f8, 0xfcf8f4],
+};
 
 /** Winter (#369): white land and blue shade, warm lamps at night. */
 const WINTER: SeasonColours = {};

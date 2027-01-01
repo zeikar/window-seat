@@ -330,6 +330,8 @@ void main() {
       vec3 bloom = mix(uPlantBlooms[2 * plant], uPlantBlooms[2 * plant + 1], a.w);
       vWood[0] = bloom * (uShadowTint + uAmbient) + uShadowLift * uShadowTint;
       vWood[1] = bloom * (uSunColor + uAmbient);
+      // Rape and its like, thin as petals are, let the light through (#367): out of a low sun yellow would be brown.
+      if (uLeafStands.w > 0.0) vWood[0] = mix(vWood[0], vWood[1], 0.45);
       // In the rain the hydrangeas stand in full colour (#304): one to a bush, blue, violet or pink, hardly turning over it, their heads
       // light all round under the open sky, and the leaves about them fresh.
       if (plant == HYDRANGEA && uOvercast > 0.0) {
@@ -367,6 +369,7 @@ void main() {
       // Out of the light bluer, and quieter.
       float shade = 1.0 - min(a.w, 1.0);
       of.zw += vec2(${f(WOODED_FORM.calm)}, ${f(WOODED_FORM.blue)}) * shade;
+      of.w *= hazedLeaf(g2);
       g0 = ridgeWood(g0, uRidge[layer], of.w);
       g1 = ridgeWood(g1, uRidge[layer], of.w);
       g2 = ridgeWood(g2, uRidge[layer], of.w);

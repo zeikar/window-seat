@@ -83,7 +83,7 @@ export function applySeason(look: Look, season: Season, colours: Readonly<Record
     const own = leaves?.[i];
     if (own === undefined) return void turn.set(0, 0, 0, 0);
     paint.set(own);
-    turn.set(paint.r, paint.g, paint.b, 1);
+    turn.set(paint.r, paint.g, paint.b, i < 3 ? SEASON_LEAVES[season].take ?? 1 : 1);
   });
   u.uLeafStands.value.set(...SEASON_LEAVES[season].hills);
   PLANTS.forEach((p, i) => {
