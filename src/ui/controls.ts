@@ -934,6 +934,8 @@ export interface ControlsOptions {
   readonly save?: () => Promise<Saved>;
   /** The first picture of the ride: the controls stay until it is drawn, and for a while from then on. Omitted, it is there. */
   readonly firstPicture?: Promise<void>;
+  /** Reloads the page for a sound that could not be fetched; the browser's own reload where omitted. */
+  readonly reload?: () => void;
   readonly hideDelayMs?: number;
 }
 
@@ -977,6 +979,7 @@ export function installControls(options: ControlsOptions): Controls {
   const doc = options.doc ?? document;
   const win = doc.defaultView ?? window;
   const ride = options.ride;
+  const reload = options.reload ?? (() => win.location.reload());
   const fullscreen = options.fullscreen === undefined ? fullscreenControl(doc) : options.fullscreen;
   const root = doc.documentElement;
 
@@ -1435,7 +1438,7 @@ export function installControls(options: ControlsOptions): Controls {
 
   const reloadIfThere = async (): Promise<void> => {
     const there = await win.fetch(win.location.href, { method: 'HEAD', cache: 'no-store' }).then(({ ok }) => ok, () => false);
-    if (there) win.location.reload();
+    if (there) reload();
   };
   // A focused button is pressed by Space on key up; the key down already toggled the pause.
   const onKeyUp = (event: KeyboardEvent): void => {
@@ -1447,7 +1450,7 @@ export function installControls(options: ControlsOptions): Controls {
   soundButton.addEventListener('click', () => controls.toggleSound());
   firstNote.addEventListener('click', () => controls.toggleSound());
   settingsButton.addEventListener('click', () => controls.toggleSettings());
-  reloadNote.addEventListener('click', () => win.location.reload());
+  reloadNote.addEventListener('click', reload);
   showButton.addEventListener('click', () => {
     // As by Tab: the bar stays while focus is in it.
     keyboardNavigation = true;

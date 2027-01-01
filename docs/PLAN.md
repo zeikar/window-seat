@@ -478,7 +478,8 @@ Definitions the budgets use:
 - **The settings menu** (#335) lays its choices in rows, so that the whole of it is in sight on a 360×740 phone and at 1280×720. On a low, wide screen (a phone held sideways, a page at 200%) it lies in two halves, time and weather in the first. Where it still scrolls, an edge with more beyond it fades under a small arrow, as phones and macOS show no scrollbar.
 - **First paint:** `index.html` itself shows the sky of the hour the ride opens in and the name, before any of the ride's code has come, and gives way softly to the first picture (at once under reduced motion). Its colours come from the palette at build time (`scripts/first-paint.ts`).
 - **Without a picture** the same sky says so in a few plain words, with a button to try again: where the browser has no WebGL2, where the start fails (the code not fetched, or an error before the first picture), and where the graphics context is lost and not given back within 4 s. A context that comes back later takes the words away again.
-- **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the same line; the button pressed again tries once more, and then reloads if the page can be had. All of the sound's code is fetched at once and kept for the visit (`src/audio/files.ts`), once the ride is drawn for a rider who had it on last time, so a deploy takes it from nobody who hears it (#265).
+- **Sound that can't be fetched**, as after a deploy under an open page: the button says "Reload for sound", which reloads the page and brings the rider back to where they were; the button pressed again tries once more, and then reloads if the page can be had. All of the sound's code is fetched at once and kept for the visit (`src/audio/files.ts`), once the ride is drawn for a rider who had it on last time, so a deploy takes it from nobody who hears it (#265).
+- **Back where they were** (#342, `src/comeback.ts`): the page's own two reloads, "Reload for sound" and "Try again", leave a link to the place behind (the line, the metre, the hour the day has come to or the one held, the weather; see "A link to here"), with the speed and the pause. It goes into `sessionStorage` at the press alone, and the next load takes it out before anything reads it, so it holds once: any other load starts as ever. It is passed over if it is for another address, older than ten minutes or broken. The ride then begins as by that link, paused if it was; neither the address nor the rider's kept choices are changed. `index.html` does the keeping, for "Try again" must work where the ride's code never came: it leaves again what it was left, until there is a renderer. From there on a start that fails may be the place's own doing, and the next try begins afresh. Where the browser keeps nothing, it is an ordinary reload.
 - **Credit:** a quiet line in the corner across from the controls, or under them on a narrow screen, links to the hub, zeikar.dev, in a new tab, so that a slip of the thumb ends no ride. It stands in `index.html`, so a crawler finds it without the ride's code, and shows and hides with the controls.
 - **Analytics:** on the hostname zeikar.dev alone, `index.html` loads Google Analytics, to count visits, but not under `?measure` or `?check`. The ride sends no events of its own, and goes on the same where a blocker stops it.
 - **Cursor:** hidden whenever the UI is.
@@ -506,6 +507,7 @@ src/
 ├── palette.ts           # Time-of-day palettes; the one place colours and light, exposure and atmosphere inputs live
 ├── materials.ts         # Physical parameters per surface; the one place material numbers live
 ├── referenceViews.ts    # The seven views budgets and screenshots are held at
+├── comeback.ts          # Where the page's own reload left the rider, read from what index.html keeps of it
 ├── check/               # The check of a fault on the rider's own machine (`?check`); a lazy chunk
 ├── measure/             # The measuring run (`?measure`): its plan, sampling, panel and table; a lazy chunk
 ├── sim/
@@ -752,6 +754,7 @@ Its first part belongs to epic #133 and follows the golden hour's new look; it d
 - [ ] UI and cursor hide without input and come back on input.
 - [ ] A tap on hidden controls only shows them, and the settings menu can be reached whole on a small phone.
 - [ ] Without WebGL2, after a failed start or with the graphics context lost for good, the page says so.
+- [ ] The page's own reloads, for the sound or to try again, bring the rider back to where they were, once.
 - [ ] The screen stays on while riding, and the Wake Lock is released on pause.
 - [ ] With reduced motion set, the ride starts slower without sway.
 - [ ] The aspect ratio is correct after resizing, and the carriage fills a window of any shape.
