@@ -260,19 +260,19 @@ describe('the auto-quality policy', () => {
       for (const [every, ms] of [[3, 1000], [4, 250], [6, 2000], [8, 3000], [12, 4000], [16, 7000]] as const) {
         expect(upAfter(bursts(every, ms), 1800).up, `${ms} ms every ${every} s`).toBe(Number.POSITIVE_INFINITY);
       }
-      // About the limit by chance, a little more often over it than under.
-      let ups = 0;
-      for (let seed = 1; seed <= 20; seed++) {
+      // By chance, with the p90 a tenth of a ms over it in the long run. (Nearer, some rides go up.)
+      for (let seed = 1; seed <= 10; seed++) {
         const random = chance(seed);
         const spread = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
-        if (upAfter(() => 10.05 - 1.2816 + spread(), 300).up < 300) ups++;
+        expect(upAfter(() => 10.1 - 1.2816 + spread(), 300).up, `seed ${seed}`).toBe(Number.POSITIVE_INFINITY);
       }
-      expect(ups).toBeLessThanOrEqual(3);
     });
 
-    it('goes up where a heavy stretch is over, however long it was', () => {
-      // (At most 5 s are owed.)
-      for (const heavy of [10, 60, 600]) expect(upAfter((t) => (t < heavy * 1000 ? 14 : 7), heavy + 60).up - heavy).toBeLessThan(20);
+    it('goes up after 10 s with room on end, whatever came before', () => {
+      // (Some 2 s more until the heavy frames have left the window.)
+      for (const heavy of [10, 60, 600]) expect(upAfter((t) => (t < heavy * 1000 ? 14 : 7), heavy + 60).up - heavy, `${heavy} s`).toBeLessThan(AUTO_QUALITY_STABLE_MS / 1000 + 2.1);
+      // Heavy and light in turn, longer heavy.
+      expect(upAfter((t) => (t < 60_000 && t % 15_000 < 9000 ? 14 : 7), 90).up).toBeLessThan(72.1);
     });
 
     it('starts again from nothing once frames come late, in a swing of the timer too', () => {
@@ -284,15 +284,28 @@ describe('the auto-quality policy', () => {
       }
     });
 
+    it('never goes up from High where a swing over the budget starts the count of late frames again', () => {
+      // A late frame every 2 s, more rarely than the 5% and than what shows within seconds.
+      const policy = new AutoQualityPolicy('high');
+      for (let t = 0, i = 0; t < 120_000; t += FRAME_MS, i++) {
+        policy.interval(i % 120 === 0 ? 2 * FRAME_MS : FRAME_MS, t, FRAME_MS, FRAME_MS);
+        expect(policy.sample(t % 7000 < 250 ? 13 : 4, 'gpu', t), `${t} ms`).toBeNull();
+      }
+    });
+
     it('tells how near it came, and what took it back', () => {
       // 2 s of warm-up, then 5 of room.
       const swing = (ms: number) => (t: number) => (t < 7000 ? 7 : ms);
-      const { policy } = upAfter(swing(12.5), 12);
-      expect(policy.status().room).toEqual({ ms: expect.closeTo(-2, -4), bestMs: expect.closeTo(5200, -3), overMs: 12.5, late: false });
+      const { policy } = upAfter(swing(12.5), 9);
+      expect(policy.status().room).toEqual({ ms: expect.closeTo(2500, -3), bestMs: expect.closeTo(5200, -3), overMs: 12.5, late: false });
       const late = upAfter(swing(7), 8.5, (t) => (t < 7000 ? FRAME_MS : 2 * FRAME_MS)).policy;
       expect(late.status().room).toEqual({ ms: 0, bestMs: expect.closeTo(5200, -3), overMs: 0, late: true });
-      // None to tell of once its step up is used, and none on intervals.
+      // None to tell of after a restart, once its step up is used, or on intervals.
       const none = { ms: 0, bestMs: 0, overMs: 0, late: false };
+      for (const stopped of [policy, late]) {
+        stopped.restart();
+        expect(stopped.status().room).toEqual(none);
+      }
       const low = new AutoQualityPolicy('low');
       run(low, () => 3, { to: 60_000, paceMs: FRAME_MS });
       expect(low.status()).toMatchObject({ preset: 'medium', steppedUp: true, room: none });

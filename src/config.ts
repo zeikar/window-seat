@@ -447,7 +447,7 @@ export const AUTO_QUALITY_STABLE_MS = 10_000;
 /**
  * What time over that limit takes off it (#372), for each ms: a timer swings where the fps cap lets the GPU slow
  * its clock, so one with room may never read so for that long on end. Over 1, so a GPU under the limit for less
- * than 60% of the ride gains nothing. At most half of AUTO_QUALITY_STABLE_MS is owed. Late frames still take all there is.
+ * than 60% of the ride gains nothing in the long run. It never goes below nothing, and late frames take all there is.
  */
 export const AUTO_QUALITY_ROOM_LOSS = 1.5;
 /**

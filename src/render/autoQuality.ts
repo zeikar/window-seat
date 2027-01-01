@@ -159,9 +159,9 @@ export const AUTO_QUALITY_TUNING: AutoQualityTuning = {
 
 /** The room auto has had to step up from the preset in force; all 0 where it can't. */
 export interface AutoQualityRoom {
-  /** The time counted (ms) towards AUTO_QUALITY_STABLE_MS; under 0 where more was taken off. */
+  /** The time counted (ms) towards AUTO_QUALITY_STABLE_MS. */
   readonly ms: number;
-  /** The most it came to on this preset... */
+  /** The most it came to since the last switch or restart... */
   readonly bestMs: number;
   /** ...and what has taken from it since: the highest measure at or over the limit (ms; 0 for none)... */
   readonly overMs: number;
@@ -505,7 +505,7 @@ export class AutoQualityPolicy {
         // (Late within budget was the CPU's doing. Elsewhere the count only holds back a step up, and stays.)
         if (this.tuning.strict.includes(this.current)) {
           this.stutter = 0;
-          this.room = Math.min(0, this.room);
+          this.room = 0;
         }
       }
       if (now - this.overSince < this.tuning.overloadMs) {
@@ -560,8 +560,6 @@ export class AutoQualityPolicy {
     if (AUTO_LADDER.indexOf(target) < AUTO_LADDER.indexOf(this.current)) this.down = true;
     else this.up = true;
     this.current = target;
-    this.roomBest = this.roomOver = 0;
-    this.roomLate = false;
     this.target = null;
     this.targetSource = null;
     this.restart();
@@ -609,8 +607,9 @@ export class AutoQualityPolicy {
     this.clearStrain();
     this.strainRefresh = Number.NaN;
     this.overSince = Number.NaN;
-    this.room = 0;
+    this.room = this.roomBest = this.roomOver = 0;
     this.roomAt = Number.NaN;
+    this.roomLate = false;
     this.lastMeasured = 0;
     this.lastRefresh = Number.NaN;
   }
@@ -637,8 +636,8 @@ export class AutoQualityPolicy {
       this.roomLate = false;
       return;
     }
-    // (Below 0 too: a measure about the limit would else soon come to a step up by chance.)
-    this.room = inTime ? Math.max(-this.tuning.stableMs / 2, this.room - this.tuning.roomLoss * ms) : Math.min(0, this.room);
+    // (Never below 0: that much time with room on end is always enough.)
+    this.room = inTime ? Math.max(0, this.room - this.tuning.roomLoss * ms) : 0;
     if (measured >= limit && measured > this.roomOver) this.roomOver = measured;
     if (!inTime) this.roomLate = true;
   }

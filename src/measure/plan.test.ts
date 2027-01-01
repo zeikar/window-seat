@@ -69,6 +69,13 @@ describe('the measuring plan', () => {
     expect(end - up!).toBeGreaterThanOrEqual(FULL_PLAN.auto!.afterMs);
   });
 
+  it('watches on where a heavy stretch has just used up the time counted (#372)', () => {
+    const { settleMs, ms } = FULL_PLAN.auto!;
+    const { up } = watched((at) => (at > settleMs / 2 && at < settleMs + 500 ? 16 : 6.5));
+    expect(up).toBeGreaterThan(settleMs);
+    expect(up).toBeLessThan(ms);
+  });
+
   it('watches auto no longer than it must where it has nothing to decide', () => {
     const { settleMs, ms } = FULL_PLAN.auto!;
     // Far over the limit, the frames in time.

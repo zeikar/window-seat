@@ -1,4 +1,4 @@
-import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_STABLE_MS, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, LOW_FRAME_MS, REFRESH_NEAR } from '../config';
+import { AUTO_QUALITY_LATE_SHARE, AUTO_QUALITY_ROOM_LOSS, AUTO_QUALITY_STABLE_MS, AUTO_QUALITY_STEP_UP_MS, AUTO_QUALITY_STRICT, FPS_CAP, LOW_FRAME_MS, REFRESH_NEAR } from '../config';
 import { REFERENCE_VIEWS, type ReferenceViewName } from '../referenceViews';
 import type { AutoQualityRoom, AutoQualityStatus } from '../render/autoQuality';
 import { pictureMs } from '../render/frameClock';
@@ -263,13 +263,15 @@ function autoReadings({ from, to, moves, last, room }: AutoResult): string[] {
   return lines;
 }
 
-/** How near auto came to a step up to High, and what broke it off. */
+/** How near auto came to a step up to High, and what took from that since. */
 function roomText({ bestMs, overMs, late }: AutoQualityRoom): string {
   const limit = AUTO_QUALITY_STEP_UP_MS.high;
-  const broke = [...(overMs > 0 ? [`the GPU timer read up to ${ms(overMs)} ms`] : []), ...(late ? ['frames came late'] : [])];
-  const after = broke.length > 0 ? `; then ${broke.join(', and ')}` : '';
+  const broke = [...(overMs > 0 ? [`the p90 read up to ${ms(overMs)} ms`] : []), ...(late ? ['frames came late'] : [])];
   const had = (Math.floor(bestMs / 100) / 10).toFixed(1);
-  return `at best it had ${had} of the ${AUTO_QUALITY_STABLE_MS / 1000} s it takes with the timer under ${ms(limit)} ms and the frames in time${after}`;
+  return (
+    `at best it had counted ${had} of the ${AUTO_QUALITY_STABLE_MS / 1000} s it takes with the GPU timer's p90 under ${ms(limit)} ms and the frames in time ` +
+    `(time over the limit takes ${AUTO_QUALITY_ROOM_LOSS} times as much off); ${broke.length > 0 ? `then ${broke.join(', and ')}` : 'nothing had taken from that by the end'}`
+  );
 }
 
 /** `strict`: where auto takes a few late frames for late already, as on High, or before a step up. */

@@ -86,12 +86,12 @@ describe('formatReport', () => {
       formatReport({ ...REPORT, auto: { from: 'medium', to, moves: to === 'low' ? [{ to, atS: 5, read: last }] : [], last: { ...last, source }, room: { ...NO_ROOM, ...room }, seconds: 40 } })
         .split('\n')
         .filter((line) => line.includes('Why not High'));
-    const text = (had: string) => `  - Why not High: at best it had ${had} of the 10 s it takes with the timer under 10.00 ms and the frames in time`;
-    expect(why({ bestMs: 7390, overMs: 12.4 })).toEqual([`${text('7.3')}; then the GPU timer read up to 12.40 ms`]);
+    const text = (had: string) => `  - Why not High: at best it had counted ${had} of the 10 s it takes with the GPU timer's p90 under 10.00 ms and the frames in time (time over the limit takes 1.5 times as much off)`;
+    expect(why({ bestMs: 7390, overMs: 12.4 })).toEqual([`${text('7.3')}; then the p90 read up to 12.40 ms`]);
     expect(why({ bestMs: 4000, late: true })).toEqual([`${text('4.0')}; then frames came late`]);
-    expect(why({ overMs: 14, late: true })).toEqual([`${text('0.0')}; then the GPU timer read up to 14.00 ms, and frames came late`]);
+    expect(why({ overMs: 14, late: true })).toEqual([`${text('0.0')}; then the p90 read up to 14.00 ms, and frames came late`]);
     // Still counting as the ride ended.
-    expect(why({ ms: 6000, bestMs: 6000 })).toEqual([text('6.0')]);
+    expect(why({ ms: 6000, bestMs: 6000 })).toEqual([`${text('6.0')}; nothing had taken from that by the end`]);
     // No question of it after a move, or without the timer.
     expect([...why({}, 'gpu', 'low'), ...why({}, 'raf')]).toEqual([]);
   });
