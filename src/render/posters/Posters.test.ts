@@ -1,10 +1,12 @@
 import { Texture } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POSTER_FIRST_TEXELS } from '../../config';
 import { PRESETS } from '../quality';
 import { atlasSize, cellOf } from './atlas';
 import { POSTER_PLACES } from './hang';
 import { Posters, type PosterSurface } from './Posters';
+import * as summer from './figures/figures';
+import { seasonSheets } from './seasons/table';
 import { hasPicture } from './sheets';
 import { posterUpload } from './upload';
 
@@ -232,6 +234,161 @@ describe('Posters', () => {
     expect(posters.printed).toBe(true);
     expect(room).toHaveLength(2);
     expect(cells.filter(({ to }) => to === hung)).toHaveLength(POSTER_PLACES);
+  });
+
+  describe('of another season (#379)', () => {
+    const SEASON_SHEETS = seasonSheets(summer);
+    // Node has no Path2D, which their own drawings are made of; what the test's figures draw stands for those of no season.
+    beforeAll(() => void vi.stubGlobal('Path2D', class { constructor() { return new Proxy(this, { get: () => () => undefined }); } }));
+    afterAll(() => void vi.unstubAllGlobals());
+    const ofNoSeason = (posters: Posters): number => posters.sheets.filter((name) => name === 'flats').length * PARTS;
+
+    /** All of the summer's hang, and what the other seasons print with has come, or has not. */
+    function ride(come = true) {
+      const on = { hung: new Texture() };
+      const { surfaces, figures, moment, options } = shop();
+      const { room, cells, upload } = gpu();
+      const onHung = vi.fn((texture: Texture) => void (on.hung = texture));
+      const posters = new Posters(on.hung, 7, 'low', { ...options, upload, onHung });
+      posters.figuresReady(figures);
+      posters.fontsReady();
+      const arrive = (): void => {
+        posters.seasonsReady(SEASON_SHEETS);
+        posters.seasonFontsReady();
+      };
+      if (come) arrive();
+      all(moment);
+      onHung.mockClear();
+      return { on, surfaces, moment, room, cells, onHung, posters, arrive };
+    }
+
+    it('are printed ahead on a canvas alone, and go up in a turn’s frames, one each, to hang all at once', () => {
+      const { on, moment, room, cells, onHung, posters } = ride();
+      const [before, rooms, sent] = [on.hung, room.length, cells.length];
+      posters.prepare('autumn');
+      posters.prepare('autumn');
+      expect(posters.ready).toBe(false);
+      all(moment);
+      expect(posters.ready).toBe(true);
+      // Nothing of it is on the GPU, and what hangs is the summer's.
+      expect([room.length, cells.length]).toEqual([rooms, sent]);
+      expect(posters.printed).toBe(true);
+      expect(posters.next()).toBe(false);
+      posters.turn('autumn');
+      expect(moment()).toBe(false);
+      // The room, then a sheet a frame.
+      expect(posters.next()).toBe(true);
+      expect(cells.length).toBe(sent);
+      for (let place = 0; place < POSTER_PLACES; place++) {
+        expect([on.hung, posters.hungSeason, posters.printed]).toEqual([before, 'summer', false]);
+        expect(posters.next()).toBe(true);
+        expect(cells.length).toBe(sent + place + 1);
+      }
+      expect(onHung).toHaveBeenCalledTimes(1);
+      expect([posters.hungSeason, posters.printed, posters.next()]).toEqual(['autumn', true, false]);
+      expect(room).toHaveLength(rooms + 1);
+    });
+
+    it('hang at once where a turn is finished in one frame, and when they are printed where they were not', () => {
+      const { posters, moment, onHung, on } = ride();
+      posters.prepare('winter');
+      all(moment);
+      posters.turn('winter');
+      posters.finish();
+      expect([posters.hungSeason, posters.printed]).toEqual(['winter', true]);
+      const winter = on.hung;
+      posters.turn('spring');
+      posters.finish();
+      expect([on.hung, posters.printed]).toEqual([winter, false]);
+      all(moment);
+      expect([posters.hungSeason, posters.printed]).toEqual(['spring', true]);
+      expect(onHung).toHaveBeenCalledTimes(2);
+    });
+
+    it('wait for what has not come, and hang without it when it is late: the sheets of no season as ever, plain paper for the others', () => {
+      const { posters, moment, arrive, surfaces } = ride(false);
+      posters.prepare('autumn');
+      posters.turn('autumn');
+      expect(moment()).toBe(false);
+      posters.late();
+      all(moment);
+      expect([posters.hungSeason, posters.printed]).toEqual(['autumn', false]);
+      const plain = surfaces.at(-1)!;
+      expect(plain.parts).toBe(ofNoSeason(posters));
+      arrive();
+      all(moment);
+      expect(posters.printed).toBe(true);
+      expect(surfaces.at(-1)!.parts).toBe(ofNoSeason(posters));
+      // Every part of a drawing is read after it: theirs are on the second.
+      expect(surfaces.at(-1)!.reads).toBeGreaterThan(plain.reads + 50);
+      expect(surfaces.at(-1)!.letters).toBeGreaterThan(plain.letters + 300);
+    });
+
+    it('hang from the first frame where the ride begins in one', () => {
+      const { surfaces, figures, moment, options } = shop();
+      const posters = new Posters(new Texture(), 7, 'low', { ...options, season: 'winter' });
+      expect(posters.hungSeason).toBe('winter');
+      posters.fontsReady();
+      posters.figuresReady(figures);
+      expect(moment()).toBe(false);
+      posters.seasonsReady(SEASON_SHEETS);
+      posters.seasonFontsReady();
+      all(moment);
+      expect(posters.printed).toBe(true);
+      expect(surfaces).toHaveLength(2);
+    });
+
+    it('leave no texture behind, whatever a turn is broken off by: another season, another size, a lost context', () => {
+      const { posters, moment, room, on } = ride();
+      const held = new Set<Texture>([on.hung]);
+      const known = new Set<Texture>(room);
+      const watch = (): void => room.forEach((texture) => {
+        if (known.has(texture)) return;
+        known.add(texture);
+        held.add(texture);
+        texture.addEventListener('dispose', () => held.delete(texture));
+      });
+      on.hung.addEventListener('dispose', ({ target }) => held.delete(target));
+      const midTurn = (season: 'autumn' | 'winter' | 'spring'): void => {
+        posters.prepare(season);
+        all(moment);
+        posters.turn(season);
+        for (let i = 0; i < 5; i++) posters.next();
+        watch();
+        expect(held.size).toBe(2);
+      };
+      midTurn('autumn');
+      posters.restore();
+      posters.finish();
+      watch();
+      expect([posters.hungSeason, posters.printed, held.size]).toEqual(['autumn', true, 1]);
+      midTurn('winter');
+      posters.setQuality('high');
+      all(moment);
+      watch();
+      expect([posters.hungSeason, posters.printed, held.size, posters.hungTexels]).toEqual(['winter', true, 1, PRESETS.high.posters.texels]);
+      midTurn('spring');
+      posters.turn('winter');
+      expect([posters.hungSeason, posters.printed, held.size]).toEqual(['winter', true, 1]);
+      expect([posters.next(), moment()]).toEqual([false, false]);
+      expect([...held]).toEqual([on.hung]);
+    });
+
+    it('are printed ahead again at another size, and not at all where the season does not come', () => {
+      const { posters, moment } = ride();
+      posters.prepare('autumn');
+      all(moment);
+      posters.setQuality('high');
+      expect(posters.ready).toBe(false);
+      all(moment);
+      expect([posters.ready, posters.printed, posters.hungSeason]).toEqual([true, true, 'summer']);
+      posters.prepare(null);
+      expect([posters.ready, moment()]).toEqual([false, false]);
+      posters.turn('autumn');
+      expect(posters.printed).toBe(false);
+      all(moment);
+      expect(posters.printed).toBe(true);
+    });
   });
 
   it.each(['low', 'medium', 'high', 'ultra'] as const)('have cells of whole texels at %s', (preset) => {

@@ -6,13 +6,28 @@ import { LiveSeason } from './LiveSeason';
 import { createLook } from './toon';
 
 /** The parts of a season that only tell what they were asked: `slots` to write again, and a light that takes `light` frames. */
-function parts(slots = 3, light = 0) {
+function parts(slots = 3, light = 0, sheets = 0) {
   const look = createLook(GOLDEN_HOUR);
   const told: string[] = [];
   const one = createSkies(GOLDEN_HOUR);
   const hours: DayHours = { day: one, golden: one, dusk: one, night: one };
   const given: DayHours[] = [];
   const left = { slots: 0, light: 0 };
+  /** What is printed ahead of a season, `sheets` of them, to hang one a frame. */
+  const hanging = { left: 0 };
+  const prints = {
+    turn: () => void (hanging.left = sheets),
+    next: () => {
+      if (hanging.left === 0) return false;
+      hanging.left--;
+      tell('sheet');
+      return true;
+    },
+    finish: () => {
+      if (hanging.left > 0) tell('hung');
+      hanging.left = 0;
+    },
+  };
   const tell = (what: string): void => void told.push(`${what} ${look.season}`);
   const world = {
     renew: () => tell('chunks'),
@@ -55,7 +70,7 @@ function parts(slots = 3, light = 0) {
     },
   };
   const engine = { hidden: false, redraw: () => tell('drawn') };
-  const season = new LiveSeason({ look, hours, world, trees, day, hour, engine });
+  const season = new LiveSeason({ look, hours, world, trees, day, hour, prints, engine });
   /** Frames from `ahead` (m) to the light, `moved` (m) each, and what each was asked. */
   const ride = (ahead: number, moved: number): { ahead: number; told: string[]; seenFrom: number | null }[] => {
     const frames = [];
@@ -94,6 +109,19 @@ describe('the live season', () => {
     expect(frames.slice(3).every((f) => f.told.length === 0)).toBe(true);
     expect(frames.find((f) => f.seenFrom === null)!.ahead).toBe(SEASON_TURN.forcedM);
     expect(season.turning).toBe(false);
+  });
+
+  it('hangs what was printed of the season ahead a sheet a frame, after the land, and the rest before the light; or all at once (#379)', () => {
+    const { season, ride, told } = parts(3, 0, 4);
+    season.turn('autumn', 700);
+    expect(ride(300, 1).filter((f) => f.told.length > 0).map((f) => f.told)).toEqual([['slot autumn'], ['slot autumn'], ['slot autumn'], ['sheet autumn'], ['sheet autumn'], ['sheet autumn'], ['sheet autumn']]);
+    season.turn('winter', 1700);
+    told.length = 0;
+    // Six frames in the dark: three for the land, two for the sheets, and the last does what is left.
+    expect(ride(60, 10).map((f) => f.told)).toEqual([['slot winter'], ['slot winter'], ['slot winter'], ['sheet winter'], ['hung winter'], []]);
+    season.put('spring');
+    expect(told).toContain('hung spring');
+    expect(told.indexOf('hung spring')).toBeLessThan(told.indexOf('drawn spring'));
   });
 
   it('is whole before the light comes back, however few frames there are (#370)', () => {

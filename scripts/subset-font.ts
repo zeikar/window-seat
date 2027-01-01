@@ -6,7 +6,9 @@
  *   produce (`STATION_NAME_CHARACTERS` in src/world/stationNames.ts), at one weight (Bold, 700);
  * - `poster-gothic.woff2`, `poster-mincho.woff2` and `poster-round.woff2`, from Noto Sans JP, Noto
  *   Serif JP and Zen Maru Gothic Bold: exactly the characters the carriage's advertisements set in
- *   each (scripts/poster-characters.ts), the first two in every weight.
+ *   each (scripts/poster-characters.ts), the first two in every weight;
+ * - `seasons-gothic.woff2`, `seasons-mincho.woff2` and `seasons-round.woff2`, from the same three: the characters that only the
+ *   other three seasons' advertisements and notices set, which a summer never loads.
  *
  * They are committed, so the build and CI need no Python; a unit test (scripts/subset-font.test.ts)
  * fails when the characters drift from a subset's cmap, and then this script is re-run, with the
@@ -14,7 +16,7 @@
  *
  *   curl -fLo font.ttf "<the subset's url below>"
  *   python3 -m pip install fonttools==4.69.1 brotli==1.2.1
- *   node scripts/subset-font.ts <station-names|poster-gothic|poster-mincho|poster-round> font.ttf
+ *   node scripts/subset-font.ts <station-names|poster-gothic|poster-mincho|poster-round|seasons-gothic|seasons-mincho|seasons-round> font.ttf
  *
  * Set PYTHON to use another interpreter than `python3`. The source files are pinned by URL (a
  * fixed commit of github.com/google/fonts) and checked by SHA-256 before use.
@@ -60,6 +62,9 @@ export const SUBSETS = {
   'poster-gothic': { source: NOTO_SANS_JP, licence: 'OFL.txt' },
   'poster-mincho': { source: NOTO_SERIF_JP, licence: 'OFL-NotoSerifJP.txt' },
   'poster-round': { source: ZEN_MARU_GOTHIC_BOLD, licence: 'OFL-ZenMaruGothic.txt' },
+  'seasons-gothic': { source: NOTO_SANS_JP, licence: 'OFL.txt' },
+  'seasons-mincho': { source: NOTO_SERIF_JP, licence: 'OFL-NotoSerifJP.txt' },
+  'seasons-round': { source: ZEN_MARU_GOTHIC_BOLD, licence: 'OFL-ZenMaruGothic.txt' },
 } as const satisfies Record<string, Subset>;
 export type SubsetName = keyof typeof SUBSETS;
 
@@ -97,8 +102,9 @@ async function charactersOf(name: SubsetName): Promise<string> {
   if (name === 'station-names') {
     return (await load<typeof import('../src/world/stationNames')>('src/world/stationNames.ts')).STATION_NAME_CHARACTERS;
   }
-  const { posterCharacters } = await load<typeof import('./poster-characters')>('scripts/poster-characters.ts');
-  return posterCharacters()[name.replace('poster-', '') as 'gothic' | 'mincho' | 'round'];
+  const { posterCharacters, seasonCharacters } = await load<typeof import('./poster-characters')>('scripts/poster-characters.ts');
+  const [set, face] = name.split('-') as ['poster' | 'seasons', 'gothic' | 'mincho' | 'round'];
+  return (set === 'seasons' ? seasonCharacters() : posterCharacters())[face];
 }
 
 async function main(argv: readonly string[]): Promise<number> {

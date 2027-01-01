@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { STATION_NAME_CHARACTERS } from '../src/world/stationNames';
-import { posterCharacters } from './poster-characters';
+import { posterCharacters, seasonCharacters } from './poster-characters';
 import { outputOf, SUBSETS, subsetArguments, type Subset, type SubsetName } from './subset-font';
 import { cmapCodePoints, glyphCount, readWoff2 } from './woff2';
 
@@ -12,12 +12,16 @@ import { cmapCodePoints, glyphCount, readWoff2 } from './woff2';
 // fail until the subset is rebuilt.
 
 const poster = posterCharacters();
+const seasons = seasonCharacters();
 /** The characters each subset holds, its size budget (bytes) and the licence's first line. */
 const WANTED: Record<SubsetName, { characters: string; budget: number; copyright: string }> = {
   'station-names': { characters: STATION_NAME_CHARACTERS, budget: 150 * 1024, copyright: 'Copyright 2014-2021 Adobe' },
   'poster-gothic': { characters: poster.gothic, budget: 75 * 1024, copyright: 'Copyright 2014-2021 Adobe' },
   'poster-mincho': { characters: poster.mincho, budget: 50 * 1024, copyright: 'Copyright 2012 Google' },
   'poster-round': { characters: poster.round, budget: 15 * 1024, copyright: 'Copyright 2021 The Zen Maru Gothic Project Authors' },
+  'seasons-gothic': { characters: seasons.gothic, budget: 30 * 1024, copyright: 'Copyright 2014-2021 Adobe' },
+  'seasons-mincho': { characters: seasons.mincho, budget: 32 * 1024, copyright: 'Copyright 2012 Google' },
+  'seasons-round': { characters: seasons.round, budget: 5 * 1024, copyright: 'Copyright 2021 The Zen Maru Gothic Project Authors' },
 };
 
 const codePoints = (s: string): number[] => [...s].map((c) => c.codePointAt(0) ?? 0);
@@ -51,7 +55,7 @@ describe.each(Object.keys(SUBSETS) as SubsetName[])('the font subset %s', (name)
     const tags = font.tables.map((t) => t.tag);
     expect(tags).toEqual(expect.arrayContaining(['cmap', 'glyf', 'loca', 'name', 'maxp']));
     expect(tags).not.toContain('vmtx');
-    expect(tags.includes('fvar')).toBe(name === 'poster-gothic' || name === 'poster-mincho');
+    expect(tags.includes('fvar')).toBe(/-(gothic|mincho)$/.test(name));
   });
 
   it('keeps the OFL notice, and ships the licence text beside it', () => {

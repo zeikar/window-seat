@@ -790,6 +790,8 @@ export const UI_SAID_MS = 2000;
 export const FIRST_PAINT_FADE_MS = 900;
 /** And where another season comes over under it, it covers the picture, and gives way again, over this long (ms). */
 export const SEASON_VEIL_MS = 450;
+/** How long (ms) it stays for what that season hangs in the carriage (#379), where that is still to be loaded or printed: the rest hangs when it is there. */
+export const SEASON_VEIL_WAIT_MS = 4000;
 /** A browser that has taken the graphics context away has this long (ms) to give it back before the page says so. */
 export const CONTEXT_LOST_WORDS_MS = 4000;
 
@@ -902,9 +904,10 @@ export const DAY_TUNNEL = { leastS: 3, marginS: 1.5, crossingS: 6 } as const;
 /**
  * The year going by (#370; sim/SeasonClock.ts): a season gives way to the next in a tunnel that hides the window for `leastS` yet. The
  * light in the carriage takes `lightS` for it, or less, as it does for a night's end; and of the land outside what is not done
- * `forcedM` (m) before the light is done at once.
+ * `forcedM` (m) before the light is done at once. What takes time is made ready from `nearS` before a day's length of riding is over, where no
+ * night tells of it sooner.
  */
-export const SEASON_TURN = { leastS: 4, lightS: 8, forcedM: 10 } as const;
+export const SEASON_TURN = { leastS: 4, lightS: 8, forcedM: 10, nearS: 120 } as const;
 /**
  * How often each thing moves as the day passes (render/LiveHour.ts), by how far it has to go: the colours by
  * this share of the passage, some ten times a second in its middle, and the sun by this angle (degrees), so
@@ -2003,11 +2006,11 @@ export const CARRIAGE_OUTLINE_WIDTH_PX = 1.35;
  * The carriage's advertisements (render/posters/): the margin round each in their texture, a share of its width; the width (texels) of the
  * first, wordless printing, which the start waits for; and the longest wait (ms) for an idle moment to
  * print in, how long it prints at a time where none came (at the least, and as a share of the wait), and
- * the pause where a browser tells of none.
+ * the pause where a browser tells of none; and how long at a time under another season's veil, where no frame is looked at.
  */
 export const POSTER_GUTTER = 1 / 48;
 export const POSTER_FIRST_TEXELS = 144;
-export const POSTER_IDLE = { waitMs: 120, lateMs: 16, lateShare: 0.25, elseMs: 30 } as const;
+export const POSTER_IDLE = { waitMs: 120, lateMs: 16, lateShare: 0.25, elseMs: 30, veiledMs: 100 } as const;
 /** How long (s) after the first picture the advertisements wait for their faces and their figures before they are printed at full size without what is not there. */
 export const POSTER_LATE_S = 2;
 

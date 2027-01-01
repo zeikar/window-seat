@@ -1,6 +1,7 @@
 import { DRAWN } from '../../palette';
 import type { Print } from '../posters/print';
 import { inkOf, shadeOf, smallPrint, toward } from './draw';
+import type { MachineSeason } from './machines';
 
 /*
  * The notice boards (millimetres, 1200 by 800): sheets of paper pinned to a backing behind glass, each one a thing a
@@ -16,7 +17,7 @@ const n = DRAWN.notice;
 const k = DRAWN.prints;
 
 /** A sheet drawn in its own millimetres from its upper left, `w` by `h`. */
-type Draw = (p: Print, w: number, h: number) => void;
+export type Draw = (p: Print, w: number, h: number) => void;
 
 /** Pin a sheet up: its shadow on the backing, the paper, what is on it, a turned-up corner, and its pins. */
 function pinned(p: Print, x: number, y: number, w: number, h: number, turn: number, paper: number, pins: 1 | 2 | 4, draw: Draw): void {
@@ -75,10 +76,19 @@ const timetable: Draw = (p, w, h) => {
   p.corners([[l, h * 0.155], [r, h * 0.155], [r, top + pitch * rows], [l, top + pitch * rows]]).stroke(n.green, 4);
 };
 
-/** The summer's festival: lanterns on their strings over a dark street, and fireworks behind the shrine's roof. */
-const festival: Draw = (p, w, h) => {
+/** A festival's sheet: its name and its day, what stands in its sky, what lies on the hall's roof, and the colour of the lanterns and of its foot. */
+export interface Festival {
+  readonly name: string;
+  readonly day: string;
+  readonly sky: Draw;
+  readonly roof?: Draw;
+  readonly lantern: readonly [number, number];
+  readonly foot: number;
+}
+
+/** Fireworks. */
+const bursts: Draw = (p, w, h) => {
   const { c } = p;
-  p.box(0, 0, w, h, p.down(0, h, k.night[0], k.night[1]));
   for (const [x, y, r, colour] of [[0.3, 0.27, 0.23, 0], [0.76, 0.18, 0.16, 1], [0.7, 0.42, 0.12, 2]] as const) {
     const ink = k.burst[colour];
     c.beginPath();
@@ -90,6 +100,13 @@ const festival: Draw = (p, w, h) => {
     p.stroke(ink, 5);
     p.oval(w * x, h * y, w * r * 0.12).fill(k.burst[0]);
   }
+};
+
+/** Lanterns on their strings over a dark street, and its season's sky behind the shrine's roof. */
+export const festival = (own: Festival): Draw => (p, w, h) => {
+  const { c } = p;
+  p.box(0, 0, w, h, p.down(0, h, k.night[0], k.night[1]));
+  own.sky(p, w, h);
   // The roof of the hall, and the crowd before it.
   c.beginPath();
   c.moveTo(w * 0.02, h * 0.72);
@@ -98,23 +115,24 @@ const festival: Draw = (p, w, h) => {
   c.quadraticCurveTo(w * 0.7, h * 0.66, w * 0.98, h * 0.72);
   c.closePath();
   p.fill(k.hall);
+  own.roof?.(p, w, h);
   p.box(w * 0.16, h * 0.7, w * 0.68, h * 0.1, k.hall);
   p.box(w * 0.4, h * 0.72, w * 0.2, h * 0.08, k.lantern[1]);
   for (let i = 0; i < 5; i++) {
     const [x, y] = [w * (0.12 + 0.19 * i), h * (0.575 + 0.05 * Math.sin((i / 4) * Math.PI))];
-    if (i !== 2) lantern(p, x, y, w * 0.062);
+    if (i !== 2) lantern(p, x, y, w * 0.062, own.lantern);
   }
-  p.box(0, h * 0.79, w, h * 0.21, k.lantern[0]);
-  p.column('夏まつり', w * 0.5, h * 0.05, { face: 'mincho', size: h * 0.115, ink: n.papers[0], edge: [k.night[0], 6], tight: 0.3 });
-  p.line('8月1日(土)', w * 0.5, h * 0.878, { face: 'gothic', size: h * 0.072, weight: 800, ink: n.papers[0], align: 'centre', fit: w * 0.86 });
+  p.box(0, h * 0.79, w, h * 0.21, own.foot);
+  p.column(own.name, w * 0.5, h * 0.05, { face: 'mincho', size: h * 0.115, ink: n.papers[0], edge: [k.night[0], 6], tight: 0.3 });
+  p.line(own.day, w * 0.5, h * 0.878, { face: 'gothic', size: h * 0.072, weight: 800, ink: n.papers[0], align: 'centre', fit: w * 0.86 });
   smallPrint(p, w * 0.14, h * 0.915, w * 0.72, 2, h * 0.032, n.papers[0], h * 0.014);
 };
 
-function lantern(p: Print, x: number, y: number, r: number): void {
-  p.box(x - 1.5, y - r * 2.6, 3, r * 1.6, k.lantern[1]);
-  p.oval(x, y, r, r * 1.12).fill(k.lantern[0]);
+function lantern(p: Print, x: number, y: number, r: number, [paper, light]: readonly [number, number]): void {
+  p.box(x - 1.5, y - r * 2.6, 3, r * 1.6, light);
+  p.oval(x, y, r, r * 1.12).fill(paper);
   p.inside(() => p.oval(x, y, r, r * 1.12), () => {
-    p.box(x - r * 0.5, y - r * 1.2, r * 0.7, r * 2.4, k.lantern[1]);
+    p.box(x - r * 0.5, y - r * 1.2, r * 0.7, r * 2.4, light);
     for (const at of [-0.5, 0, 0.5]) p.box(x - r, y + r * at, r * 2, 2, k.night[0], 0.5);
   });
   p.box(x - r * 0.5, y - r * 1.24, r, r * 0.24, k.hall);
@@ -226,9 +244,17 @@ function carriage(p: Print, x: number, y: number, w: number, h: number): void {
   for (const at of [0.2, 0.8]) p.oval(x + w * at, y + h * 1.06, h * 0.12).fill(dark);
 }
 
-/** A hill of sunflowers in July. */
-const sunflowers: Draw = (p, w, h) => {
+/** A hill of what flowers now: its name, from when, the ink round the name, and the hill under its sky. */
+export const flowers = (name: string, from: string, edge: number, hill: Draw): Draw => (p, w, h) => {
   p.box(0, 0, w, h * 0.6, p.down(0, h * 0.55, k.sky[0], k.sky[1]));
+  hill(p, w, h);
+  p.box(0, h * 0.86, w, h * 0.14, n.papers[0]);
+  p.line(name, w * 0.5, h * 0.225, { face: 'gothic', size: h * 0.17, weight: 800, ink: n.papers[0], edge: [edge, 7], align: 'centre', tight: 0.4, fit: w * 0.9 });
+  p.line(from, w * 0.5, h * 0.95, { face: 'gothic', size: h * 0.075, weight: 800, ink: n.red, align: 'centre', fit: w * 0.84 });
+};
+
+/** Sunflowers in July, row behind row. */
+const sunflowers: Draw = (p, w, h) => {
   for (const [x, y, r] of [[0.68, 0.38, 0.11], [0.8, 0.34, 0.14], [0.93, 0.39, 0.1]] as const) p.oval(w * x, h * y, w * r).fill(n.papers[0]);
   p.ridge([[-10, h * 0.5], [w * 0.4, h * 0.43], [w + 10, h * 0.5]], h * 0.64, k.stalk);
   p.box(0, h * 0.5, w, h * 0.5, k.field[1]);
@@ -242,9 +268,6 @@ const sunflowers: Draw = (p, w, h) => {
       p.oval(x, y, r * 0.46).fill(DRAWN.heart[0]);
     }
   }
-  p.box(0, h * 0.86, w, h * 0.14, n.papers[0]);
-  p.line('ひまわり', w * 0.5, h * 0.225, { face: 'gothic', size: h * 0.17, weight: 800, ink: n.papers[0], edge: [k.train[1], 7], align: 'centre', tight: 0.4, fit: w * 0.9 });
-  p.line('7月20日〜', w * 0.5, h * 0.95, { face: 'gothic', size: h * 0.075, weight: 800, ink: n.red, align: 'centre', fit: w * 0.84 });
 };
 
 /** The line and its stations, and what it costs to each: rows of figures under a plan of the way. */
@@ -266,45 +289,69 @@ const fares: Draw = (p, w, h) => {
   }
 };
 
-/** Swimming in the river, or an evening's ghost story: a school's own sheet, coloured by hand. */
-const school: Draw = (p, w, h) => {
-  const { c } = p;
-  p.line('夏休み', w * 0.5, h * 0.2, { face: 'gothic', size: h * 0.16, weight: 800, ink: n.blue, align: 'centre', fit: w * 0.86 });
+/** A school's own sheet, coloured by hand: its word, and a picture over `land`, the hills where nothing else is said. */
+export const school = (word: string, picture: Draw, hill: number = k.hill, land: number = k.river): Draw => (p, w, h) => {
+  p.line(word, w * 0.5, h * 0.2, { face: 'gothic', size: h * 0.16, weight: 800, ink: n.blue, align: 'centre', fit: w * 0.86 });
   p.box(w * 0.08, h * 0.27, w * 0.84, h * 0.46, k.sky[1]);
   p.inside(
     () => p.corners([[w * 0.08, h * 0.27], [w * 0.92, h * 0.27], [w * 0.92, h * 0.73], [w * 0.08, h * 0.73]]),
     () => {
       p.oval(w * 0.76, h * 0.38, w * 0.1).fill(n.yellow);
-      p.ridge([[0, h * 0.58], [w * 0.3, h * 0.42], [w * 0.62, h * 0.6], [w, h * 0.48]], h * 0.8, k.hill);
-      p.box(0, h * 0.62, w, h * 0.2, k.river);
-      // A melon, cut.
-      c.beginPath();
-      c.arc(w * 0.36, h * 0.52, w * 0.19, 0.1, Math.PI + 0.1);
-      c.closePath();
-      p.fill(n.green);
-      c.beginPath();
-      c.arc(w * 0.36, h * 0.52, w * 0.155, 0.1, Math.PI + 0.1);
-      c.closePath();
-      p.fill(n.red);
-      for (const [a, b] of [[-0.07, 0.03], [0, 0.055], [0.07, 0.035], [-0.02, 0.02], [0.045, 0.075]] as const) p.oval(w * (0.36 + a), h * 0.52 + w * (b + 0.03), 3.6).fill(n.ink);
+      p.ridge([[0, h * 0.58], [w * 0.3, h * 0.42], [w * 0.62, h * 0.6], [w, h * 0.48]], h * 0.8, hill);
+      p.box(0, h * 0.62, w, h * 0.2, land);
+      picture(p, w, h);
     },
   );
   p.corners([[w * 0.08, h * 0.27], [w * 0.92, h * 0.27], [w * 0.92, h * 0.73], [w * 0.08, h * 0.73]]).stroke(n.ink, 4);
   smallPrint(p, w * 0.1, h * 0.79, w * 0.8, 3, h * 0.062, n.ink, h * 0.024);
 };
 
-/** A flyer in two colours: a market in the morning. */
-const market: Draw = (p, w, h) => {
+/** A melon, cut. */
+const cutMelon: Draw = (p, w, h) => {
+  const { c } = p;
+  c.beginPath();
+  c.arc(w * 0.36, h * 0.52, w * 0.19, 0.1, Math.PI + 0.1);
+  c.closePath();
+  p.fill(n.green);
+  c.beginPath();
+  c.arc(w * 0.36, h * 0.52, w * 0.155, 0.1, Math.PI + 0.1);
+  c.closePath();
+  p.fill(n.red);
+  for (const [a, b] of [[-0.07, 0.03], [0, 0.055], [0.07, 0.035], [-0.02, 0.02], [0.045, 0.075]] as const) p.oval(w * (0.36 + a), h * 0.52 + w * (b + 0.03), 3.6).fill(n.ink);
+};
+
+/** A flyer in two colours, a market in the morning: what it sells, drawn at (x, y) some `r` across. */
+export const market = (ware: string, drawn: (p: Print, x: number, y: number, r: number) => void): Draw => (p, w, h) => {
   p.box(0, 0, w, h, n.yellow);
   p.box(0, h * 0.7, w, h * 0.3, n.green);
   p.line('朝の', w * 0.08, h * 0.3, { face: 'gothic', size: h * 0.2, weight: 800, ink: n.red });
-  p.line('トマト', w * 0.08, h * 0.58, { face: 'gothic', size: h * 0.25, weight: 800, ink: n.red, fit: w * 0.56 });
-  const [x, y, r] = [w * 0.8, h * 0.46, h * 0.2];
-  p.oval(x, y, r * 1.08, r).fill(n.red);
-  p.inside(() => p.oval(x, y, r * 1.08, r), () => p.box(x + r * 0.35, y - r, r, r * 2, shadeOf(n.red)));
+  p.line(ware, w * 0.08, h * 0.58, { face: 'gothic', size: h * 0.25, weight: 800, ink: n.red, fit: w * 0.56 });
+  drawn(p, w * 0.8, h * 0.46, h * 0.2);
+  smallPrint(p, w * 0.08, h * 0.78, w * 0.84, 2, h * 0.09, n.papers[0], h * 0.04);
+};
+
+/** A round fruit with its shade, its light and the leaves at its top. */
+export const fruit = (colour: number) => (p: Print, x: number, y: number, r: number): void => {
+  p.oval(x, y, r * 1.08, r).fill(colour);
+  p.inside(() => p.oval(x, y, r * 1.08, r), () => p.box(x + r * 0.35, y - r, r, r * 2, shadeOf(colour)));
   p.oval(x - r * 0.42, y - r * 0.4, r * 0.22, r * 0.14).fill(DRAWN.white);
   for (const a of [-2.3, -1.57, -0.84]) p.at(x, y - r * 0.8, a, 1, () => p.oval(r * 0.3, 0, r * 0.34, r * 0.11).fill(n.green));
-  smallPrint(p, w * 0.08, h * 0.78, w * 0.84, 2, h * 0.09, n.papers[0], h * 0.04);
+};
+
+/** What on the boards, and on the machine beside them, is a season's own; the summer's machine is machines.ts's. */
+export interface Notices {
+  readonly machine?: MachineSeason;
+  readonly festival: Draw;
+  readonly flowers: Draw;
+  readonly school: Draw;
+  readonly market: Draw;
+}
+
+export const SUMMER_NOTICES: Notices = {
+  festival: festival({ name: '夏まつり', day: '8月1日(土)', sky: bursts, lantern: k.lantern, foot: k.lantern[0] }),
+  flowers: flowers('ひまわり', '7月20日〜', k.train[1], sunflowers),
+  school: school('夏休み', cutMelon),
+  market: market('トマト', fruit(n.red)),
 };
 
 /** The backing, its cloth a little faded, and the frame's shadow along its top and its left. */
@@ -324,22 +371,22 @@ function glazed(p: Print): void {
 }
 
 /** The first board: the trains, the way about, a word from the railway, and what the village has to say. */
-export function noticeTrains(p: Print): void {
+export function noticeTrains(p: Print, season: Notices = SUMMER_NOTICES): void {
   backing(p);
   pinned(p, 46, 52, 400, 700, 0.004, n.papers[0], 4, timetable);
   pinned(p, 476, 58, 392, 290, -0.012, n.papers[0], 2, map);
   pinned(p, 486, 384, 262, 368, 0.022, n.papers[3], 2, lostCat);
   pinned(p, 896, 52, 262, 356, 0.01, n.papers[0], 2, railway);
-  pinned(p, 782, 446, 340, 226, -0.03, n.papers[1], 2, market);
+  pinned(p, 782, 446, 340, 226, -0.03, n.papers[1], 2, season.market);
   glazed(p);
 }
 
-/** The second: the summer's own. */
-export function noticeSummer(p: Print): void {
+/** The second: the season's own. */
+export function noticeSeason(p: Print, season: Notices = SUMMER_NOTICES): void {
   backing(p);
-  pinned(p, 48, 50, 440, 700, -0.006, n.papers[0], 4, festival);
-  pinned(p, 520, 56, 316, 424, 0.014, n.papers[0], 2, sunflowers);
-  pinned(p, 866, 50, 290, 390, -0.012, n.papers[2], 2, school);
+  pinned(p, 48, 50, 440, 700, -0.006, n.papers[0], 4, season.festival);
+  pinned(p, 520, 56, 316, 424, 0.014, n.papers[0], 2, season.flowers);
+  pinned(p, 866, 50, 290, 390, -0.012, n.papers[2], 2, season.school);
   pinned(p, 526, 514, 430, 238, -0.006, n.papers[0], 2, fares);
   pinned(p, 986, 478, 172, 240, 0.03, n.papers[3], 2, (q, w, h) => {
     q.box(0, 0, w, h * 0.22, n.blue);

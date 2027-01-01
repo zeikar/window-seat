@@ -38,6 +38,11 @@ export class SeasonClock {
     return this.isDue;
   }
 
+  /** Whether the next season is near: due, or a day's length of riding nearly over. What takes time can be made ready. */
+  get near(): boolean {
+    return this.passing && (this.isDue || this.ridden >= DAY_LENGTH_S - SEASON_TURN.nearS);
+  }
+
   /** Have the year go by from now on, with a whole day ahead of it, or stand. */
   pass(on: boolean): void {
     if (on === this.passing) return;

@@ -63,6 +63,20 @@ describe('the year going by', () => {
     }
   });
 
+  it('says when it is near, for what takes time to be made ready: where it waits for a tunnel, and before a day’s length of riding is over', () => {
+    const clock = new SeasonClock(tunnels(), true);
+    expect(clock.near).toBe(false);
+    clock.update(DAY_LENGTH_S - SEASON_TURN.nearS - 1, 0, 20, 0, true);
+    expect(clock.near).toBe(false);
+    clock.update(2, 1, 20, 0, true);
+    expect([clock.near, clock.due]).toEqual([true, false]);
+    clock.pass(false);
+    expect(clock.near).toBe(false);
+    const dawn = new SeasonClock(tunnels(), true);
+    dawn.update(1, 0, 20, 1, false);
+    expect([dawn.near, dawn.due]).toEqual([true, true]);
+  });
+
   it('stands while no time passes and while the rider holds a season, and begins with a whole day when it goes on', () => {
     const line = tunnels([0, 1e9]);
     const clock = new SeasonClock(line, false);

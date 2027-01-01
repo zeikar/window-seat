@@ -11,6 +11,11 @@ export type Dot = readonly [x: number, y: number, corner?: number];
 /** A point of a line, and how wide the line is there. */
 export type Nib = readonly [x: number, y: number, w: number];
 
+/** An oval's outline, for the pen to go round. */
+export function ring(x: number, y: number, rx: number, ry = rx): Dot[] {
+  return Array.from({ length: 12 }, (_, i): Dot => [x + Math.cos((i / 6) * Math.PI) * rx, y + Math.sin((i / 6) * Math.PI) * ry]);
+}
+
 /** The handle a soft line has at a point: along its neighbours, as long as the side it reaches into. A corner has none. */
 function handle(a: Dot, b: Dot, d: Dot, side: 1 | -1, corner: boolean): readonly [number, number] {
   if (corner) return [b[0], b[1]];

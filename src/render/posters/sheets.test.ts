@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { typeOf } from '../../../scripts/poster-characters';
 import { Print, SHEET_FOLD, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
-import { SHEET_NAMES, SHEETS, type Sheet } from './sheets';
+import * as figures from './figures/figures';
+import { seasonSheets } from './seasons/table';
+import { isSeasonal, SHEET_NAMES, SHEETS, type Sheet } from './sheets';
+
+const SEASON_SHEETS = seasonSheets(figures);
+/** Every sheet, and each in the other seasons (#379), which keep the rules the summer's do. */
+const ALL: readonly (readonly [string, Sheet])[] = SHEET_NAMES.flatMap((name) => [
+  [name, SHEETS[name]] as const,
+  ...(isSeasonal(name) ? Object.entries(SEASON_SHEETS[name]).map(([season, { draw }]) => [`${name} in ${season}`, { ...SHEETS[name], draw }] as const) : []),
+]);
 
 /** A context that draws nothing. */
 const nowhere = (): PrintContext => new Proxy({} as Record<string, unknown>, {
@@ -25,8 +34,8 @@ describe('the advertisements', () => {
     expect(large.filter((words) => words.includes('！')).length).toBeGreaterThanOrEqual(4);
   });
 
-  describe.each(SHEET_NAMES)('%s', (name) => {
-    const set = typeOf(SHEETS[name]);
+  describe.each(ALL)('%s', (_, sheet) => {
+    const set = typeOf(sheet);
 
     it('sets its words on the sheet', () => {
       expect(set.length).toBeGreaterThan(10);
@@ -45,7 +54,7 @@ describe('the advertisements', () => {
     });
 
     it('sets no word on what its picture shows, a figure’s face, hair or hands', () => {
-      const { picture } = SHEETS[name] as Sheet;
+      const { picture } = sheet;
       if (!picture) return;
       expect(picture.clear.length).toBeGreaterThan(0);
       for (const { text, box } of set) for (const part of picture.clear) {
@@ -54,7 +63,7 @@ describe('the advertisements', () => {
     });
 
     it('has a figure’s face in the part an ordinary window shows', () => {
-      const { picture } = SHEETS[name] as Sheet;
+      const { picture } = sheet;
       if (!picture?.face) return;
       const [left, eyes, right, chin] = picture.face;
       expect(eyes).toBeGreaterThan(SHEET_FOLD);
@@ -72,7 +81,7 @@ describe('the advertisements', () => {
       // Both have drawn alike from the sheet's chance when the gloss is laid: no cloud and no light jumps as the full one hangs.
       const [small, full] = [true, false].map((rough) => {
         const print = new Print(nowhere(), false, 1, rough);
-        (SHEETS[name] as Sheet).draw(print);
+        sheet.draw(print);
         return print.random.next();
       });
       expect(small).toBe(full);
@@ -84,7 +93,7 @@ describe('the advertisements', () => {
     });
 
     it('sets nothing without its faces', () => {
-      expect(typeOf(SHEETS[name], false)).toEqual([]);
+      expect(typeOf(sheet, false)).toEqual([]);
     });
   });
 });
