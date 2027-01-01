@@ -35,7 +35,8 @@ import { createGroundMaterial } from './worldMaterials';
  * ragged edge is its line.
  *
  * Another season (#361; vegetation/seasonPlants.ts) has the same atlas painted again in place, and every slot filled again with what
- * stands then, in its leaves: the same boxes, buffers and programs, and summer's again after it.
+ * stands then, in its leaves: the same boxes, buffers and programs, and summer's again after it. Where it comes behind a tunnel's wall
+ * (#370) no tree is in sight, so there is no haste: those in view at the tunnel's end come first, one picture a frame.
  */
 
 /** How a preset draws the trees: its pictures' detail, whether MSAA takes their coverage, and whether the wind has gusts (they are baked for the grass). */
@@ -314,11 +315,13 @@ export const forestLayer: LayerKind<ChunkDescription> = {
     const caster = emptyCaster(shape);
     const paint = (at: number, more: number): void => {
       if (painter.unpainted === 0) return;
-      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length), painter.season);
+      const { seenFrom } = painter;
+      if (seenFrom === Infinity) return;
+      const needs = pictureNeeds(slots.flatMap((slot) => (slot.chunk ? [slot.chunk] : [])), seenFrom ?? at, painter, shadowReach(look, registry.settings!.shadows), new Float64Array(painter.pictures.length), painter.season);
       // The ridges stand in view everywhere, and beyond the fields a village's trees, one or two in flower (render/vegetation/ridgeCrowns.ts).
       painter.pictures.forEach((p, i) => (p.style === 'canopy' || p.style === 'hydrangea') && (needs[i] = 0));
       const waiting = [...needs.keys()].filter((i) => !painter.isPainted(i)).sort((a, b) => needs[a]! - needs[b]!);
-      const now = waiting.filter((i) => needs[i] === 0);
+      const now = seenFrom === null ? waiting.filter((i) => needs[i] === 0) : [];
       painter.paint([...now, ...waiting.slice(now.length, now.length + more)]);
     };
     const kind = {
@@ -345,7 +348,7 @@ export const forestLayer: LayerKind<ChunkDescription> = {
       },
       renew(): void {
         turnPainter(look, painter);
-        // What is in view at once: it is drawn next.
+        // What is in view at once: it is drawn next, but behind a tunnel's wall.
         if (distance !== null) paint(distance, 0);
       },
       update(frame: LayerFrame): void {

@@ -5,9 +5,9 @@
  */
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import { DUSK, GOLDEN_HOUR, NIGHT, SEASON_COLOURS, SUMMER_DAY, UI_COLORS, type Palette, type SeasonColours } from '../src/palette.ts';
-import { SEASON_PARAM, SEASON_STORAGE_KEY } from '../src/render/seasonSetting.ts';
+import { SEASON_NOW_PARAM, SEASON_PARAM, SEASON_STORAGE_KEY } from '../src/render/seasonSetting.ts';
 import { HOUR_PARAM, TIME_PARAM, TIME_STORAGE_KEY } from '../src/render/timeOfDay.ts';
-import { SEASONS, SEASONS_READY, type Season } from '../src/sim/season.ts';
+import { choicesOf, SEASONS, SEASONS_READY, type Season } from '../src/sim/season.ts';
 import { hex, skyGradient } from '../src/ui/firstSky.ts';
 
 /** The hours a rider can hold, by their names in the time setting. The passing day opens in the first. */
@@ -54,8 +54,11 @@ const beginsIn = (offered: readonly Season[]): string => `try {
   const from = new URLSearchParams(comeback.taken?.search ?? location.search);
   // Blocked storage takes nothing from what the address names.
   const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-  const season = [from.get('${SEASON_PARAM}')?.trim().toLowerCase(), kept('${SEASON_STORAGE_KEY}')].find((name) => ${JSON.stringify(offered)}.includes(name));
-  if (season) document.documentElement.dataset.season = season;
+  const named = (param) => from.get(param)?.trim().toLowerCase();
+  const season = [named('${SEASON_PARAM}'), kept('${SEASON_STORAGE_KEY}')].find((name) => ${JSON.stringify(choicesOf(offered))}.includes(name));
+  // As the year goes by it begins in the season a link names, else in summer, which is what :root has.
+  const first = season === 'passing' ? ${JSON.stringify(offered)}.find((name) => name === named('${SEASON_NOW_PARAM}')) : season;
+  if (first) document.documentElement.dataset.season = first;
   const time = from.get('${TIME_PARAM}') ?? kept('${TIME_STORAGE_KEY}') ?? 'auto';
   document.documentElement.dataset.hour = time === 'auto' ? (from.get('${HOUR_PARAM}') ?? '') : time;
 } catch {}`;

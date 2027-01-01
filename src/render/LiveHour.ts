@@ -53,6 +53,7 @@ export class LiveHour {
   /** What is in force: the hour there now, as far closed over as the sky is. */
   private readonly inForce: HourBuffer;
   private asked = false;
+  private coming = false;
   /** How far the sky is closed over (0–1), as last told and a frame before, and what of it the colours and the light are made for. */
   private cover: number;
   private coverBefore: number;
@@ -94,6 +95,11 @@ export class LiveHour {
     return this.asked || this.renewing || this.behind || this.cover !== this.coverInForce || this.coverInForce !== this.lightCover;
   }
 
+  /** Whether an hour that was {@link put} is still to be whole, whatever the weather does meanwhile. */
+  get arriving(): boolean {
+    return this.coming;
+  }
+
   /** How many hours have been put in force since the start. */
   get changes(): number {
     return this.count;
@@ -119,7 +125,7 @@ export class LiveHour {
    */
   put(hour: Hour): void {
     mixSkiesInto(hour, hour, 0, this.wanted);
-    this.asked = true;
+    this.asked = this.coming = true;
     this.passing = false;
     if (!this.parts.engine.looping) this.settle();
   }
@@ -293,6 +299,7 @@ export class LiveHour {
 
   private end(): void {
     this.renewing = false;
+    this.coming = this.asked;
     const passing = this.passing && !this.asked;
     const moving = passing || this.cover !== this.coverInForce;
     if (!moving) this.parts.skyLight.following = true;

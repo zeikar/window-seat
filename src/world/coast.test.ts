@@ -231,10 +231,11 @@ describe('the coast', () => {
     expect(ends).toBeGreaterThan(4);
   });
 
-  it('opens the sea wall over the road of every level crossing, the wall running whole elsewhere', () => {
+  // In two parts, as all the seeds at once come near a test's time limit on a slow machine.
+  it.each([[SEEDS.slice(0, 3)], [SEEDS.slice(3)]])('opens the sea wall over the road of every level crossing, the wall running whole elsewhere (seeds %j)', (seeds) => {
     let gapped = 0;
     let whole = 0;
-    for (const seed of SEEDS) {
+    for (const seed of seeds) {
       for (let index = 0; index < 600; index++) {
         const chunk = generateChunk(seed, index);
         const samples = chunk.middle.shore;

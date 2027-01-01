@@ -226,6 +226,12 @@ export class TreePainter implements DrawnOnce {
   /** The page is out of sight: nothing is painted until an update that is seen asks for what is in view. */
   resting = false;
 
+  /**
+   * While a tunnel hides all that is painted (LiveSeason.ts): how far along the line (m) it will next be seen. The layer measures what is
+   * needed from there, and paints that bit by bit; nothing yet at Infinity. Null where the trees are in sight.
+   */
+  seenFrom: number | null = null;
+
   /** Paint these pictures now (those painted already are skipped). */
   paint(which: readonly number[]): void {
     const { renderer, target, library } = this;

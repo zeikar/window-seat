@@ -168,7 +168,7 @@ describe('the settings menu', () => {
     expect(section.options.map((o) => [o, section.text(o)])).toEqual([['summer', 'Summer'], ['autumn', 'Autumn']]);
     section.select('summer');
     expect(calls).toEqual(['summer']);
-    expect(seasonStatus('spring')).toBe('Season: Spring');
+    expect([seasonStatus('spring'), seasonStatus('passing')]).toEqual(['Season: Spring', 'Season: Passing']);
   });
 
   it('builds the sound section over the sound control, off and the volumes in one row, and says whether the sound is on', () => {
