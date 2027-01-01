@@ -322,7 +322,9 @@ describe('the village and forest layers', () => {
         // Low's trees: one flat card each, on its foot, the nearest first (Medium's: vegetation/treeCards.test.ts); and of a great tree's leaves the larger clumps, and of a bright wood's spare brush a share.
         const leaves = chunk.middle.stationTrees.filter((t) => (t.rank ?? 0) < PRESETS.low.trees.banks);
         const planted = chunk.middle.trees.filter((t) => t.card !== 'brush' || (t.rank ?? 0) < PRESETS.low.trees.banks);
-        const wanted = [...chunk.near.vergePlants, ...planted, ...leaves, ...chunk.middle.yardPlants].sort((a, b) => a.lateral - b.lateral);
+        // Of the tufts along the walls' feet, too (#350).
+        const yards = chunk.middle.yardPlants.filter((t) => (t.rank ?? 0) < PRESETS.low.trees.banks);
+        const wanted = [...chunk.near.vergePlants, ...planted, ...leaves, ...yards].sort((a, b) => a.lateral - b.lateral);
         const mesh = instanced(object, 'trees-flat');
         expect(mesh.count).toBe(wanted.length);
         expect(instanced(object, 'trees-crowns').count).toBe(0);
