@@ -1,5 +1,5 @@
 import { playAsMedia, SoundSetting } from './audio/SoundSetting';
-import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_LATE_S } from './config';
+import { CHECK_FLAG, DAY_START_REST_S, DAY_STATIONS, GPU_OVERLAY_REFRESH_MS, GPU_TIMER_FLAG, MEASURE_FLAG, POSTER_LATE_S, SEASON_VEIL_WAIT_MS } from './config';
 import { readLeft } from './comeback';
 import { installDebugHandle } from './debug';
 import { motionPrefs, prefersReducedMotion, watchReducedMotion } from './motion';
@@ -10,11 +10,12 @@ import { gapCast } from './render/atmosphere/rainAir';
 import { getBakedTextures } from './render/bake';
 import { Carriage, createTrainShadowBody, GLASS_TINT, lookAtInterior } from './render/Carriage';
 import { Engine } from './render/Engine';
-import { loadPosterFonts, loadStationFont } from './render/fonts';
+import { loadPosterFonts, loadStationFont, SEASON_FONTS } from './render/fonts';
 import { importAgain, keepLoading } from './render/loading';
 import { Posters } from './render/posters/Posters';
 import { frontUpload, posterUpload } from './render/posters/upload';
 import { Fronts } from './render/fronts/Fronts';
+import { SeasonPrints } from './render/SeasonPrints';
 import { Sun } from './render/light/Sun';
 import { isGpuTimerEnabled, type FrameTimeStats, type GpuTimer } from './render/gpuTimer';
 import { bloomParam } from './render/post/bloom';
@@ -157,6 +158,7 @@ const initialPreset = startPreset(qualityChoice, storage);
 // The carriage's advertisements (#285): the line's seed hangs them, without their words and figures until those come (below). A
 // new printing goes up a sheet at a time, between frames, and changes the night glass's picture of the carriage, and a stopped loop's frame.
 const posters = new Posters(textures.posters, seed, initialPreset, {
+  season: startSeason,
   upload: posterUpload(() => engine.renderer),
   onHung: (texture) => {
     carriage.hangPosters(texture);
@@ -165,7 +167,7 @@ const posters = new Posters(textures.posters, seed, initialPreset, {
   },
 });
 // What is drawn of the platforms and the villages' machines (#292), into their atlas, with the same faces.
-const fronts = new Fronts(textures.station, { send: frontUpload(() => engine.renderer), onDrawn: () => engine.redraw() });
+const fronts = new Fronts(textures.station, { season: startSeason, send: frontUpload(() => engine.renderer), onDrawn: () => engine.redraw() });
 // The surface material's preset defines, before any surface material is made, and the grass's and the trees';
 // and the sky, its clouds standing where the line's seed puts them.
 setSurfaceQuality(look, initialPreset);
@@ -343,19 +345,46 @@ const atOnce = (): boolean => timeStands || engine.paused || motion.reduced;
 // The passing day, or the hour the rider holds.
 const line = dayLine(seed);
 const clock = new DayClock(DAY_STATIONS, line, { at: startHour, restLeft: DAY_START_REST_S, crossingM: motion.sunCrossingM });
+/** A season the rider has chosen, to come under the veil, while it has not. */
+let coming: Season | null = null;
 // The year that goes by, a season a day, each coming over in a tunnel (#370).
 const year = new SeasonClock(line, seasonChoice === 'passing');
 const passYear = (dt: number): void => {
   const { distance, speed } = engine.ride;
   if (year.update(dt, distance, speed, clock.nights, !day.auto)) season.turn(nextSeason(season.now), distance + tunnelHiddenAhead(seed, distance));
   else if (season.turning) season.update(tunnelHiddenAhead(seed, distance), speed * dt);
+  // What the next season hangs in the carriage is printed ahead, in the night before it, or from when the rider chooses it.
+  prints.prepare(coming ?? (year.near || (year.passes && day.auto && day.hour === stationOf('night')) ? nextSeason(season.now) : null));
 };
 const day = new PassingDay(
   { clock, hours: dayHours, live: hour, auto: timeChoice === 'auto' && share === null, atOnce },
   share === null ? startHour : null,
 );
+// What is printed with a season's words and pictures (#379): another's text and drawings are a chunk, and their characters fonts, of their own.
+const prints = new SeasonPrints({
+  posters,
+  fronts,
+  // A ride may begin in the night before: not until all below is there.
+  load: () => queueMicrotask(() => {
+    const late = asksAgain('other seasons', () => prints.late());
+    void keepLoading(loadPosterFonts(document.fonts, undefined, SEASON_FONTS), late).then(() => pictured).then(() => {
+      posters.seasonFontsReady();
+      fronts.seasonFontsReady();
+    });
+    const load = importAgain(() => import('./render/otherSeasons'));
+    void keepLoading(async () => {
+      // Their drawings are made of the summer's.
+      const figures = await loadFigures();
+      const { seasonSheets, SEASON_NOTICES } = await load();
+      void pictured.then(() => {
+        posters.seasonsReady(seasonSheets(figures));
+        fronts.seasonsReady(SEASON_NOTICES);
+      });
+    }, late);
+  }),
+});
 // The one way to another season (#360).
-const season = new LiveSeason({ look, world, trees: treePainter(look), day, hour, engine, hours: SUMMER_HOURS });
+const season = new LiveSeason({ look, world, trees: treePainter(look), day, hour, prints, engine, hours: SUMMER_HOURS });
 const time = new TimeOfDay({
   choice: timeChoice,
   storage,
@@ -402,8 +431,6 @@ const skyIn = (to: Season): Palette => {
   const sky = seasonHours(SUMMER_HOURS, to)[DAY_STATIONS[day.hour ?? startHour]!.hour];
   return closeOverInto(sky, weather.overcast, createHour(sky.clear));
 };
-/** The season to come under the veil, while it has not. */
-let coming: Season | null = null;
 const seasonNow = (): Season => coming ?? season.now;
 const seasonSetting = new SeasonSetting({
   choice: seasonChoice,
@@ -420,11 +447,18 @@ const seasonSetting = new SeasonSetting({
     };
     if (atOnce() || tunnels.hidden) return turn();
     firstPaint.turn(skyGradient(skyIn(choice)), turn, () => {
-      // The one after the first: that one sends the graphics card all that has turned, and the veil's way out would go by while it does.
-      const { frames } = engine;
+      // What the season hangs in the carriage is waited for, but not for long. Then the frame after the first: that one sends the
+      // graphics card all that has turned, and the veil's way out would go by while it does.
+      prints.hurry(true);
+      const until = performance.now() + SEASON_VEIL_WAIT_MS;
+      let frames = Infinity;
       return firstPicture(() => {
         // Paused meanwhile, no frame comes by itself.
         if (!engine.looping) engine.redraw();
+        if (frames === Infinity && (prints.printed || performance.now() > until)) {
+          prints.hurry(false);
+          ({ frames } = engine);
+        }
         return engine.frames > frames + 1;
       }, nextDraw);
     });
@@ -472,6 +506,7 @@ void keepLoading(async () => {
   void pictured.then(() => posters.figuresReady(drawFigure));
 }, asksAgain('figures', () => posters.late()));
 void pictured.then(() => setTimeout(facesLate, POSTER_LATE_S * 1000));
+prints.ask(startSeason);
 
 watchReducedMotion(window, (reduced) => {
   motion = motionPrefs(reduced);

@@ -27,13 +27,13 @@ export function layGlow(name: FrontName, data: Uint8Array | Uint8ClampedArray, w
   for (const part of ['head', 'window', 'poster', 'payment', 'flap'] as const) lay(MACHINES[make][part], MACHINE_GLOW[part]);
 }
 
-/** The flat colours that stand for each until it is drawn, and in a test: [the whole, and for a machine its window]. */
-const FLAT: Readonly<Record<FrontName, number>> = {
+/** The flat colours that stand for each until it is drawn, and in a test. */
+export const FLAT: Readonly<Record<FrontName, number>> = {
   machineBlue: DRAWN.machines.blue.body[0],
   machineRed: DRAWN.machines.red.body[0],
   machineGreen: DRAWN.machines.green.body[0],
   noticeTrains: DRAWN.notice.papers[0],
-  noticeSummer: DRAWN.notice.papers[1],
+  noticeSeason: DRAWN.notice.papers[1],
   bin: DRAWN.bin.body[0],
   clock: DRAWN.clock[0],
   sunflower: DRAWN.petals.sunflower[0],

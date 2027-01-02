@@ -207,7 +207,7 @@ const OWN_COLOURS = [
   'VERGE', 'RAIN_BLOOMS', 'YARD_CROP', 'FENCE', 'FIREWORK_LIGHTS', 'SNOW', 'SNOW_HOLLOW', 'SNOW_BY_NIGHT',
 ];
 /** What the seasons have otherwise, by season. */
-const SEASONS = ['SEASON_COLOURS'];
+const SEASONS = ['SEASON_COLOURS', 'POSTER_SEASONS'];
 const HOURS = { GOLDEN_HOUR, SUMMER_DAY, DUSK, NIGHT, RAINY_DAY, RAINY_GOLDEN, RAINY_DUSK, RAINY_NIGHT, ACTIVE_PALETTE };
 
 /** Words of a light, or of what it does. */

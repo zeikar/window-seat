@@ -13,12 +13,13 @@ import { MACHINE_RECESS_M, TrimWriter } from '../stationMesh';
 import { CATS, CAT_OUTLINE } from './cat';
 import { budAt, catAt, clumpAt, clumpEnd, dialAt, kindAt, PLANTER_KINDS, sunflowerAt, sunflowerLeafAt } from './clumpMesh';
 import { DRINK_KINDS, DRINK_MM, drink, RED_LABEL } from './drinks';
-import { FRONT_PAINTERS, Fronts, type SendCell } from './Fronts';
+import { FRONT_PAINTERS, Fronts, SEASON_FRONTS, type SendCell } from './Fronts';
 import { layGlow } from './glow';
 import { flowerShape } from './leaves';
 import { FRONT_CELLS, FRONT_NAMES, FRONT_ROWS, frontHeight, plantMargins, plantSize, type FrontName } from './layout';
 import { MACHINE_CELLS, machineBody, machineFront } from './machineMesh';
 import { CASE_SIDE, MACHINES, type Box, type MachineMake } from './machines';
+import { SEASON_NOTICES } from './seasonNotices';
 import { CLUMPS, FAR_OUTLINES, MOUNDS, OUTLINES, outlineAt } from './plants';
 
 const MAKES = Object.keys(MACHINES) as MachineMake[];
@@ -399,6 +400,75 @@ describe('Fronts', () => {
     expect(fronts.printed).toBe(true);
     fronts.fontsLate();
     expect(moment()).toBe(false);
+  });
+
+  it('draws another season’s ahead and keeps them, and sends them in a turn’s frames, one each (#379)', () => {
+    const send = vi.fn<SendCell>();
+    const { data, fronts, moment, onDrawn } = shop(send);
+    fronts.fontsReady();
+    fronts.seasonsReady(SEASON_NOTICES);
+    fronts.seasonFontsReady();
+    all(moment);
+    send.mockClear();
+    onDrawn.mockClear();
+    const before = data.slice();
+    fronts.prepare('autumn');
+    expect(all(moment)).toBe(SEASON_FRONTS.length);
+    expect(Buffer.compare(data, before)).toBe(0);
+    expect([send.mock.calls.length, fronts.printed, fronts.next()]).toEqual([0, true, false]);
+    fronts.turn('autumn');
+    SEASON_FRONTS.forEach((name, i) => {
+      expect(fronts.printed).toBe(false);
+      expect(fronts.next()).toBe(true);
+      const [x, y] = FRONT_CELLS[name];
+      expect(send.mock.calls.at(-1)!.slice(2)).toEqual([x, STATION_ATLAS_SIZE + y, i === SEASON_FRONTS.length - 1]);
+    });
+    expect([send.mock.calls.length, fronts.printed, fronts.next(), moment()]).toEqual([SEASON_FRONTS.length, true, false, false]);
+    expect(onDrawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves no cell of a season whose turn was broken off, and draws one that comes unprepared when it can', () => {
+    const { fronts, moment } = shop();
+    fronts.fontsReady();
+    all(moment);
+    fronts.prepare('autumn');
+    expect(moment()).toBe(false);
+    fronts.seasonsReady(SEASON_NOTICES);
+    fronts.seasonFontsReady();
+    all(moment);
+    fronts.turn('autumn');
+    fronts.next();
+    // One of the three is in: the summer's are drawn again.
+    fronts.turn('summer');
+    expect(fronts.printed).toBe(false);
+    expect(all(moment)).toBe(SEASON_FRONTS.length);
+    expect(fronts.printed).toBe(true);
+    fronts.turn('winter');
+    expect([fronts.next(), fronts.printed]).toEqual([false, false]);
+    expect(all(moment)).toBe(SEASON_FRONTS.length);
+    expect(fronts.printed).toBe(true);
+    // And back before anything is drawn of the next: nothing is left to do.
+    fronts.turn('spring');
+    fronts.turn('winter');
+    all(moment);
+    expect(fronts.printed).toBe(true);
+  });
+
+  it('draws a season’s own plain while what it says does not come, and then whole', () => {
+    const { fronts, moment, letters } = shop();
+    fronts.fontsReady();
+    all(moment);
+    const before = letters();
+    fronts.turn('winter');
+    expect(moment()).toBe(false);
+    fronts.fontsLate();
+    expect(all(moment)).toBe(SEASON_FRONTS.length);
+    expect([letters(), fronts.printed]).toEqual([before, false]);
+    fronts.seasonsReady(SEASON_NOTICES);
+    fronts.seasonFontsReady();
+    expect(all(moment)).toBe(SEASON_FRONTS.length);
+    expect(fronts.printed).toBe(true);
+    expect(letters()).toBeGreaterThan(before);
   });
 
   it('sends a cell where it lies, the atlas’s rows running down as its picture’s do, its smaller levels with the last', () => {

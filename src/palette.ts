@@ -1292,6 +1292,113 @@ export const POSTER = {
 } as const;
 
 /**
+ * What the other three seasons print with (render/posters/seasons/): `things` and `farm` are small drawings' inks, `farm` beside
+ * POSTER.farmShop's; `scene` the new parts of the large drawings; `dyes` what a summer part is dipped in, from hue to hue (degrees)
+ * and then its inks from dark to light; the rest are sheets' own.
+ */
+export const POSTER_SEASONS = {
+  /** The platforms' notices (render/fronts/seasonNotices.ts), flat and few as the summer's are (DRAWN.prints). */
+  notices: {
+    moon: [0xffe9a8, 0xf2d27c], leaves: [0xe4532f, 0xf2943a, 0xf4c344], snow: [0xf8fbff, 0xd5e2f1, 0x7c93bd], blossom: [0xfbd3de, 0xf4b1c6, 0xd9627f],
+    bark: 0x6a4a46, warm: [0xf6643c, 0xffd27a], pink: [0xf58ba6, 0xffe3c4], foot: { autumn: 0xb8402c, winter: 0x2f6fae, spring: 0xd95f84 },
+    cosmos: [0xf08fb4, 0xfbe3ec, 0xc9447e], cosmosDeep: 0xa83a6c, stalk: 0x6fae52, stubble: 0xd9b65c, sand: 0xeadcae, meadow: 0x9fce6e, leaf: 0x3f8a52, leafDeep: 0x2b6a46,
+    camellia: [0xd8394a, 0x9c2438], rape: [0xffe45c, 0xf4c92c], basket: 0xe3b673, carrot: 0xf08a34, satchel: [0xd8433c, 0xa82f36], grape: 0x6a4a9c, mandarin: 0xf59a2c,
+  },
+  things: {
+    red: 0xd8432e, redDeep: 0xa82a2c, redLine: 0x6b1a22, gold: 0xf3bf3c, goldDeep: 0xd8962a, goldLine: 0x8a5514, orange: 0xe9853a,
+    nut: 0xa8683a, nutDeep: 0x7a4528, nutLine: 0x3f2118, husk: 0x8f7346, cream: 0xfbeed2,
+    petal: 0xfbdbe2, petalDeep: 0xe98fa8, petalLine: 0xb4586f, pollen: 0xf2c04a, snow: 0xf8fafc, snowShade: 0xc3d3e8, snowLine: 0x7f97b8,
+  },
+  farm: {
+    yam: 0xb0436a, yamDark: 0x7f2a4e, yamLine: 0x4a1630, gourd: 0x3f7a48, gourdDark: 0x23502f, husk: 0xc39a5c, huskLine: 0x6b4a24,
+    sack: 0xe3c592, sackDark: 0xb98f56, sackLine: 0x6f4c26, kaki: 0xef8430, kakiDark: 0xcb5c20, kakiLine: 0x8a3612,
+    nut: 0x8f4a2c, nutDark: 0x5f2a1e, nutLine: 0x38170f, mush: 0xa9714a, white: 0xf7f7ee, whiteShade: 0xcfdcd2, rootRed: 0xe0607a,
+    orange: 0xf79a2c, bark: 0xa5713f, berry: 0xe23b42, onion: 0xdf9f4c, stalk: 0x8fc06a,
+  },
+  bank: { bag: 0xf8f3e6, bagShade: 0xd9cfbe, cord: 0xd8432e, book: 0x4f8fb8, bookDark: 0x35688c, bookLine: 0x1f3f5c },
+  tea: {
+    autumn: { bowl: 0xd9c3a0, bowlDark: 0xa98a63, glaze: 0x7a4a34, line: 0x4a2a1c, tea: 0xa85a26, teaLit: 0xd98f48, label: 0x8a3a2c, cap: 0x7a4a34, capLine: 0x43241a },
+    winter: { bowl: 0xf3efe4, bowlDark: 0xbcc4cc, glaze: 0x3c5f92, line: 0x2c3f5c, tea: 0xe9b43c, teaLit: 0xf8dc7c, label: 0xb8721a, cap: 0xd89a2a, capLine: 0x7a4f12 },
+    spring: { bowl: 0xe6e9da, bowlDark: 0xaab99a, glaze: 0x6f9a5c, line: 0x35523a, tea: 0xa9b93c, teaLit: 0xdbe07c, label: 0x3f7a4a, cap: 0x5f9a54, capLine: 0x2c5a34 },
+    steam: 0xfdfefb,
+  },
+  sweets: {
+    leafRed: 0xcf4a30, leafRedShade: 0x9a2c2a, leafRedPale: 0xf0a060, leafRedLine: 0x551a1c, chestnut: 0xf2c45a, chestnutDark: 0xcb8f34,
+    bun: 0xfaf8f4, bunShade: 0xc6cfe0, bunLine: 0x5f7090, eye: 0xc23b32, rice: 0xf3b3bf, riceShade: 0xd98498, riceLine: 0x8f4258,
+  },
+  house: {
+    clay: 0xb5714a, clayDark: 0x824530, clayLight: 0xd99a6a, clayLine: 0x2c1620, glaze: 0xefe2c6, rice: 0xfbf8ee, riceShade: 0xcfc9d4, flame: 0xff8a3d,
+    tin: 0xc9a24a, tinDark: 0x8f6a2c, tinLight: 0xf2d98c, tinLine: 0x3a2618, knit: 0xc8483c, knitDark: 0x8f2a34, knitLight: 0xe98070,
+    cloth: 0x7fae8a, clothDark: 0x4f7f68, clothLight: 0xb8d8b4, clothLine: 0x1d3a3a, wool: 0x6f84b4, woolDark: 0x48598a, woolLine: 0x1e2444, wood: 0xc79a66,
+  },
+  museum: { bowl: 0x5d6a74, bowlDark: 0x38424c, bowlLight: 0x98a6ab, moon: 0xeed9a2, gold: 0xc9a24a, paper: 0xfaf3e6, red: 0xc8483c, redDark: 0x94303a, navy: 0x34508c, navyDark: 0x223662, ink: 0x2a2530, flake: 0x6f9cc4 },
+  rally: { sack: 0xe3c592, sackDark: 0xbf965e, box: 0xd9a866, boxDark: 0xb07c40, line: 0x5f3a1c },
+  kimono: {
+    autumn: [0xc8553a, 0xf0c05a, 0xf6e6c4, 0x7a2c2c], winter: [0xf3b9c0, 0xfbf3ee, 0xf2c45a, 0x3f6a54], spring: [0xf4a9bd, 0xfbe6ea, 0xf0c662, 0x6f9a5c],
+    fur: 0xfbf8f6, furShade: 0xcfd3e6, furLine: 0x8f93b4,
+  },
+  scene: {
+    moon: 0xfdeeb8, moonShade: 0xf2d487, moonLight: 0xffd98a, reed: 0xf0dcae, reedShade: 0xb89a66, reedStem: 0x8f8a4e, cloud: 0x6f76ac, cloudLit: 0xb9b6d4,
+    torii: 0xd9482e, toriiDark: 0x98281f, toriiLit: 0xf98a5c, toriiLine: 0x4a141c, black: 0x241a28, lantern: 0xffe2a0, lanternLit: 0xfff6d8, lanternLine: 0x8a4a24, lanternRed: 0xe2503a,
+    snow: 0xf6f9ff, snowShade: 0xb4c6e6, snowDeep: 0x7f97c6, snowNight: 0x7283b6, snowNightDeep: 0x44538a, snowGrove: 0x6273a8, pine: 0x2f5a48, pineDark: 0x1c3a36, pineLit: 0x5f8a68,
+    petal: 0xfbd5df, petalLit: 0xfff1f4, petalShade: 0xea9db4, petalDeep: 0xc4708f, petalNight: 0xd98fae, petalNightDeep: 0x7f4a7c, bark: 0x5a3c38, barkLit: 0x8f6450, barkDark: 0x33201f,
+    wood: 0xe8cfa0, arrow: 0xfbf8f0, arrowRed: 0xd8432e, arrowGold: 0xe6b54a, line: 0x4a2a24, dango: 0xf5a3b5, dangoWhite: 0xfbf6ea, dangoGreen: 0xa9c46a,
+    rape: 0xf9d934, rapeLit: 0xfff08a, rapeShade: 0xd9a81e, stubble: 0x9c8a6a, red: 0xdc4a2c, redLit: 0xf98a42, redDark: 0x96262a, gold: 0xf6b73c,
+    felt: 0x8f3440, feltLit: 0xc05a5c, feltDark: 0x5c1e30, feltLine: 0x35101c, knit: 0xf5ecdd, knitShade: 0xcfbfb4, knitLine: 0x8a6f6c, knitRed: 0xcf4438, knitRedDark: 0x94283a, knitRedLit: 0xec7a62, rose: 0xf0aeba, roseLit: 0xfbd8dc, roseDark: 0xc97488, roseLine: 0x7f3c50,
+    bird: 0xfbfaf6, birdShade: 0xc9cdd8, birdBack: 0x4a4550, birdLine: 0x34303c, birdPink: 0xe3b9b4, warbler: 0x94a04a, warblerDark: 0x66702f, warblerLit: 0xc4c97c, warblerLine: 0x333a1c,
+    cricket: 0x3a2a24, cricketLit: 0x8a6a4c, wing: 0xc9a878, wingVein: 0x5a3c2a, feeler: 0xf3ead2, flagBlue: 0x1f5aa0, flagDeep: 0x143c74, flagWhite: 0xf8f5ea, flagRed: 0xdc4432, flagGold: 0xf4c03c, pole: 0xc9a46a, poleDark: 0x8a6438, fish: 0x8fb0cc, fishDark: 0x3a5a80, crab: 0xe2502e, crabDark: 0xa82c24, crabLit: 0xf98f62,
+    pool: 0x9fd4ee, clam: 0xd9c2a2, clamDark: 0x8f7258, clamLine: 0x4a352c,
+  },
+  skies: {
+    moonNight: [0x0c1740, 0x1c2a5c, 0x3a4478, 0x5f5a88], snowNight: [0x0f1c44, 0x24366c, 0x4a5c92, 0x7f8cb8], bloomNight: [0x141840, 0x2c2a5e, 0x5a4478, 0x8f6490],
+    autumn: [0x2f7fd0, 0x62a8e4, 0xa4d0ee, 0xe2ecea], autumnBlue: [0x1a5cb4, 0x3a80cc, 0x6fa8e0, 0xb4d4ee], winter: [0x6fa4dc, 0x9cc2ea, 0xc6dcf2, 0xe8f0f6], winterBlue: [0x3a78c0, 0x6098d4, 0x92bce6, 0xc8dcf0],
+    spring: [0x62b2ea, 0x96cff2, 0xc4e6f4, 0xf4f0ee], springBlue: [0x3f8ede, 0x6cacec, 0x9ccaf4, 0xd4e4f6], autumnCloud: 0xfbf6ee, winterCloud: 0xf2f5fa, springCloud: 0xfffafa,
+  },
+  dyes: {
+    // The fields of rice, the grass and the hills.
+    harvest: [[62, 175, 0x5a4320, 0x9a7428, 0xd8a638, 0xf0cc62, 0xfbeaa8]],
+    meadow: [[62, 175, 0x4c4a26, 0x857a38, 0xb4a850, 0xd4ca7c, 0xf0ecbe]],
+    maples: [[62, 175, 0x5a1f22, 0xa8382a, 0xdc6a34, 0xf2a648, 0xfbdc92]],
+    snow: [[50, 185, 0x4f6690, 0x8ba3cc, 0xbccee8, 0xe4ecf8, 0xfbfdff]],
+    snowWoods: [[50, 260, 0x3a4a70, 0x6f85b0, 0xa8bcdc, 0xdce6f4, 0xfbfdff]],
+    fresh: [[62, 175, 0x3a6a34, 0x6fa03e, 0xa4c858, 0xcce27e, 0xf0f6c0]],
+    bloom: [[62, 175, 0x6a4a58, 0xb87c90, 0xe8aec0, 0xf8d4dc, 0xfff2f4]],
+    // The sea, and the shore at night.
+    coldSky: [[170, 260, 0x4a5c80, 0x7f94b8, 0xaabcd6, 0xd2deec, 0xf4f8fc]],
+    coldSea: [[170, 260, 0x18324e, 0x2f5c84, 0x5f8cae, 0xa4c4d8, 0xeaf2f6]],
+    autumnSea: [[170, 260, 0x12355c, 0x235f92, 0x4a90bc, 0x94c2d8, 0xeef4f2]],
+    snowSand: [[0, 170, 0x6f86b4, 0xa4b6d8, 0xccd8ec, 0xe8eff8, 0xfbfdff]],
+    nightSnow: [[0, 360, 0x1c2a58, 0x4a5c94, 0x8496c6, 0xc4d0ea, 0xfafcff]],
+    // Clothes: what is white or grey, a blue denim, a yellow shirt, a yukata's pale cloth.
+    navyWool: [[0, 360, 0x0f1730, 0x1a2746, 0x24365c, 0x34497a, 0x566ea2]],
+    camel: [[0, 360, 0x3a2418, 0x6f4a2c, 0xa0703f, 0xc4945a, 0xe4c08c]],
+    creamKnit: [[0, 360, 0x5a4440, 0x94807a, 0xcdbdb0, 0xece0d2, 0xfdf8f0]],
+    rosePale: [[0, 360, 0x6a3848, 0xa8687c, 0xdc9cac, 0xf4cad2, 0xfdeef0]],
+    mint: [[0, 360, 0x2c4a48, 0x5a8a82, 0x94bfb0, 0xc8e2d4, 0xf0f8f0]],
+    brick: [[0, 360, 0x35141a, 0x6c2626, 0xa03f32, 0xc4664c, 0xe49a78]],
+    ochreJacket: [[205, 225, 0x3a2716, 0x70491f, 0xa87430, 0xcf9c4e, 0xefcd8c]],
+    redCoat: [[205, 225, 0x35101c, 0x701f2c, 0xa83438, 0xcc5a50, 0xee9a86]],
+    sageJacket: [[205, 225, 0x2c4438, 0x5c7c62, 0x94b28c, 0xc2d6b2, 0xeaf2dc]],
+    yellowRust: [[18, 70, 0x3a1410, 0x7a2f1c, 0xb4502c, 0xd87a44, 0xf4b884]],
+    yellowNavy: [[18, 70, 0x101a34, 0x1f3258, 0x34508a, 0x5a7cb8, 0xb0c8ea]],
+    yellowWhite: [[18, 70, 0x4a5a78, 0x8fa0bc, 0xc8d4e4, 0xe8eef6, 0xfdfeff]],
+    kimonoAutumn: [[0, 360, 0x3a1418, 0x74262a, 0xa83c34, 0xc85c44, 0xe89470]],
+    kimonoWinter: [[0, 360, 0x2a0f24, 0x5e1a34, 0x982c40, 0xbc4a54, 0xe48c88]],
+    kimonoSpring: [[0, 360, 0x2c4a3c, 0x5c8468, 0x94ba8c, 0xc4dcac, 0xeaf4d4]],
+    // A bottle's blue glass: apple, citron, cherry.
+    apple: [[140, 260, 0x701c1c, 0xb03a2a, 0xe0743c, 0xf6b06a, 0xfde8c4]],
+    citron: [[140, 260, 0x7a5410, 0xc08a1c, 0xecbc3a, 0xf8dc7a, 0xfdf6d0]],
+    cherry: [[140, 260, 0x7c2c4c, 0xc05c80, 0xec94ac, 0xf8c4d0, 0xfdeef0]],
+    // The evening over a hot spring and behind a reader's window.
+    duskSnow: [[255, 65, 0x2c3460, 0x54629c, 0x8a98cc, 0xbcc6e6, 0xecf0fa]],
+    duskDeep: [[180, 40, 0x1c2048, 0x3c3c78, 0x6c5c9c, 0xa484b0, 0xe4b8bc]],
+    duskPale: [[180, 40, 0x4c5a80, 0x8494b8, 0xaebad4, 0xd2daea, 0xf4f6fa]],
+    duskSpring: [[180, 40, 0x6a5a90, 0xa896cc, 0xd0b8e0, 0xf0cfe0, 0xfdecec]],
+    rocksSnow: [[0, 360, 0x1c2440, 0x3c4868, 0x7484a4, 0xc4d0e4, 0xf8fbff]],
+  },
+} as const;
+
+/**
  * The inks of the nine advertisements with a drawing of their own (render/posters/figures/), a table for each by what it paints, and
  * `pen`, a lock's line and shade where a picture gives none. The light in them is the picture's own, printed on paper.
  */
@@ -1778,7 +1885,7 @@ export const DRAWN = {
   /** Their window: its case (lit, and under each shelf), its shelves (their front and its foot), the frame round it. */
   window: { back: [0xf1f7fb, 0xb9cbe2], shelf: [0xfcfdfd, 0xaab6cd], frame: [0x39425c, 0x262c42] },
   /** Under each drink: its tag, its figures, the strip of what is sold cold, and the buttons (lit, shade). */
-  tag: { card: 0xfffef8, ink: 0x33384f, cold: 0x2f7fd6, coldInk: 0xffffff, button: [0xeff6ff, 0x7ea6dc], soldOut: 0xe0483c },
+  tag: { card: 0xfffef8, ink: 0x33384f, cold: 0x2f7fd6, warm: 0xd9443a, coldInk: 0xffffff, button: [0xeff6ff, 0x7ea6dc], soldOut: 0xe0483c },
   /** The plate of the coins and notes, its slots, its figures, the pad for cards, and the steel of its fittings (lit, shade). */
   payment: { plate: [0x4b5570, 0x363e57], slot: 0x171b2c, figures: 0xff7a4a, pad: [0x3d8fe0, 0xf4faff], steel: [0xd9dfe6, 0x8f9bb0], note: 0x58c07c },
   /** The flap the drinks fall behind (lit, shade), and the dark behind it. */

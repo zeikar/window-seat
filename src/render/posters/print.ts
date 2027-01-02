@@ -34,6 +34,9 @@ export const FACE_FAMILY: Readonly<Record<Face, string>> = {
   round: 'Window Seat Round',
 };
 
+/** The family that holds what only the other three seasons' sheets set in a face (#379), asked where the face itself lacks a character. */
+export const seasonFamily = (face: Face): string => `${FACE_FAMILY[face]} Seasons`;
+
 /** How a line or a column is set. Lengths are in ems but `size` and `fit`, in the sheet's units. */
 export interface Setting {
   readonly face: Face;
@@ -342,7 +345,7 @@ export class Print {
   }
 
   private font({ face, weight = 700 }: Setting, size: number): string {
-    return `${weight} ${size}px "${FACE_FAMILY[face]}"`;
+    return `${weight} ${size}px "${FACE_FAMILY[face]}", "${seasonFamily(face)}"`;
   }
 
   /** The characters of a line, each with its place. */

@@ -1,8 +1,11 @@
 import gothicUrl from '../assets/fonts/poster-gothic.woff2?url';
 import minchoUrl from '../assets/fonts/poster-mincho.woff2?url';
 import roundUrl from '../assets/fonts/poster-round.woff2?url';
+import seasonsGothicUrl from '../assets/fonts/seasons-gothic.woff2?url&no-inline';
+import seasonsMinchoUrl from '../assets/fonts/seasons-mincho.woff2?url&no-inline';
+import seasonsRoundUrl from '../assets/fonts/seasons-round.woff2?url&no-inline';
 import stationFontUrl from '../assets/fonts/station-names.woff2?url';
-import { FACE_FAMILY, type Face as PosterFace } from './posters/print';
+import { FACE_FAMILY, seasonFamily, type Face as PosterFace } from './posters/print';
 
 /*
  * The station-name font: a Noto Sans JP Bold subset (SIL OFL 1.1, src/assets/fonts/OFL.txt)
@@ -60,24 +63,34 @@ export async function loadStationFont(
   }
 }
 
+/** A file for each of the advertisements' faces. */
+export type PosterFonts = Readonly<Record<PosterFace, { readonly url: string; readonly weight: string; readonly family: string }>>;
+
 /** The advertisements' faces: subsets of open fonts with the characters of the sheets alone (scripts/subset-font.ts), and the weights each has. */
-export const POSTER_FONTS: Readonly<Record<PosterFace, { readonly url: string; readonly weight: string }>> = {
-  gothic: { url: gothicUrl, weight: '100 900' },
-  mincho: { url: minchoUrl, weight: '200 900' },
-  round: { url: roundUrl, weight: '700' },
+export const POSTER_FONTS: PosterFonts = {
+  gothic: { url: gothicUrl, weight: '100 900', family: FACE_FAMILY.gothic },
+  mincho: { url: minchoUrl, weight: '200 900', family: FACE_FAMILY.mincho },
+  round: { url: roundUrl, weight: '700', family: FACE_FAMILY.round },
+};
+
+/** What the other three seasons' sheets and notices set beyond those (#379), which a page that stays in summer never asks for. */
+export const SEASON_FONTS: PosterFonts = {
+  gothic: { url: seasonsGothicUrl, weight: '100 900', family: seasonFamily('gothic') },
+  mincho: { url: seasonsMinchoUrl, weight: '200 900', family: seasonFamily('mincho') },
+  round: { url: seasonsRoundUrl, weight: '700', family: seasonFamily('round') },
 };
 
 /**
  * What loads the advertisements' faces: resolves once all are ready to draw, and rejects where one fails,
  * which alone is asked for when it is called again.
  */
-export function loadPosterFonts(fonts: FontSetLike, Face?: FontFaceConstructor): () => Promise<void> {
-  const missing = new Set(Object.keys(POSTER_FONTS) as PosterFace[]);
+export function loadPosterFonts(fonts: FontSetLike, Face?: FontFaceConstructor, files: PosterFonts = POSTER_FONTS): () => Promise<void> {
+  const missing = new Set(Object.keys(files) as PosterFace[]);
   return async () => {
     const tries = await Promise.allSettled(
       [...missing].map(async (name) => {
-        const { url, weight } = POSTER_FONTS[name];
-        const face = new (Face ?? FontFace)(FACE_FAMILY[name], `url(${JSON.stringify(url)}) format("woff2")`, { weight, style: 'normal', display: 'block' });
+        const { url, weight, family } = files[name];
+        const face = new (Face ?? FontFace)(family, `url(${JSON.stringify(url)}) format("woff2")`, { weight, style: 'normal', display: 'block' });
         fonts.add(face);
         try {
           await face.load();
