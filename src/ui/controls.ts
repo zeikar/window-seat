@@ -345,7 +345,7 @@ export function soundStatus(on: boolean): string {
 export const SHARE_TEXT = { idle: 'Copy a link to here', copied: 'Link copied', shown: 'Link in the address bar' } as const;
 export const SAVE_TEXT = { idle: 'Save a picture', busy: 'Saving…', saved: 'Picture saved', failed: 'Could not save it' } as const;
 /** The words above the sound button: at the first showing, and where a reload may bring the sound. */
-export const SOUND_NOTES = { first: 'Ride with sound', missing: 'Reload for sound' } as const;
+export const SOUND_NOTES = { first: 'Turn on sound', missing: 'Reload for sound' } as const;
 
 /** The menu's choices of sound: none, or how loud. */
 export type SoundChoice = 'off' | Volume;
@@ -803,6 +803,22 @@ html.${IDLE_CLASS} #credit {
 }
 .ws-spot .ws-note {
   cursor: pointer;
+}
+/* Its tail, to the button it speaks of: the lower half of a square stood on its corner, on the pill's own edge. */
+.ws-spot .ws-note::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 1px solid var(--ws-ui-edge);
+  border-width: 0 1px 1px 0;
+  background: var(--ws-ui-menu-surface);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  transform: rotate(45deg);
 }
 button.ws-note:focus-visible {
   outline: 2px solid var(--ws-ui-focus);
