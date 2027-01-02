@@ -23,7 +23,7 @@ A Japanese local train ride, drawn like an anime background. You sit by the wind
 - **A day in half an hour.** A summer afternoon turns gold, then dark, and the windows and street lamps come on.
 - **Four seasons.** The ride sets out in summer, and with each new day comes the next season, out of sight behind the wall of a tunnel. If you would rather not wait, choose one in the settings. These links set out from the place in the picture at the top, and stay in their season and by day until you choose otherwise: [spring](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=spring), [summer](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=summer), [autumn](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=autumn), [winter](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=winter).
 - **Rain and snow** that come and pass, down the window glass and over the fields.
-- **The sound of the train**, if you turn it on: the rail joints, the motors, a guard half understood over a poor loudspeaker, station melodies, and in summer cicadas and frogs. It plays on in a background tab.
+- **The sound of the train**, if you turn it on: the rail joints, the motors, station melodies, and in summer cicadas and frogs. Before each station the guard announces its name in Japanese and the side the doors open on, half understood over a poor loudspeaker; his voice is made by code too, with no recording and no ready-made text-to-speech. It all plays on in a background tab.
 - **An endless line.** It is made up as you go, from a number called the seed, and no two stations in a row have the same name or look. The number is in the page's address (`?seed=`), so a link gives someone else the same line.
 - **As you like it.** In the settings you can stay in one hour, weather or season, copy a link to the very place you are looking at, and save a picture of it.
 
@@ -51,6 +51,7 @@ TypeScript, [Three.js](https://threejs.org/) on WebGL 2 and Vite; no backend, an
 - The line is laid out the way land is used, lanes, ditches and plots first and then what stands on them, by pure functions of the seed ([src/world/](src/world/)).
 - Textures are painted in code at startup. The trees are painted too, as pictures on flat cards that bow in the wind, and painted again for each season. The cel shading sits on physically based materials, the ink lines are inverted hulls and edges found in the depth buffer, and the paddies mirror the sky, the woods and the hills without a second render of the scene ([src/render/](src/render/)).
 - The train's sound is a model of two cars, wheel by wheel, rolling over the joints in the rails, played by an audio worklet ([src/audio/](src/audio/)).
+- The guard's voice is a small formant synthesizer. It reads each made-up station name with a Japanese word's accent, and a model of a cheap loudspeaker blurs it ([src/audio/voice/](src/audio/voice/)).
 - Four quality presets, Low to Ultra, each with a budget of draw calls and triangles that the tests hold.
 
 The design and the roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) says which test or manual step checks what.
