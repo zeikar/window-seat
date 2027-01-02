@@ -139,6 +139,8 @@ function bare(masses: readonly Mass[], half: number, crown: TreePlan['crown'], w
   const dab = (x: number, y: number, hl: number, hw: number, turn: number, nx: number, ny: number, tone: number, z: number): void => void strokes.push({ x, y, hl, hw, turn, nx, ny, tone, z });
   const bark = wood.within ? inside(0, 0.3) : { nx: 0, ny: -0.2, tone: BARK };
   const lit = wood.within ? inside(0.35, 0.7) : { nx: 0.9, ny: 0, tone: 0.09 };
+  // Deep in a wood the trunks go into the mist: pure white on their boughs would hang there by itself.
+  const snow = wood.within ? { ny: 0.3, tone: 0.74 } : { ny: 0.8, tone: 0.9 };
   const kept = (v: number, l: number): number => clamp(v, -half + l + 0.008, half - l - 0.008);
   /** Every piece of a growth but its trunk's: its middle, how long, which way, how thick. */
   const along = (pieces: readonly Piece[], from: number, put: (x: number, y: number, long: number, turn: number, w: number, i: number, end: boolean) => void): void => pieces.forEach((p, i) => {
@@ -179,7 +181,7 @@ function bare(masses: readonly Mass[], half: number, crown: TreePlan['crown'], w
     if (flat > 0.2 && w > wood.tip * wood.laden) {
       const side = Math.cos(turn) < 0 ? -1 : 1;
       const off = (w * 0.5 + 0.001) * side;
-      dab(x - Math.sin(turn) * off, y + Math.cos(turn) * off, long * 0.95, Math.max(w * 0.72, wood.snow) * mix(0.7, 1.1, flat), turn, 0.1, 0.8, 0.9, z + 0.002);
+      dab(x - Math.sin(turn) * off, y + Math.cos(turn) * off, long * 0.95, Math.max(w * 0.72, wood.snow) * mix(0.7, 1.1, flat), turn, 0.1, snow.ny, snow.tone, z + 0.002);
     }
     // Its twigs: at every end a fork, and all along the thin boughs one to either side by turns.
     if (w < wood.tip * 1.9) twigs(x, y, turn, i, end, 0.66, -0.5);

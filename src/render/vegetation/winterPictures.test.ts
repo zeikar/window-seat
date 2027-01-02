@@ -76,6 +76,14 @@ describe('winter’s pictures (#369)', () => {
     }
   });
 
+  it('have no pure white up in the crowns of a wood’s inside, whose trunks are lost in the mist', () => {
+    for (const p of LOW.filter((q) => q.style === 'mixedWall' && q.part === 'all')) {
+      const high = dabs('mixedWall', 'winter', p.variant).filter((d) => d[1]! > p.y + 0.35 * p.h);
+      expect(high.length).toBeGreaterThan(300);
+      expect(Math.max(...high.map((d) => d[7]!)), `${p.variant}`).toBeLessThan(0.8);
+    }
+  });
+
   it('keep a picture of treetops for the evergreens, as leafy as summer’s, and let the floor show through the others', () => {
     expect(dabs('canopy', 'winter', EVERGREEN_TOPS).length).toBeLessThan(100);
     for (const variant of [0, 1]) expect(dabs('canopy', 'winter', variant).length).toBeGreaterThan(300);
