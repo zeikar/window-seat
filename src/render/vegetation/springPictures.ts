@@ -1,24 +1,13 @@
 import { VERGE_PLANT_WIDE, YARD_CROPS } from '../../config';
 import type { Random } from '../../sim/random';
 import { clamp, type Clump, type Limb, mix, type SeasonPicture, type SeasonPictures, type Stroke, type TreePlan } from './treePlan';
+import { strewn, within } from './strewn';
 import { depths, leaf } from './waysidePictures';
 
 /** Spring's own pictures (#367): the cherries in blossom, the rape and the milk vetch. By the style whose boxes each takes (treePlan.ts, SeasonPicture); all others are summer's. */
 
 /** Tones under this are flowers (treePictures.ts, BLOOM). */
 const BLOOM = 0.05;
-
-/** Have strokes lie within the outline their style's card is cut to (treePictures.ts, OUTLINES: three heights up the picture, and half-widths as shares of `half`). */
-function within(strokes: Stroke[], half: number, up: readonly [number, number, number], wide: readonly [number, number, number]): Stroke[] {
-  return strokes.map((s) => {
-    const [c, n] = [Math.abs(Math.cos(s.turn)), Math.abs(Math.sin(s.turn))];
-    const high = n * s.hl + c * s.hw;
-    const y = Math.min(s.y, up[2] - high);
-    const at = (v: number): number => (v < up[1] ? mix(wide[0], wide[1], clamp(v / up[1])) : mix(wide[1], wide[2], clamp((v - up[1]) / (up[2] - up[1]))));
-    const room = Math.max(half * Math.min(at(y - high), at(y + high)) - c * s.hl - n * s.hw, 0);
-    return { ...s, x: clamp(s.x, -room, room), y };
-  });
-}
 
 /** A cherry's clouds of blossom: across from the trunk and up (shares of its half-width and its height), and how large (of its half-width). */
 type Cloud = readonly [u: number, y: number, r: number];
@@ -86,24 +75,8 @@ function cherry(style: keyof typeof CLOUDS, half: number): SeasonPicture {
   };
 }
 
-/** Petals off a cherry, hanging in the air before it and strewn on the ground at its foot. */
-function petals(half: number): SeasonPicture {
-  return {
-    plan(rng: Random): TreePlan {
-      const strokes: Stroke[] = [];
-      const petal = (x: number, y: number, hl: number, hw: number, turn: number, z: number): void => void strokes.push({ x, y, hl, hw, turn, nx: rng.range(-0.3, 0.3), ny: 0.6, tone: BLOOM, z });
-      for (let i = 0; i < 26; i++) {
-        const u = ((i * 11) % 26) / 25 * 2 - 1;
-        petal(u * (half - 0.05) + rng.range(-0.02, 0.02), mix(0.14, 0.94, ((i * 7 + 3) % 26) / 25) + rng.range(-0.02, 0.02), 0.019, 0.012, rng.range(0, Math.PI), 0.01 * i);
-      }
-      for (let i = 0; i < 24; i++) {
-        const u = rng.range(-1, 1) * rng.range(0.3, 1);
-        petal(u * (half - 0.08), 0.022 + 0.05 * rng.next() * (1 - u * u), rng.range(0.03, 0.06), 0.011, rng.range(-0.1, 0.1), 0.5 + 0.01 * i);
-      }
-      return { clumps: [], limbs: [], strokes: within(strokes, half, [0, 0.45, 0.925], [0.99, 0.96, 0.5]), crown: { x: 0, y: 0.5, rx: half, ry: 0.5 } };
-    },
-  };
-}
+/** Petals off a cherry, strewn on the ground at its foot (strewn(); those in the air fall one by one: falling.ts). */
+const petals = (half: number): SeasonPicture => ({ plan: (rng) => strewn(rng, half, [0, 0.45, 0.925], [0.99, 0.96, 0.5], BLOOM) });
 
 /** A stand of rape: stems close together over their own green, each with its head of yellow florets, the open ones round and under the buds. `high`: how much of its box it fills. */
 function rape(half: number, high: number, n: number, size: number, up: readonly [number, number, number], wide: readonly [number, number, number]): SeasonPicture {

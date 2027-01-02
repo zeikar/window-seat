@@ -117,7 +117,7 @@ describe('autumn (#366)', () => {
     const painted = SEASON_PICTURES.autumn;
     const here = new Set(LINE.flatMap((chunk) => all(seasonTrees(chunk, 'autumn')).map(nameOf)));
     for (const name of summers) if (here.has(name)) expect(painted[name], name).toBeDefined();
-    expect(summers.filter((name) => here.has(name))).toEqual(['kudzu', 'hydrangea', 'ajisai', 'daylilies', 'dayflowers']);
+    expect(summers.filter((name) => here.has(name))).toEqual(['tomato', 'kudzu', 'hydrangea', 'ajisai', 'daylilies', 'dayflowers']);
     // A plant's picture is its own in all its boxes, or summer's flowers would be left in some.
     for (const name of summers) expect(painted[name]?.variants, name).toBeUndefined();
     // And the rack's is the kudzu's box: none of those that grew on banks and verges is left in it.
@@ -342,7 +342,7 @@ describe('the slots from season to season (#361)', () => {
     made.put('autumn');
     const { width, height } = painter.size;
     const shown = [0, 0, 0, 0, 0, 0];
-    for (const { name, cards } of made.holds()) for (let o = 0; name !== 'trees-ridge' && o < cards.length; o += 16) {
+    for (const { name, cards } of made.holds()) for (let o = 0; name !== 'trees-ridge' && name !== 'falling' && o < cards.length; o += 16) {
       const leaf = Math.round((cards[o + 11]! % 1) / LEAF_SHARE);
       const p = painter.pictures.find((q) => Math.abs(q.x - width * cards[o + 12]!) < 2 && Math.abs(q.y - height * cards[o + 13]!) < 2)!;
       expect(Object.keys(OUTLINES)[Math.floor(cards[o + 11]!)]).toBe(outlineOf(p, 'autumn'));

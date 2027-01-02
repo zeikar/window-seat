@@ -142,6 +142,34 @@ for (const quality of ['low', 'high'] as const)
     expect(problems).toEqual([]);
   });
 
+test('petals come down in spring by the ride’s time, leaves in autumn, and in summer nothing, with no program more (#389)', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  await page.goto('./?seed=7&freeze=8403&time=day&weather=clear&quality=low&season=summer&seasons=summer,autumn,spring');
+  await ready(page);
+  await page.waitForFunction(() => 'gone' in document.getElementById('first')!.dataset, null, RENDER_WAIT);
+  const seen = await page.evaluate(() => {
+    const h = window.__windowSeat!;
+    return (['summer', 'spring', 'autumn'] as const).map((season) => {
+      h.putSeason(season);
+      const whole = h.frameDigest().digest;
+      const { programs } = h.memory;
+      const again = h.frameDigest().digest;
+      h.setMeshesVisible('falling', false);
+      const bare = h.frameDigest().digest;
+      h.setMeshesVisible('falling', true);
+      return { season, holds: again === whole, falls: bare !== whole, programs };
+    });
+  });
+  const { programs } = seen[0]!;
+  expect(seen).toEqual([
+    { season: 'summer', holds: true, falls: false, programs },
+    { season: 'spring', holds: true, falls: true, programs },
+    { season: 'autumn', holds: true, falls: true, programs },
+  ]);
+  expect(problems).toEqual([]);
+});
+
 for (const quality of ['low', 'high'] as const)
   test(`the year goes by behind a tunnel’s wall, in the rain too: the frames at both its mouths are of one season, and nothing is made, at ${quality} (#370)`, async ({ page }) => {
     const problems = watchProblems(page);

@@ -12,7 +12,7 @@ import {
   Vector3,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MAX_TREE_CARDS, NEAR_GROUND_OUTER, TRAVEL_SCREEN_X, TREE_CARDS, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
+import { FALLING, MAX_TREE_CARDS, NEAR_GROUND_OUTER, TRAVEL_SCREEN_X, TREE_CARDS, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
 import { ACTIVE_PALETTE, FOREST, VILLAGE } from '../palette';
 import { segmentStretches } from '../world/biomes';
 import { generateChunk } from '../world/generate';
@@ -269,7 +269,8 @@ describe('the village and forest layers', () => {
     }
     for (const { object } of forests) {
       for (const k of TREE_POOLS) expect(instanced(object, `trees-${k}`).instanceMatrix.count).toBe(MAX_TREE_CARDS[k]);
-      expect(object.children.filter((o) => o instanceof InstancedMesh)).toHaveLength(TREE_POOLS.length + 2);
+      expect(object.children.filter((o) => o instanceof InstancedMesh)).toHaveLength(TREE_POOLS.length + 3);
+      expect(instanced(object, 'falling').instanceMatrix.count).toBe(FALLING.pool);
       for (const half of [0, 1]) expect(instanced(object, `wayside-${half}`).instanceMatrix.count).toBe(MAX_WAYSIDE_HALF);
     }
     world.dispose();

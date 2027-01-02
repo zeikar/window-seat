@@ -10,7 +10,7 @@ import { applySeason } from '../seasonLook';
 import { applyPalette, createLook } from '../toon';
 import { BLOSSOM, LEAF_GLSL } from './leafStands';
 import { nameOf, seasonTrees, type SeasonTree } from './seasonPlants';
-import { isCherry, leveeFlowers, petalFall } from './springPlants';
+import { isCherry, leveeFlowers, petalsUnder } from './springPlants';
 import { pickTree, type TreePick, treePictures } from './treeCards';
 
 // Spring (#367): the cherries, where they stand and in what light, the rape and the petals.
@@ -136,7 +136,7 @@ describe('spring’s cherries (#367)', () => {
     let petals = 0;
     for (const chunk of SAMPLE) {
       const own = [...chunk.middle.trees, ...chunk.middle.stationTrees].filter((t) => isCherry(t, chunk));
-      for (const p of petalFall(chunk)) {
+      for (const p of petalsUnder(chunk)) {
         petals++;
         expect(p.lateral).toBeLessThanOrEqual(SPRING_BLOSSOM.petals.toM);
         expect(own.some((t) => Math.abs(t.x - p.x) <= t.crown && Math.abs(t.lateral - p.lateral) <= t.crown)).toBe(true);

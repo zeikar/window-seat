@@ -1,4 +1,4 @@
-import { LEAF_STANDS, PERSIMMONS, PORTAL_FACE_LATERAL, SEASON_LEAVES, TREE_SHAPES } from '../../config';
+import { FALLING, LEAF_STANDS, PERSIMMONS, PORTAL_FACE_LATERAL, SEASON_LEAVES, TREE_SHAPES } from '../../config';
 import { hash01 } from '../../sim/random';
 import type { Season } from '../../sim/season';
 import type { HedgeCard, Tree, WoodCard, YardCrop } from '../../world/forests';
@@ -8,7 +8,7 @@ import type { VergePlant } from '../../world/verge';
 import { type FieldPiece, leveeLilies, racksIn } from '../../world/racks';
 import { WAYSIDE_KINDS } from '../../world/wayside';
 import { BLOSSOM, EVERGREEN, type Leaf, leafStand } from './leafStands';
-import { isCherry, springMore } from './springPlants';
+import { isCherry, lieUnder, springMore } from './springPlants';
 import type { TreeStyle } from './treePictures';
 
 /*
@@ -68,7 +68,20 @@ const CARD_HALF = 1.06;
 /** What autumn stands in the fields (#366): the racks' sheaves in the kudzu's box, spider lilies in the daylilies'. */
 function autumnFields(chunk: ChunkDescription): SeasonTree[] {
   const piece = (verge: VergePlant) => ({ x, lateral, height, half, tone }: FieldPiece): SeasonTree => ({ kind: 'bush', verge, x, lateral, height, crown: half / CARD_HALF, rotation: 0, tone });
-  return [...racksIn(chunk).map(piece('kudzu')), ...leveeLilies(chunk).map(piece('daylilies'))];
+  return [...racksIn(chunk).map(piece('kudzu')), ...leveeLilies(chunk).map(piece('daylilies')), ...leavesUnder(chunk)];
+}
+
+/** The leaves that lie under a broadleaf standing by itself, in its own; in a wood the floor has them. */
+function leavesUnder(chunk: ChunkDescription): SeasonTree[] {
+  const { trees, stationTrees } = chunk.middle;
+  const leafOf = leavesOf(chunk, 'autumn', SEASON_PLANTS.autumn);
+  const out: SeasonTree[] = [];
+  for (const t of [...trees, ...stationTrees]) {
+    if (t.lateral > FALLING.toM || t.shadowOnly || nameOf(t) !== 'broadleaf') continue;
+    const leaf = leafOf(t);
+    if (leaf >= 1 && leaf <= 3) out.push({ ...lieUnder(t, 'tomato'), leaf });
+  }
+  return out;
 }
 
 /** Each season's own. (Tests put rows of theirs in.) */

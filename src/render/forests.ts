@@ -1,5 +1,5 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, type IUniform, Points, type ShaderMaterial, Sphere, Vector3 } from 'three';
-import { CAMERA_ACROSS_AISLE, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
+import { CAMERA_ACROSS_AISLE, FALLING, MAX_TREE_CARDS, TREE_CARDS, TRAVEL_SCREEN_X, TREE_PAINT, TREE_WIND, VIEW_HALF_WIDTH_TAN, WIND } from '../config';
 import type { Season } from '../sim/season';
 import type { ChunkDescription } from '../world/generate';
 import { MAX_WAYSIDE_HALF } from '../world/wayside';
@@ -9,6 +9,7 @@ import { GROUND_KIND } from './roads';
 import { CardDepths } from './depthSteps';
 import type { Look } from './surface';
 import { cardGrid, createTreeCardMaterials, isDrawn, outlineCard, pickTree, plantSway, putCard, setTreeCardQuality, type TreeDetail, type TreePick, treePictures } from './vegetation/treeCards';
+import { fallingIn, putFalling } from './vegetation/falling';
 import { RidgeCrowns } from './vegetation/ridgeCrowns';
 import { seasonTrees } from './vegetation/seasonPlants';
 import { canopyOf, TreePainter } from './vegetation/treePainter';
@@ -142,6 +143,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
   readonly crowns: InstancedMesh;
   /** What grows wild on the verge, a pool for each half of the chunk: so close to the line only one or two of them are ever in view. They cast no shadow, and leave the trees their pool. */
   readonly wayside: readonly InstancedMesh[];
+  /** What comes down from them (vegetation/falling.ts): a draw more in spring and in autumn, where any stands that sheds, and none else. */
+  readonly falling: InstancedMesh;
   chunk: ChunkDescription | null = null;
   readonly card: ShaderMaterial;
   readonly depth: ShaderMaterial;
@@ -161,6 +164,8 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     this.flat = pool('trees-flat', grids.quad, this.card, this.depth, MAX_TREE_CARDS.flat);
     this.crowns = pool('trees-crowns', grids.crown, this.card, this.depth, MAX_TREE_CARDS.crowns);
     this.wayside = WAYSIDE_HALVES.map((half) => pool(`wayside-${half}`, grids.quad, this.card, this.depth, MAX_WAYSIDE_HALF));
+    this.falling = pool('falling', grids.quad, this.card, this.depth, FALLING.pool);
+    this.falling.renderOrder = TREE_RENDER_ORDER - 0.015;
     // After all that is solid, which hides many of them, the near crowns before the cards behind them, and what stands before all the rest first.
     for (const half of this.wayside) half.renderOrder = TREE_RENDER_ORDER - 0.02;
     this.crowns.renderOrder = TREE_RENDER_ORDER - 0.01;
@@ -169,7 +174,7 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     // (render/villages.ts): the first near tree may come long after the ride began.
     const keeper = new Points(grids.crown, []);
     keeper.frustumCulled = false;
-    this.object.add(this.floor.mesh, this.flat, this.crowns, ...this.wayside, keeper);
+    this.object.add(this.floor.mesh, this.flat, this.crowns, ...this.wayside, this.falling, keeper);
   }
 
   /** Draw the trees in a preset's way, and refill them for its pictures. */
@@ -238,10 +243,23 @@ class TreeSlot implements FeatureLayer<ChunkDescription> {
     }
     show(this.flat, flat, this.bounds);
     show(this.crowns, crowns, this.bounds);
+    this.fall(chunk, season);
     this.wayside.forEach((mesh, half) => show(mesh, wild[half]!, this.waysideBounds[half]!));
   }
 
+  private fall(chunk: ChunkDescription, season: Season): void {
+    const falling = fallingIn(chunk, season);
+    this.bounds.makeEmpty();
+    falling.forEach((p, n) => {
+      putFalling(p, this.falling.instanceMatrix.array, n);
+      const r = 1.5 * FALLING.driftM + FALLING.rockM + 1;
+      this.bounds.expandByPoint(corner.set(p.x - r, p.ground - 0.1, -p.lateral - r)).expandByPoint(corner.set(p.x + r, p.ground + p.high + 0.3, -p.lateral + r));
+    });
+    show(this.falling, falling.length, this.bounds);
+  }
+
   dispose(): void {
+    this.falling.dispose();
     this.floor.dispose();
     this.flat.dispose();
     this.crowns.dispose();

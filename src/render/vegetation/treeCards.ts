@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { BARE_TWIGS, EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { BARE_TWIGS, EDGE_LIGHT, FALLING, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET, WOODED_FORM } from '../../materials';
 import type { Season } from '../../sim/season';
@@ -14,6 +14,7 @@ import { LOOK_UNIFORMS_GLSL, type Look } from '../surface';
 import { RIDGE_HAZE_GLSL, skyColorUniforms } from '../worldMaterials';
 import { SNOW_LEAVES_GLSL } from '../snow';
 import { BLOSSOM, LEAF_GLSL, LEAF_SHARE, type Leaf } from './leafStands';
+import { FALLING_KIND } from './falling';
 import { PALM_LOOKS } from './palmPicture';
 import { type Plant, PLANTS } from './plants';
 import { nameOf, type PlantName, SEASON_PLANTS, type SeasonTree } from './seasonPlants';
@@ -158,6 +159,7 @@ uniform float uWindLean;
 uniform float uWindGust;
 uniform vec2 uGustOffset;
 uniform float uFlutterPhase;
+uniform float uFall;
 #ifdef TREE_GUSTS
 uniform sampler2DArray uGustMaps;
 uniform float uGustLayer;
@@ -266,6 +268,35 @@ void main() {
   // A garden's bed of ranks leans back over the ground they grow on.
   if (plant >= 0 && c.y > 0.9) local.z += c.x * at.y;
   if (plant >= 0) local.x += dir.x * PLANT_BOW[plant] * (uWindLean + uWindGust * gust.x) * at.y * at.y;
+  // One that falls (falling.ts): its foot is under the middle of its way, its width its length, its height how far it falls; by its own number (c.z) and how often it comes down.
+  bool falls = b.w > ${f(2 * FALLING_KIND)} && b.w < ${f(FALLING_KIND / 2)};
+  float glint = 0.0;
+  if (falls) {
+    float run = uFall * r.x + c.z;
+    float turn = mod(floor(run), r.x);
+    vec4 own = fract(sin(turn * 12.9898 + c.z * vec4(78.233, 39.425, 93.989, 61.317) + a.w) * 43758.5453); // palette-guard: not a colour
+    // It is down before its time is over, and lies there as long.
+    float gone = fract(run);
+    float down = min(gone / 0.9, 1.0);
+    float rock = ${f(Math.PI * 2)} * (own.x + down * b.y * (0.42 + 0.2 * own.y));
+    vec3 at3 = a.xyz + vec3(dir.x, 0.0, -dir.y) * ${f(FALLING.driftM)} * (0.5 + own.z) * (down - 0.5);
+    at3.xz += (own.yw - 0.5) * 1.2 + ${f(FALLING.rockM)} * vec2(sin(rock), 0.5 * cos(rock)) * (1.0 - down * down * down);
+    // Slowest at either end of its swing, where it lies flat on the air.
+    at3.y += 0.03 + b.y * (1.0 - down) + 0.07 * cos(2.0 * rock) * (1.0 - down);
+    float lies = smoothstep(0.96, 1.0, down);
+    float over = rock * 0.5 + ${f(Math.PI * 2)} * own.w;
+    glint = 0.2 * sin(over) * (1.0 - lies);
+    float lean = ${f(Math.PI * 2)} * own.z + 0.9 * cos(rock) + 1.5 * down;
+    // Turned over, it is seen from the side; on the ground nearly so.
+    vec2 flat_ = (at - 0.5) * vec2(1.0, mix(0.4 + 0.6 * abs(cos(over)), 1.0, lies));
+    flat_ = mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * flat_;
+    flat_.y *= mix(1.0, 0.35, lies);
+    local = at3 + vec3(flat_, 0.0) * b.x * smoothstep(0.0, 0.05, gone) * (1.0 - smoothstep(0.96, 1.0, gone));
+    up = 9.0;
+    vUv = at;
+    // Of no picture (FRAGMENT): which shape it has, by its tree's leaf and its own number.
+    vWithin = vec4(0.0, 0.0, -1.0, fract(c.w) > ${f(3.5 * LEAF_SHARE)} ? 0.0 : (fract(c.w) < ${f(2.5 * LEAF_SHARE)} ? 2.0 : 1.0)); // palette-guard: not a colour
+  }
   vec4 world = modelMatrix * vec4(local, 1.0);
   vec4 mv = viewMatrix * world;
   gl_Position = projectionMatrix * mv;
@@ -274,7 +305,7 @@ void main() {
     // would cut the flat card along a line: it is drawn as deep as if nearer the eye (HILL_WOODS.clearOfSlope),
     // though never before the portal's face, nor before one that stood nearer it.
     // A wood's tall cards (c.y over 1) are: they stand behind the crest of a cutting's bank, and it hides their feet.
-    if (ridge < 0.5 && c.y < 1.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
+    if (!falls && ridge < 0.5 && c.y < 1.5 && abs(a.y + ${f(FOOT_M)}) > 0.01) {
       float nearer = min(${(HILL_WOODS.clearOfSlope / 2.12).toFixed(4)} * b.x / length(mv.xyz), 0.8 * (-${f(PORTAL_FACE_LATERAL + 0.2)} - world.z) / (cameraPosition.z - world.z));
       // Its foot is as deep as it stands: what is let into the slope is hidden by it, and the mound at its foot stands before it (#332).
       // Evenly up the card: a tree's two have not as many rows, and would show through each other.
@@ -402,6 +433,7 @@ void main() {
     vAir = hazed[0];
     // And how far round on the sun's side of its tree (below 0: on the other), at an hour that has one.
     vHeight.y = ridge < 0.5 && c.y < 1.0 && plant < 0 ? uEdgeLight * ${EDGE_LIGHT.crown.toFixed(2)} * clamp(u * modelMatrix[0].x * uSunDir.x * 1.3, -1.0, 1.0) : 0.0;
+    if (falls) vHeight.y = glint;
     // A wooded hill's masses, as its slope has them (render/worldMaterials.ts).
     if (ridge > 0.5) vHeight.y = ${f(WOODED_FORM.lean)} * (a.w - 0.5) + ${f(-TRAVEL_SCREEN_X * WOODED_FORM.slope)} * c.w * uSunFlat.x - ${f(WOODED_FORM.foot)} * (1.0 - at.y);
     vHeight.x = up / (plant >= 0 ? (c.y > 0.9 ? 0.16 : 0.4) * b.y : (c.y >= 1.0 ? c.y : (b.w > 0.9 ? 2.6 : 0.9)));
@@ -442,8 +474,24 @@ void main() {
     // At the last level there is no coarser one, and nothing to cut.
     vec4 t = pictureTexel(uTrees, vUv, vWithin, uSnow > 0.0 ? ${f(BARE_TWIGS.coarser)} : 0.0, lod);
   #endif
+  // One that falls: a petal, nicked at its tip; a leaf, pointed; or a maple's.
+  if (vWithin.z < 0.0) {
+    vec2 q = 2.0 * vUv - 1.0;
+    float rim;
+    if (vWithin.w < 0.5) {
+      float wide = q.y / (0.62 + 0.2 * q.x);
+      rim = min(0.5 * (0.96 - q.x * q.x - wide * wide), 0.72 - q.x + 1.2 * abs(q.y));
+    } else if (vWithin.w < 1.5) rim = 0.52 * (1.0 - q.x * q.x) - abs(q.y);
+    else {
+      float about = atan(q.y, q.x);
+      rim = 0.34 + 0.3 * (1.0 + cos(5.0 * about)) * (0.8 + 0.2 * cos(about)) - length(q);
+    }
+    t = vec4(0.5, 0.62, 0.74 - 0.14 * step(abs(q.y), 0.07) * step(0.5, vWithin.w), clamp(0.45 + 1.5 * rim, 0.0, 1.0));
+    lod = 0.0;
+  }
   // Wood or leaves go by the paint that is there, not by how little of it: a picture's rim lies over clear black, and would be bark all round its leaves, a red line on a dark wood.
   float paint = t.b / max(t.a, 0.05);
+  if (vWithin.z < 0.0) paint = t.b;
   // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
   // tree's dark rim there would be its flowers' paint all round it; round a wood's wall, whose foot is
   // the darkest, bark against the dark of the next.

@@ -1,6 +1,7 @@
 import { VERGE_PLANT_WIDE, YARD_CROPS } from '../../config';
 import type { Random } from '../../sim/random';
 import { depths, sword } from './waysidePictures';
+import { strewn } from './strewn';
 import { clamp, type Limb, mix, type SeasonPicture, type SeasonPictures, type Stroke, type TreePlan } from './treePlan';
 
 /*
@@ -166,6 +167,8 @@ export const AUTUMN_PICTURES: SeasonPictures = {
   dayflowers: { outline: 'daylilies', plan: (rng) => lilies(VERGE_PLANT_WIDE.dayflowers / 2, 5, rng) },
   hydrangea: { plan: (rng) => cosmos(VERGE_PLANT_WIDE.hydrangea / 2, rng) },
   ajisai: { plan: (rng) => cosmos(YARD_CROPS.ajisai.wide / 2, rng) },
+  // Leaves under the trees that drop them.
+  tomato: { plan: (rng) => strewn(rng, YARD_CROPS.tomato.wide / 2, [0, 0.5, 0.985], [0.9, 0.86, 0.66]) },
   fruit: persimmonOf(),
   round: persimmonOf([1]),
 };
