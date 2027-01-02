@@ -2,35 +2,58 @@
 
 > The next station is somewhere you've never been.
 
-[![The ride at golden hour: paddies, huts and utility poles sliding past the window of a local train](docs/images/ride.webp)](https://zeikar.dev/window-seat/)
+[![One view through a train window in four strips, a season each: a cherry in bloom, a green paddy under tall clouds, ripe rice, and a village in the snow](public/share.jpg)](https://zeikar.dev/window-seat/)
 
-**[Take a seat → zeikar.dev/window-seat](https://zeikar.dev/window-seat/)**
+**[Take a seat → zeikar.dev/window-seat](https://zeikar.dev/window-seat/)** · free, in your browser, nothing to install
 
-A Japanese local train ride in the browser. You sit at the window while rice paddies, utility poles, level crossings, small stations, sea coast and mountain tunnels slide past, procedurally generated from a seed and shaded like a hand-painted anime background. No destination, no timetable. Just the next station.
+A Japanese local train ride, drawn like an anime background. You sit by the window while rice paddies, villages, level crossings, small stations, the sea and mountain tunnels go by. The day turns to evening and night, it rains or snows now and then, and spring follows winter. No destination, no timetable. Just the next station.
 
-A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Built with Vite, TypeScript and Three.js.
+**Every picture is drawn by code.** The ride loads no image, no texture and no 3D model: the land, the trees, the clouds, the seats and even the advertisements over the window are made in your browser, and so is every sound. (Nine of the advertisements' pictures were drawn in code after drafts from an image generator: [Assets and licences](#assets-and-licences) says how.) All of it, the four seasons and the sound included, is a download of about 1.2 MB.
 
-**Status:** Phases 1 (the ride) and 2 (the line) and the look overhaul ([#44](https://github.com/zeikar/window-seat/issues/44)) are complete and live at **<https://zeikar.dev/window-seat/>**, with the passing day, the rain, and the four seasons and the snow ([#359](https://github.com/zeikar/window-seat/issues/359)) of Phase 3.
+[![The ride at golden hour: paddies, huts and utility poles sliding past the window](docs/images/ride.webp)](https://zeikar.dev/window-seat/)
+
+## What goes by
 
 | | |
 |---|---|
-| ![A small station on a summer afternoon: a wooden shelter grown over with flowers, stone steps up under a great old tree](docs/images/station-day.jpg) | ![The sea by day: a beach, shallow turquoise water and towering clouds](docs/images/coast-day.jpg) |
-| ![A shrine in its grove among flooded paddies, clouds and trees mirrored in the water](docs/images/grove-day.jpg) | ![A river from the bridge: a weir, gravel banks, willows and a road bridge](docs/images/river-day.jpg) |
-| ![Paddies at golden hour: a farm track with its poles, a hut and the last sun on the water](docs/images/paddies-evening.jpg) | ![A bay at golden hour, a fishing harbour at the foot of a wooded headland, light off the water on the carriage](docs/images/coast-evening.jpg) |
-| ![A summer shower over the paddies, the cloud breaking open and light falling through](docs/images/paddies-rain.jpg) | ![A village at dusk, a few windows lit](docs/images/village-dusk.jpg) |
-| ![The same small station at night, lit by the lamp in its shelter](docs/images/station-night.jpg) | ![A summer night: the moon, and a far village’s windows drawn out in the flooded paddies](docs/images/paddies-night.jpg) |
+| ![A small station in spring, cherries in bloom behind its fence](docs/images/station-spring.jpg) | ![The sea in summer: a beach, shallow turquoise water and towering clouds](docs/images/coast-day.jpg) |
+| ![An autumn evening: a red maple by a hut, a shrine in its grove, ripe rice in the last sun](docs/images/grove-autumn.jpg) | ![A winter night at a small station, snow falling past its lit shelter](docs/images/station-winter.jpg) |
+| ![A summer shower over the paddies, the cloud breaking open and light falling through](docs/images/paddies-rain.jpg) | ![A river from the bridge: a weir, gravel banks, a willow and a road bridge](docs/images/river-day.jpg) |
 
-- **The ride.** Opening the page puts you on the bench of a commuter car on a summer afternoon, with a row of advertisements above (a fireworks night, a day ticket, ramune, a mosquito coil; some with a figure, as on a summer poster), hanging straps, sunlight across the moquette seats and a big window. The train stands at a small fictional station, its name board in kanji with the reading in hiragana and romaji above a bench, a vending machine and a notice board, and pulls away on its own; it slows into the next ones, stops with the window on the platform and departs again. At some of them the doors open on the other side, and the window looks across a second track at the platform there, with its little waiting hut. No two stations in a row are alike: one has a long roof, the next is bare under the sky, or has a wooden shelter, a station house, flower beds or an old goods wagon to wait in. The car sways and knocks over the rail joints. Within about five minutes of loading, every ride has passed a crossing, a village and a tunnel and stopped at a station.
-- **The line.** Generated from a seed: a bank that climbs over the paddies and by the sea and comes down to the stations, utility poles with insulators, transformers and sagging wires, level crossings with hooded lamps that flash red in turn and striped barriers, a small truck waiting behind some of them, tunnels where the glass shows a faint reflection of the carriage, river valleys crossed on bridges, and the coast: a pine windbreak, a small harbour, a breakwater with its light, an islet with a red gate, a bay with a wooded headland and a fishing harbour at its foot, or a plain beach. Now and then there are birds: egrets in the paddies, crows on the wires, a kite, swallows, and at dusk crows going home. On a clear night there may be a summer festival's fireworks far off, over the sea or behind a village, each heard seconds after its light. The stretches blend into each other. The seed is written into the URL (`?seed=`), so a link replays the same line.
-- **The day.** It passes as you ride: two minutes in, the afternoon starts to turn, and over some five minutes the white clouds go gold, the shadows grow and the low sun comes round to the window. Then the sun goes down, the windows, street lamps and vending machines come on one by one, and the moon comes out over the paddies. The night lasts until the next long tunnel, which comes out into another afternoon, or, where none comes, until a dawn; a whole day takes about half an hour. The settings menu (or T) holds the day, the evening, dusk or the night instead, and remembers the choice; `?time=auto`, `day`, `golden`, `dusk` or `night` does it for one visit.
-- **The weather.** Now and then the sky closes over along the line: soft layers of cloud come up, the sun and its shadows go, the hills sink into mist and the greens turn deep. Every hour of the day has its rainy counterpart. Then it rains: drops run down the window at a stop and back across it at speed, streaks fall in front of the hills, rings spread on the paddies, and the roads lie wet, with the sky and by night the lamps in them. Near its end the cloud breaks open and light falls through it. The settings menu (or W) holds it clear or rainy instead, and remembers the choice; `?weather=auto`, `clear` or `rain` does it for one visit.
-- **The horizon.** Round wooded hills behind the fields, in groups that come and go over a thin line of trees, and along some stretches a range of blue mountains behind them, one peak over its foothills, sliding past over minutes.
-- **The land.** Laid out the way land is used before anything stands on it: lanes from the crossings, farm tracks with irrigation ditches, paddy blocks with levees, dry fields, orchards, groves and forests. Between bright mixed woods stand dark cedar plantations and bamboo, with now and then a mossy cutting or a clearing; every river has its own mix of gravel, reeds, willows, dykes, weirs and road bridges. A hamlet has lanes and lots with yards and gardens, block walls, hedges and a shrine grove. Every house faces its lane, and neighbours differ: farmhouses, houses of two storeys and storehouses under tiled or sheet roofs, their walls plastered, boarded or mortared, with washing out and a window lit here and there. Trees, vending machines, farm sheds and marker stones stand in gardens, by roads and at corners, never out on a field.
-- **The look.** Soft cel shading on physically based materials, a painted sky with towering clouds, light from that sky, paddies, rivers and a sea that mirror it, sunlight that wavers off the water over the carriage's racks, and an evening colour grade; Medium and up add ink lines on silhouettes and creases, sun shadows, ambient occlusion, bloom, and grass, rice and leafy trees that sway in the wind. Low to Ultra quality presets are picked from the measured frame time or chosen in the settings menu (Q cycles them).
-- **The sound.** Off until you turn it on with its button or M; the settings menu has it too, with its volume, and the choice is remembered. With the sound on, the ride goes on in a hidden tab or behind another window, so it can keep you company while you do something else. The train as it sounds from the seat, made in code: every wheel of the two cars over the rail joints and the turnouts of a passing loop, the rolling, the motors singing up as the train pulls away and down as it brakes, the sigh of the brakes, and a creak or a rattle now and then. Before a station the guard announces it over the carriage's poor loudspeaker, half understood, in a voice made in code too. At a stop the doors open and shut, most stations play a short melody of their own, and the insects of the hour sing outside. The train met at a passing loop goes by from one ear to the other, or is heard to stop beside you or pull away. On the way a crossing's bell comes and goes in time with its lamps, a tunnel closes over with a roar, a bridge hums underneath, and when the train goes slowly the land is heard: cicadas by day, crickets and the frogs of the paddies by night, the sea along the shore. Rain patters on the roof and ticks on the window, the insects fall silent, and in a tunnel it is gone.
-- **The controls.** They appear on mouse move, touch or key press and hide again: pause and resume (Space), fullscreen (F), speed (Up / Down), the sound (M), quality (Q), the time of day (T) and the weather (W); T, W and Q say what they chose. The settings menu copies a link that begins at the very place you are looking at, and saves a picture of the view, a PNG that goes straight to your downloads. The screen stays on while riding. Under `prefers-reduced-motion` the ride starts slower, without sway and with fewer near poles, the rain is thinner and slower, and the sun goes round more slowly. The published page counts its visits with Google Analytics; the ride itself sends nothing.
+- **A day in half an hour.** A summer afternoon turns gold, then dark, and the windows and street lamps come on.
+- **Four seasons.** The ride sets out in summer, and with each new day comes the next season, out of sight behind the wall of a tunnel. If you would rather not wait, choose one in the settings. These links set out from the place in the picture at the top, and stay in their season and by day until you choose otherwise: [spring](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=spring), [summer](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=summer), [autumn](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=autumn), [winter](https://zeikar.dev/window-seat/?seed=42&at=12306&time=day&weather=clear&season=winter).
+- **Rain and snow** that come and pass, down the window glass and over the fields.
+- **The sound of the train**, if you turn it on: the rail joints, the motors, a guard half understood over a poor loudspeaker, station melodies, and in summer cicadas and frogs. It plays on in a background tab.
+- **An endless line.** It is made up as you go, from a number called the seed, and no two stations in a row have the same name or look. The number is in the page's address (`?seed=`), so a link gives someone else the same line.
+- **As you like it.** In the settings you can stay in one hour, weather or season, copy a link to the very place you are looking at, and save a picture of it.
 
-The design and the phased roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) maps each item of its verification checklist to the tests or manual steps that check it.
+[docs/THE-RIDE.md](docs/THE-RIDE.md) tells all of it at length, with other pictures.
+
+## Controls
+
+They show when you move the mouse, touch the screen or press a key, and hide again.
+
+| | |
+|---|---|
+| Space | pause, go on |
+| Up / Down | speed |
+| M | sound |
+| T, W | time of day, weather |
+| Q | picture quality (it picks one that runs smoothly by itself) |
+| F | fullscreen |
+
+The season is in the settings menu.
+
+## How it is made
+
+TypeScript, [Three.js](https://threejs.org/) on WebGL 2 and Vite; no backend, and no other runtime library. The published page counts its visits with Google Analytics; the ride itself sends nothing. A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere).
+
+- The line is laid out the way land is used, lanes, ditches and plots first and then what stands on them, by pure functions of the seed ([src/world/](src/world/)).
+- Textures are painted in code at startup. The trees are painted too, as pictures on flat cards that bow in the wind, and painted again for each season. The cel shading sits on physically based materials, the ink lines are inverted hulls and edges found in the depth buffer, and the paddies mirror the sky, the woods and the hills without a second render of the scene ([src/render/](src/render/)).
+- The train's sound is a model of two cars, wheel by wheel, rolling over the joints in the rails, played by an audio worklet ([src/audio/](src/audio/)).
+- Four quality presets, Low to Ultra, each with a budget of draw calls and triangles that the tests hold.
+
+The design and the roadmap are in [docs/PLAN.md](docs/PLAN.md), and [docs/VERIFICATION.md](docs/VERIFICATION.md) says which test or manual step checks what.
 
 ## Development
 
@@ -46,11 +69,11 @@ npm run survey      # photographs the line at a hundred places, onto sheets in s
 npm run test:e2e    # Playwright (Chromium + SwiftShader) against an e2e build in dist-e2e/
 ```
 
-Run `npx playwright install chromium` once before the first e2e run.
+Run `npx playwright install chromium` once before the first survey or e2e run.
 
 ## Assets and licences
 
-Every asset is original except those listed below, the fonts. The rest is procedural: the ride loads no image file, texture or model. The two pictures shipped beside the ride are our own too: [public/share.jpg](public/share.jpg), which a shared link shows, is a render of the ride itself (seed 42, 7080 m along, by day, High), and [src/assets/icon.svg](src/assets/icon.svg), the tab's icon, is drawn by hand. (The pictures on this page are the ride's own.) The carriage's advertisements are drawn and set in code ([src/render/posters/](src/render/posters/)), and everything they name is made up: the places, the shops and what they sell. Nine of the pictures on them ([src/render/posters/figures/](src/render/posters/figures/)), six with a figure, are drawn in code after drafts we had made with OpenAI's image generator from our own written descriptions, which name no artist, work or character; the drafts are not in this repository, and none of them ships. The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
+Every asset is original except those listed below, the fonts. The rest is procedural: the ride loads no image file, texture or model. The two pictures shipped beside the ride are our own too: [public/share.jpg](public/share.jpg), which a shared link shows, is four renders of the ride itself at one place (seed 42, 12306 m along, by day, High), a strip of each season, and [src/assets/icon.svg](src/assets/icon.svg), the tab's icon, is drawn by hand. (The pictures on this page are the ride's own.) The carriage's advertisements are drawn and set in code ([src/render/posters/](src/render/posters/)), and everything they name is made up: the places, the shops and what they sell. Nine of the pictures on them ([src/render/posters/figures/](src/render/posters/figures/)), six with a figure, are drawn in code after drafts we had made with OpenAI's image generator from our own written descriptions, which name no artist, work or character; the drafts are not in this repository, and none of them ships. The scenery comes from the generator ([src/world/](src/world/)), textures and their normal and roughness maps are painted in code at startup, the sky and the light are computed, scene colours live in [src/palette.ts](src/palette.ts) and material parameters in [src/materials.ts](src/materials.ts). Any open-licence asset added later is listed here with its source and licence.
 
 | Asset | Source | Licence |
 |---|---|---|
