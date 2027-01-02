@@ -522,7 +522,7 @@ html.${IDLE_CLASS} #credit {
   outline-offset: 2px;
 }
 /* No room beside the bar: under it, as small print. */
-@media (max-width: 599px) {
+@media (max-width: 639px) {
   #credit {
     left: 0;
     right: 0;
@@ -1214,7 +1214,7 @@ export function installControls(options: ControlsOptions): Controls {
   doc.body.append(bar, showButton);
   // index.html's credit follows the bar, so that Tab comes to the ride's own controls first.
   const credit = doc.getElementById('credit');
-  const creditLink = credit?.querySelector('a');
+  const creditLinks = [...(credit?.querySelectorAll('a') ?? [])];
   if (credit) bar.after(credit);
 
   const render = (): void => {
@@ -1437,8 +1437,10 @@ export function installControls(options: ControlsOptions): Controls {
       win.removeEventListener('resize', markMore);
       doc.removeEventListener('fullscreenchange', render);
       credit?.removeEventListener('focusout', onFocusOut);
-      creditLink?.removeEventListener('pointerenter', onPointerEnter);
-      creditLink?.removeEventListener('pointerleave', onPointerLeave);
+      for (const link of creditLinks) {
+        link.removeEventListener('pointerenter', onPointerEnter);
+        link.removeEventListener('pointerleave', onPointerLeave);
+      }
       unsubscribeQuality?.();
       unsubscribeSound?.();
       root.classList.remove(IDLE_CLASS);
@@ -1576,9 +1578,11 @@ export function installControls(options: ControlsOptions): Controls {
   bar.addEventListener('pointerleave', onPointerLeave);
   bar.addEventListener('focusout', onFocusOut);
   credit?.addEventListener('focusout', onFocusOut);
-  // The line lets the pointer through but for its link.
-  creditLink?.addEventListener('pointerenter', onPointerEnter);
-  creditLink?.addEventListener('pointerleave', onPointerLeave);
+  // The line lets the pointer through but for its links.
+  for (const link of creditLinks) {
+    link.addEventListener('pointerenter', onPointerEnter);
+    link.addEventListener('pointerleave', onPointerLeave);
+  }
   doc.addEventListener('fullscreenchange', render);
   // Auto moves the preset on its own: the menu ("Auto (Low)") and the tooltip follow it.
   const unsubscribeQuality = quality?.subscribe?.(render);

@@ -1150,17 +1150,20 @@ test.describe('reduced motion', () => {
   });
 });
 
-test('the credit links to the hub, shows and hides with the controls, and stands clear of them', async ({ page }) => {
+test('the credit links to the hub and to the code, shows and hides with the controls, and stands clear of them', async ({ page }) => {
   await page.goto('./?seed=7&freeze=500');
   await started(page);
   // On a slow machine their first showing may be over by now.
   await wakeControls(page);
   const credit = page.locator('#credit');
-  await expect(credit.getByRole('link')).toHaveAttribute('href', 'https://zeikar.dev/');
+  const [hub, code] = [credit.getByRole('link', { name: 'Singular Gadget Lab' }), credit.getByRole('link', { name: 'GitHub' })];
+  await expect(hub).toHaveAttribute('href', 'https://zeikar.dev/');
+  await expect(code).toHaveAttribute('href', 'https://github.com/zeikar/window-seat');
   // A slip of the thumb, two pixels under the buttons, ends no ride.
-  await expect(credit.getByRole('link')).toHaveAttribute('target', '_blank');
+  for (const link of [hub, code]) await expect(link).toHaveAttribute('target', '_blank');
   for (const [width, height] of [
     [1280, 720],
+    [640, 360],
     [600, 360],
     [375, 667],
     [320, 568],
@@ -1176,19 +1179,23 @@ test('the credit links to the hub, shows and hides with the controls, and stands
   await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
   await expect(credit).toBeHidden();
 
-  // A mouse that rests on the link keeps both.
-  await wakeControls(page);
-  await credit.getByRole('link').hover();
-  await page.waitForTimeout(3000);
-  await expect(credit).toBeVisible();
-  await page.mouse.move(100, 100);
-  await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
+  // A mouse that rests on either link keeps the line and the bar.
+  for (const link of [hub, code]) {
+    await wakeControls(page);
+    await link.hover();
+    await page.waitForTimeout(3000);
+    await expect(credit).toBeVisible();
+    await page.mouse.move(100, 100);
+    await expect(page.locator('html')).toHaveClass(/ws-idle/, RENDER_WAIT);
+  }
 
   // So does a keyboard user on it.
   await wakeControls(page);
   await page.locator('#fullscreen-button').focus();
   await page.keyboard.press('Tab');
-  await expect(credit.getByRole('link')).toBeFocused();
+  await expect(hub).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(code).toBeFocused();
   await page.waitForTimeout(3000);
   await expect(page.locator('html')).not.toHaveClass(/ws-idle/);
   await expect(credit).toBeVisible();
