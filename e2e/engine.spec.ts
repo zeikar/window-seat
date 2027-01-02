@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { threeToneMapping } from '../src/render/post/toneMapping';
 import { departStation } from './ride';
 import { GPU_SAMPLES_WAIT, RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, postersPrinted, stopLoop } from './views';
+import { COUNTS_VIEWPORT, postersPrinted, stopLoop, waitFrames } from './views';
 
 // The engine's own behaviour: its loop, sizes, clock and render paths. Nothing here looks closer at the picture
 // than its averages, or one spot of open sky, so all of it is drawn at the smallest size.
@@ -372,6 +372,8 @@ test.describe('the render paths (#46)', () => {
       // A frame at each size, so its targets are made.
       await page.evaluate(() => window.__windowSeat!.readPixel(0.5, 0.5));
     }
+    // What a frame's update chooses by the view is chosen for this size only once the loop has run.
+    await waitFrames(page, 1);
     // Back at the first size: the same frame, the same resources, nothing left behind.
     expect(await counts()).toEqual(before);
     expect(errors).toEqual([]);
