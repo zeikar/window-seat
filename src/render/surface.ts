@@ -170,10 +170,14 @@ const WASH_V = 64;
 export function washingV(v: number, moment: number, drop: number): number {
   return v - (WASH_V + Math.min(Math.floor(moment * WASHING_IN.moments), WASHING_IN.moments - 1) + WASHING_IN.moments * Math.round(drop / WASHING_IN.stepM));
 }
+/** What is written there instead for the plants in the pots by a door, past any sheet: they are in all winter (#369). */
+const TENDER = 4000;
+export const tenderV = (v: number): number => v - (WASH_V + TENDER);
 /** How far in the washing written in a `v` is, 0–1, as the vertex shader has it, and how far under its pole this corner hangs when out (m); null for none. */
 export function washingIn(v: number, wet: number, lampsOn: number): { in: number; drop: number } | null {
   if (v >= 1 - WASH_V) return null;
   const sheet = -Math.floor(v) - WASH_V;
+  if (sheet >= TENDER) return null;
   const moment = (sheet % WASHING_IN.moments) / WASHING_IN.moments;
   const by = ([a, b]: readonly [number, number], x: number): number => Math.min(Math.max((x - a - (b - a - WASHING_IN.over) * moment) / WASHING_IN.over, 0), 1);
   return { in: Math.max(by(WASHING_IN.wet, wet), by(WASHING_IN.dark, lampsOn)), drop: Math.floor(sheet / WASHING_IN.moments) * WASHING_IN.stepM };
@@ -361,7 +365,7 @@ uniform vec3 uBounce;
 // How strongly the map's own light shines (its alpha: 1 for none), 0 for none; and its lamps (lampU).
 uniform float uGlow;
 uniform float uLampsOn;
-uniform float uWet;
+uniform float uTakenIn;
 uniform vec4 uLamps[${LAMP_KINDS}];
 uniform float uLampWash;
 uniform vec3 uPaneSky;
@@ -418,12 +422,16 @@ void main() {
       // A sheet of washing (washingV): drawn up to its pole as it grows wet or dark, and once it is in, nothing.
       float sheet = -floor(vUv.y) - ${WASH_V}.0;
       vUv.y = fract(vUv.y);
-      const vec2 from = vec2(${WASHING_IN.wet[0]}, ${WASHING_IN.dark[0]});
-      const vec2 last = vec2(${WASHING_IN.wet[1]}, ${WASHING_IN.dark[1]}) - ${WASHING_IN.over};
-      vec2 taken = clamp((vec2(uWet, uLampsOn) - mix(from, last, mod(sheet, ${WASHING_IN.moments}.0) / ${WASHING_IN.moments}.0)) / ${WASHING_IN.over}, 0.0, 1.0);
-      float up = max(taken.x, taken.y);
-      world.y += up * floor(sheet / ${WASHING_IN.moments}.0) * ${WASHING_IN.stepM};
-      if (up >= 1.0) world.xyz = vec3(0.0);
+      if (sheet >= ${TENDER}.0) {
+        if (uSnow > 0.0) world.xyz = vec3(0.0);
+      } else {
+        const vec2 from = vec2(${WASHING_IN.wet[0]}, ${WASHING_IN.dark[0]});
+        const vec2 last = vec2(${WASHING_IN.wet[1]}, ${WASHING_IN.dark[1]}) - ${WASHING_IN.over};
+        vec2 taken = clamp((vec2(uTakenIn, uLampsOn) - mix(from, last, mod(sheet, ${WASHING_IN.moments}.0) / ${WASHING_IN.moments}.0)) / ${WASHING_IN.over}, 0.0, 1.0);
+        float up = max(taken.x, taken.y);
+        world.y += up * floor(sheet / ${WASHING_IN.moments}.0) * ${WASHING_IN.stepM};
+        if (up >= 1.0) world.xyz = vec3(0.0);
+      }
       vWorld = world.xyz;
     }
     if (vUv.x < -${LAMP_U - 1}.0) {

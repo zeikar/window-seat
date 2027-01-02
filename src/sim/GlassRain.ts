@@ -32,11 +32,13 @@ export interface GlassWeather {
   bump: number;
   /** Less motion: fewer runners, and slower. */
   calm: boolean;
+  /** It is snow that falls: a few flakes, which melt where they stick. */
+  snow?: boolean;
 }
 
 export class GlassRain {
-  /** The drops that sit: place, radius now and the radius it grows to. A radius of 0 is no drop. */
-  readonly beads: { readonly x: Float32Array; readonly y: Float32Array; readonly r: Float32Array; readonly full: Float32Array };
+  /** The drops that sit: place, radius now and the radius it grows to, and how much of a flake it still is (0 for a drop). A radius of 0 is no drop. */
+  readonly beads: { readonly x: Float32Array; readonly y: Float32Array; readonly r: Float32Array; readonly full: Float32Array; readonly ice: Float32Array };
   /** The drops that run: place, radius, velocity and, once over, 1. A radius of 0 is none. */
   readonly runners: { readonly x: Float32Array; readonly y: Float32Array; readonly r: Float32Array; readonly vx: Float32Array; readonly vy: Float32Array };
   /** Each runner's wake, `WAKE_POINTS` a runner, the newest first: place, age (s) and half its width. An age of -1 is no point. */
@@ -61,7 +63,7 @@ export class GlassRain {
     this.seed = hash(seed, 0, SALT_GLASS);
     this.random = createRandom(this.seed);
     const floats = (n: number): Float32Array => new Float32Array(n);
-    this.beads = { x: floats(beads), y: floats(beads), r: floats(beads), full: floats(beads) };
+    this.beads = { x: floats(beads), y: floats(beads), r: floats(beads), full: floats(beads), ice: floats(beads) };
     this.runners = { x: floats(runners), y: floats(runners), r: floats(runners), vx: floats(runners), vy: floats(runners) };
     this.runs = { path: floats(runners), next: floats(runners), seed: floats(runners), live: new Uint8Array(runners) };
     const points = runners * WAKE_POINTS;
@@ -117,17 +119,24 @@ export class GlassRain {
     const { rain, speed, calm } = weather;
     this.clock += h;
     this.lean += (leanAt(speed) - this.lean) * Math.min(h / G.turnS, 1);
-    this.landing += rain * G.perS * h;
+    const snow = weather.snow === true;
+    this.landing += rain * (snow ? G.flakes.perS : G.perS) * h;
     while (this.landing >= 1) {
       this.landing--;
-      this.land();
+      if (snow) this.stick();
+      else this.land();
     }
-    const { r, full } = this.beads;
-    const dry = G.dryMS * h * (1 + speed / G.dryWind) * (rain > 0 ? 1 : G.dryAfter);
+    const { r, full, ice } = this.beads;
+    const dry = G.dryMS * h * (1 + speed / G.dryWind) * (snow ? G.flakes.dry : rain > 0 ? 1 : G.dryAfter);
     let any = 0;
     for (let i = 0; i < r.length; i++) {
       if (full[i]! <= 0) continue;
-      full[i] = Math.max(full[i]! - dry, 0);
+      if (ice[i]! > 0) {
+        // A flake: it draws together as it melts, and only then dries.
+        const gone = Math.min(h / G.flakes.meltS, ice[i]!);
+        full[i] = full[i]! * (1 - (1 - G.flakes.drop) * gone);
+        ice[i] = ice[i]! - gone;
+      } else full[i] = Math.max(full[i]! - dry, 0);
       // A drop spreads as it lands, and shrinks with what is left of it.
       r[i] = full[i]! < 0.0026 ? 0 : r[i]! + (full[i]! - r[i]!) * Math.min(h * 14, 1);
       if (r[i] === 0) full[i] = 0;
@@ -135,7 +144,7 @@ export class GlassRain {
     }
     const { start } = G;
     const moving = Math.min(speed / start.atSpeed, 1);
-    this.starting += rain * h * (start.standing + (start.moving - start.standing) * moving) * (calm ? G.calm.runners : 1);
+    this.starting += (snow ? 0 : rain) * h * (start.standing + (start.moving - start.standing) * moving) * (calm ? G.calm.runners : 1);
     if (this.starting >= 1) {
       this.starting--;
       this.letGo(moving, calm);
@@ -156,6 +165,15 @@ export class GlassRain {
     const x = this.nearX + this.random.range(-1, 1) * G.cluster.m;
     const y = this.nearY + this.random.range(-1, 1) * G.cluster.m;
     this.put(x, y, G.radius[0] + (G.radius[1] - G.radius[0]) * u ** 4);
+  }
+
+  /** A flake sticks to the glass, where there is none yet. */
+  private stick(): void {
+    const { x0, x1, y0, y1 } = this.pane;
+    const { full, ice } = this.beads;
+    const free = full.findIndex(empty);
+    this.put(this.random.range(x0, x1), this.random.range(y0, y1), this.random.range(G.flakes.radius[0], G.flakes.radius[1]));
+    if (free >= 0 && full[free]! > 0) ice[free] = 1;
   }
 
   private put(x: number, y: number, radius: number): void {
@@ -179,6 +197,7 @@ export class GlassRain {
     b.y[free] = y;
     b.full[free] = radius;
     b.r[free] = radius * 0.4;
+    b.ice[free] = 0;
   }
 
   /** One of the bigger drops lets go: high up when they run down, forward when they run back. */
@@ -301,6 +320,8 @@ export class GlassRain {
     w[k] = this.runners.r[i]!;
   }
 }
+
+const empty = (radius: number): boolean => radius <= 0;
 
 /** The way drops run at a speed (m/s): the angle from straight down towards frame right (rad), under a quarter turn. */
 export function leanAt(speed: number): number {

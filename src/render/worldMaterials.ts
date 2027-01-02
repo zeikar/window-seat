@@ -39,6 +39,7 @@ import {
   WAYSIDE_GROUND,
   WIND_WAVES,
   TRACK_RUTS,
+  HILL_WOODS,
 } from '../config';
 import { BEAN_GREEN, LAND_FORM, PADDY_MIRROR, PADDY_ROWS, POTATO_GREEN, RICE_TONES, RIDGE_FORM, RIPE_HOLD, RIPE_TONES, SNOW_LIES, STILL_WATER, WATERS, WOODED_FORM } from '../materials';
 import { ALBEDO, CROSSING, LAND, YARD_CROP } from '../palette';
@@ -55,7 +56,8 @@ import { SNOW_GLSL, SNOW_LEAVES_GLSL, SNOW_OPEN_GLSL, SNOW_TRACKS_GLSL, SNOW_TUF
 import { ROAD_DRY_SHADE } from './roads';
 import { DRY_ROWS_GLSL, RICE_ROWS_GLSL, RICE_TUFTS, RICE_TUFTS_GLSL, riceRange, RIPE_TUFTS } from './vegetation/riceRows';
 import { waveOffset, WIND_WAVES_GLSL } from './vegetation/wind';
-import { LEAF_GLSL } from './vegetation/leafStands';
+import { EVERGREEN, LEAF_GLSL } from './vegetation/leafStands';
+import { EVERGREEN_TOPS } from './vegetation/winterPictures';
 import { canopyOf } from './vegetation/treePainter';
 import { reflectSky, WATER_GLSL, waterParams, waterUniforms } from './water/waterShading';
 import { CLOUD_WASH_DEFINE } from './water/cloudMirror';
@@ -1085,7 +1087,7 @@ uniform vec4 uCanopy[3];
 uniform vec3 uGreens[5];
 uniform vec3 uTones[2];
 ${LEAF_GLSL}
-
+${SNOW_LEAVES_GLSL}
 // How many texels high a picture is.
 float treetopTexels() {
   return float(textureSize(uTrees, 0).y) * uCanopy[0].w;
@@ -1093,14 +1095,17 @@ float treetopTexels() {
 
 // The treetops of a row at a height in it (0 its foot, 1 its head): which picture stands there, which
 // way round and in what tone, by its number along the strip, of round, and the row's.
-vec4 treetops(float along, float round, float row, float up, float lod, out vec2 which) {
+vec4 treetops(float along, float round, float row, float up, float lod, int leaf, out vec2 which) {
   float u = along + 0.5 * mod(row, 2.0) + 0.37 * mod(row, 3.0);
   float cell = floor(u);
   vec2 h = fract(vec2(mod(cell, round), row) * vec2(0.1031, 0.1037));
   h += dot(h, h.yx + 33.33);
   h = fract((h.x + h.y) * h.yx);
   which = vec2(h.x < 0.5 ? -1.0 : 1.0, h.y);
-  vec4 place = uCanopy[int(fract(h.x * 2.0) * 2.999)];
+  int look = int(fract(h.x * 2.0) * 2.999);
+  // In winter the evergreens have a picture of their own, and the bare crowns the others (vegetation/winterPictures.ts).
+  if (uSnow > 0.0) look = leaf == ${EVERGREEN} ? ${EVERGREEN_TOPS} : int(fract(h.x * 2.0) * ${EVERGREEN_TOPS - 0.001});
+  vec4 place = uCanopy[look];
   vec2 at = vec2(0.5 + which.x * (u - cell - 0.5) * 0.96, clamp(up, 0.03, 0.97));
   return textureLod(uTrees, place.xy + place.zw * at, lod);
 }
@@ -1111,7 +1116,6 @@ int slopeLeaf(vec3 at) {
   return leaf == 4 && at.z < 1.0 ? 1 : leaf;
 }
 
-${SNOW_LEAVES_GLSL}
 // The slope's colour at a place in treetops along and rows down: a row's heads over the row behind it. Its place on the hill (m: along, up, out),
 // and how wide and high a picture is there, say which leaves the season has given each (vegetation/leafStands.ts).
 vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float calm, vec3 place, vec2 wide) {
@@ -1119,11 +1123,17 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   float up = 1.0 - ROW_DOWN * (rows.y - row);
   vec2 which;
   vec2 other;
-  vec4 t = treetops(rows.x, round, row + 1.0, up, lod, which);
+  // In winter each picture has the leaf of its middle, which says what trees it shows.
+  ivec2 leaves = ivec2(0);
+  if (uSnow > 0.0) {
+    vec2 off = (0.5 - fract(rows.x + 0.5 * mod(row + vec2(1.0, 0.0), 2.0) + 0.37 * mod(row + vec2(1.0, 0.0), 3.0))) * wide.x;
+    leaves = ivec2(slopeLeaf(place + vec3(off.x, (0.5 - up) * wide.y, 0.0)), slopeLeaf(place + vec3(off.y, (0.5 - up + ROW_DOWN) * wide.y, 0.0)));
+  }
+  vec4 t = treetops(rows.x, round, row + 1.0, up, lod, leaves.x, which);
   float before = smoothstep(0.3, 0.7, t.a);
   vec4 behind = t;
   other = which;
-  if (before < 1.0) behind = treetops(rows.x, round, row, up - ROW_DOWN, lod, other);
+  if (before < 1.0) behind = treetops(rows.x, round, row, up - ROW_DOWN, lod, leaves.y, other);
   vec2 n = mix((behind.rg * 2.0 - 1.0) * vec2(other.x, 1.0), (t.rg * 2.0 - 1.0) * vec2(which.x, 1.0), before);
   float tone = mix(mix(0.22, behind.b, behind.a), t.b, before);
   float light = 0.8 * dot(vec3(n, sqrt(max(1.0 - dot(n, n), 0.0))), key) + 0.75 * (tone - 0.5) + lean;
@@ -1133,7 +1143,8 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
   color = mix(color, uGreens[2], smoothstep(0.18, 0.34, light));
   color = mix(color, uGreens[3], smoothstep(0.48, 0.62, light));
   color = mix(color, uGreens[4], smoothstep(0.78, 0.92, light));
-  if (uLeafTurn[0].w > 0.0) {
+  if (uSnow > 0.0) color = mix(leafTurned(color, leaves.y), leafTurned(color, leaves.x), before); // palette-guard: not a colour
+  else if (uLeafTurn[0].w > 0.0) {
     // Each row by its middle, as a card is (vegetation/treeCards.ts); and along it a stand ends with a mass of leaves, or it would end where two pictures meet, in a line.
     place.x += 0.4 * wide.x * n.x;
     vec3 turned = leafTurned(color, slopeLeaf(place + vec3(0.0, (0.5 - up) * wide.y, 0.0))); // palette-guard: not a colour
@@ -1141,8 +1152,13 @@ vec3 treetopSlope(vec2 rows, float round, float lod, vec3 key, float lean, float
     color = turned;
   }
   color *= mix(uTones[0], uTones[1], mix(other.y, which.y, before));
-  // Snow on the heads that no season bares (render/snow.ts), on what of them is turned up.
-  if (uSnow > 0.0) color = snowOnLeaves(color, n.y, tone, light);
+  // Snow on what of the heads is turned up (render/snow.ts), and on the ground between the trees.
+  // On a tunnel's hill, where trees and bushes stand on it, a bare wood is a mere shade on its white floor.
+  if (uSnow > 0.0) {
+    float wood = max(before, smoothstep(0.25, 0.6, behind.a));
+    if (place.z < 1.0 && (before > 0.5 ? leaves.x : leaves.y) != ${EVERGREEN}) wood *= ${HILL_WOODS.bare};
+    color = mix(snowIn(place.z < 1.0 ? 0.85 : 0.55, 0.25, vec3(1.0)), snowOnLeaves(color, n.y, tone, light), wood); // palette-guard: not a colour
+  }
   return color;
 }
 `;
@@ -1211,7 +1227,7 @@ float mountainShade() {
     float p = at + 0.9 * sin(0.37 * at + 1.3) + 0.3 * sin(1.1 * at) + 0.12 * sin(5.0 * down + 2.1 * floor(at)) + 1.5 * down * sqrt(down);
     float cell = floor(p);
     float roll = fract(sin(cell * 12.9898 + float(i) * 7.3) * 43758.5453);
-    float share = clamp((mix(0.25, 0.65, roll) - 0.3 * vSlope * side) * smoothstep(0.0, 0.25, down - 0.25 * fract(7.0 * roll)) + 0.06 * sin(13.0 * down + 9.0 * roll) * smoothstep(0.1, 0.4, down), 0.0, 0.85);
+    float share = clamp((mix(0.25, 0.65, roll) - 0.3 * vSlope * side) * smoothstep(0.0, 0.16, down - 0.13 * fract(7.0 * roll)) + 0.06 * sin(13.0 * down + 9.0 * roll) * smoothstep(0.1, 0.4, down), 0.0, 0.85);
     float w = clamp(fwidth(p), 0.01, 0.5);
     float x = p - cell;
     shade = max(shade, smoothstep(0.0, w, x) * (1.0 - smoothstep(share - w, share + w, x)) * (i == 0 ? 1.0 : 0.4));

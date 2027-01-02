@@ -338,7 +338,7 @@ export class World {
     if (dt > 0 && Number.isFinite(dt)) this.frame.time += dt;
     // The low mist keeps to the land.
     this.mist.value.y = distance % LAND_MIST.wrapM;
-    this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y);
+    this.leaves.update(distance, dt, this.frame.time, this.cloudAt.value.y, this.look.uniforms.uSnow.value > 0);
     this.seaLight.update(distance, dt, this.cloudAt.value.y);
     this.postShade.update(distance, dt, this.density);
     this.landShade.update(distance);

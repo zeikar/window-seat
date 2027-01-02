@@ -57,6 +57,7 @@ import {
   WASHING_IN,
   washingIn,
   washingV,
+  tenderV,
   outlineClip,
   outlineColor,
   outlineWidthAt,
@@ -1154,7 +1155,7 @@ describe('the shader, pinned to its CPU mirror', () => {
       'if(vUv.y<-63.0){',
       'float sheet=-floor(vUv.y)-64.0;',
       'vUv.y=fract(vUv.y);',
-      'vec2 taken=clamp((vec2(uWet,uLampsOn)-mix(from,last,mod(sheet,32.0)/32.0))/0.02,0.0,1.0);',
+      'vec2 taken=clamp((vec2(uTakenIn,uLampsOn)-mix(from,last,mod(sheet,32.0)/32.0))/0.02,0.0,1.0);',
       'world.y+=up*floor(sheet/32.0)*0.02;',
       'if(up>=1.0)world.xyz=vec3(0.0);',
     ]) expect(vertex, step).toContain(step);
@@ -1177,6 +1178,12 @@ describe('the shader, pinned to its CPU mirror', () => {
     }
     // No other place in a texture is one.
     for (const v of [0, 0.5, 1, 3]) expect(washingIn(v, 1, 1)).toBeNull();
+    // A plant in a pot is no sheet: no rain and no evening takes it in, and its paint is the one it has.
+    for (const v of [0.02, 0.5, 0.97]) {
+      const written = Math.fround(tenderV(v));
+      expect(washingIn(written, 1, 1)).toBeNull();
+      expect(written - Math.floor(written)).toBeCloseTo(v, 3);
+    }
   });
 
   it('lets the day through a greenhouse’s film, and shines no light of its own but a faint lamp’s (#194)', () => {

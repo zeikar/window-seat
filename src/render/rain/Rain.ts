@@ -1,7 +1,7 @@
 import { Color, Group, Vector3, type WebGLRenderer } from 'three';
 import { CAMERA_ACROSS_AISLE, CAMERA_EYE_ABOVE_FLOOR, CAMERA_HEIGHT, CARRIAGE_WALL_LATERAL, GLASS_RAIN, RAIN } from '../../config';
-import { GLASS_DROP, RAIN_STREAK } from '../../materials';
-import { LAMP_LIGHTS, type LampLight } from '../../palette';
+import { GLASS_DROP, RAIN_STREAK, SNOW_FLAKE } from '../../materials';
+import { LAMP_LIGHTS, SNOW, type LampLight } from '../../palette';
 import { GlassRain, type GlassWeather } from '../../sim/GlassRain';
 import { hash } from '../../sim/random';
 import { railJointBump } from '../../sim/sway';
@@ -24,6 +24,7 @@ import { trackRise } from '../../world/rise';
 
 const LIGHTS = Object.fromEntries(Object.entries(LAMP_LIGHTS).map(([name, hex]) => [name, new Color(hex)])) as Record<LampLight, Color>;
 const SALT_STREAKS = 0x9002;
+const WHITE = new Color(SNOW);
 
 /** What the rain follows, every frame. */
 export interface RainRide {
@@ -49,7 +50,7 @@ export class Rain {
   private readonly seed: number;
   private readonly weather: Weather;
   private readonly shelter = createShelter();
-  private readonly onGlass: { -readonly [K in keyof GlassWeather]: GlassWeather[K] } = { rain: 0, speed: 0, bump: 0, calm: false };
+  private readonly onGlass: { -readonly [K in keyof GlassWeather]: GlassWeather[K] } = { rain: 0, speed: 0, bump: 0, calm: false, snow: false };
   private readonly lamp = new Color(LAMP_LIGHTS.train);
   private readonly lamps: LampSeen[] = Array.from({ length: DROP_LIGHTS }, () => ({ at: new Vector3(), light: 'street' as const, bright: 0 }));
   /** The rain on the glass at the last frame, to tell a weather that came at once. */
@@ -82,6 +83,7 @@ export class Rain {
     const snow = u.uSnow.value > 0;
     u.uWet.value = snow ? 0 : weather.wet;
     u.uRain.value = snow ? 0 : weather.rain;
+    u.uTakenIn.value = weather.wet;
     const { distance, speed } = ride;
     const raining = weather.rain > 0;
     // The snow lies by it in all weathers.
@@ -94,15 +96,16 @@ export class Rain {
       u.uRainAt.value = distance % RAIN.rings.wrapM;
       u.uRainTime.value = (u.uRainTime.value + dt) % RAIN.rings.wrapS;
     }
-    this.onGlassNow(dt, distance, speed, calm);
-    if (raining || !this.glass.dry) this.paint();
+    this.onGlassNow(dt, distance, speed, calm, snow);
+    if (raining || !this.glass.dry) this.paint(snow);
     const outside = raining && !tunnelHidesView(seed, distance);
     const calmed = calm ? RAIN.calm : 1;
     const { domElement } = renderer;
-    this.streaks.update(dt, outside ? weather.rain * calmed : 0, this.room, (speed / (1 + speed / RAIN_STREAK.blown)) * calmed, RAIN_STREAK.fall * (0.6 + 0.4 * calmed), domElement.width, domElement.height);
+    const past = speed / (1 + speed / (snow ? SNOW_FLAKE : RAIN_STREAK).blown);
+    this.streaks.update(dt, outside ? weather.rain * calmed : 0, this.room, past * calmed, (snow ? SNOW_FLAKE.fall + SNOW_FLAKE.stirred * past : RAIN_STREAK.fall) * (0.6 + 0.4 * calmed), domElement.width, domElement.height, snow);
   }
 
-  private onGlassNow(dt: number, distance: number, speed: number, calm: boolean): void {
+  private onGlassNow(dt: number, distance: number, speed: number, calm: boolean, snow: boolean): void {
     const { glass, onGlass, weather, seed } = this;
     if (weather.rain === 0 && glass.dry) {
       this.last = 0;
@@ -112,6 +115,9 @@ export class Rain {
     onGlass.rain = weather.rain * (1 - tunnelDarkness(seed, distance));
     onGlass.speed = speed;
     onGlass.calm = calm;
+    // Drops and flakes never share it: a season that comes brings its own.
+    if (snow !== onGlass.snow) this.last = -1;
+    onGlass.snow = snow;
     onGlass.bump = speed > 0 && !calm ? railJointBump(distance) * Math.min(speed / GLASS_RAIN.start.atSpeed, 1) : 0;
     // Weather that is there at once (a frozen view, the start, a paused frame's) has rained for a while.
     if (Math.abs(weather.rain - this.last) > Math.max(dt, 0.02)) glass.settle(onGlass);
@@ -121,7 +127,7 @@ export class Rain {
   }
 
   /** The hour's colours for the drops and the streaks. */
-  private paint(): void {
+  private paint(snow: boolean): void {
     const u = this.look.uniforms;
     const { uBright, uDark, uGleam } = this.drops.uniforms;
     const away = u.uSkyAway.value;
@@ -136,7 +142,16 @@ export class Rain {
     this.warm(uGleam.value, cabin.gleam * lit);
     this.catchLamps();
     this.streaks.colour.copy(uBright.value).lerp(u.uGroundHaze.value, 0.15);
+    if (snow) this.whiten(away[0]!);
     this.warm(this.streaks.colour, cabin.outside * lit);
+  }
+
+  /** Snow is whiter than the sky it falls from: by day all but white, by night as light as what lies on the land. */
+  private whiten(sky: Color): void {
+    const light = Math.min(0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b, 1);
+    const { colour } = this.streaks;
+    colour.multiplyScalar(1.7 - 0.7 * light).lerp(WHITE, Math.min(0.14 + 1.5 * light, 0.95));
+    this.drops.uniforms.uGleam.value.copy(colour);
   }
 
   private warm(colour: Color, by: number): void {

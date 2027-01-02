@@ -24,7 +24,7 @@ test('a stand has the same leaves in the shaders as on the CPU', async ({ page }
         gl.attachShader(program, shader);
       };
       add(gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(vec2(gl_VertexID % 2, gl_VertexID / 2) * 4.0 - 1.0, 0.0, 1.0); }');
-      add(gl.FRAGMENT_SHADER, `uniform vec3 uSunColor; uniform vec3 uAmbient; uniform float uOvercast; out vec4 to;\n${glsl}\nvoid main() { vec2 at = floor(gl_FragCoord.xy); to = vec4(float(leafStand(vec3(12.7 * at.x + 0.3, 0.83 * at.y + 0.13, mod(at.y, 2.0) > 0.5 ? 2000.0 : 0.0))) / 255.0); }`);
+      add(gl.FRAGMENT_SHADER, `uniform vec3 uSunColor; uniform vec3 uAmbient; uniform vec3 uShadowTint; uniform float uOvercast; out vec4 to;\n${glsl}\nvoid main() { vec2 at = floor(gl_FragCoord.xy); to = vec4(float(leafStand(vec3(12.7 * at.x + 0.3, 0.83 * at.y + 0.13, mod(at.y, 2.0) > 0.5 ? 2000.0 : 0.0))) / 255.0); }`);
       gl.linkProgram(program);
       gl.useProgram(program);
       gl.uniform4fv(gl.getUniformLocation(program, 'uLeafStands'), shares);

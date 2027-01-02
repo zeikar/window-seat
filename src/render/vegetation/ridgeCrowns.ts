@@ -1,15 +1,17 @@
 import { Box3, type BufferGeometry, DynamicDrawUsage, InstancedMesh, type ShaderMaterial, Sphere, Vector3 } from 'three';
-import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS } from '../../config';
+import { MAX_RIDGE_CARDS, RIDGE_CREST, RIDGE_CROWNS, RIDGE_LAYERS, SEASON_LEAVES } from '../../config';
 import { hash01, valueNoise1D } from '../../sim/random';
 import { bayIn, headlandCrowns, headlandOf } from '../../world/bay';
 import { farVillageFrom } from '../../world/farVillages';
 import { FAR_RENDER_ORDER, type FarChunk, type FeatureLayer } from '../ChunkBuilder';
 import { CardDepths } from '../depthSteps';
 import { woodedMass } from '../worldMaterials';
-import { LEAF_SHARE } from './leafStands';
+import { EVERGREEN, LEAF_SHARE, type Leaf, leafStand } from './leafStands';
 import { SEASON_PLANTS, woodLeaf } from './seasonPlants';
 import { BLOSSOM_KIND } from './treeCards';
+import type { TreePicture } from './treePictures';
 import type { TreePainter } from './treePainter';
+import { EVERGREEN_TOPS } from './winterPictures';
 
 /*
  * The wooded ridges' crowns (#136): cards of a few treetops each, from the trees' own atlas and in
@@ -112,7 +114,12 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
     // The trees in the near ones' greens turn as those do, and the dark ones have the leaf the season gives its cedars: their outline is 0, for it is
     // the quad. The ridges' own, and a village's in their greens, turn by their place, in the shader: this number is the slope's there.
     const cedar = season === 'summer' ? 0 : (SEASON_PLANTS[season].leaves?.cedar ?? 0);
-    const leaf = (greens: number, x: number, lateral: number): number => (greens === GREENS.near ? woodLeaf(far.seed, x, lateral, season) : greens === GREENS.dark ? cedar : 0) * LEAF_SHARE;
+    const leaf = (greens: number, x: number, lateral: number): Leaf => (greens === GREENS.near ? woodLeaf(far.seed, x, lateral, season) : greens === GREENS.dark ? cedar : 0);
+    // Bare crowns and evergreens have pictures of their own in winter (winterPictures.ts): which a card takes goes by its leaf.
+    const { hills } = SEASON_LEAVES[season];
+    const tops = (look: number, of: Leaf): TreePicture | undefined => (SEASON_PLANTS[season].bare ? pictures[first + (of === EVERGREEN ? EVERGREEN_TOPS : Math.floor(look * EVERGREEN_TOPS))] : undefined);
+    // The ridges' own leaf by a card's middle, as the shader has it (treeCards.ts).
+    const stood = (x: number, y: number, lateral: number, height: number): Leaf => (SEASON_PLANTS[season].bare ? leafStand(x, y + 0.5 * height, lateral, hills) : 0);
     // A bay's headland stands before the ridges, its woods in the near trees' own greens (world/bay.ts). Low has fewer cards of them, and larger.
     const bay = bayIn(far.seed, origin, origin + far.length);
     if (bay) {
@@ -121,7 +128,8 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
         if (n >= MAX_RIDGE_CARDS) break;
         const height = c.height * taller;
         const greens = c.dark ? GREENS.dark : GREENS.near;
-        put(c.x - origin, c.y - 0.34 * height, -c.lateral, height, c.tone, c.look, c.mirror, greens, 0, leaf(greens, c.x, c.lateral));
+        const own = leaf(greens, c.x, c.lateral);
+        put(c.x - origin, c.y - 0.34 * height, -c.lateral, height, c.tone, c.look, c.mirror, greens, 0, own * LEAF_SHARE, tops(c.look, own));
       }
     }
     const headland = n;
@@ -133,7 +141,10 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
       if (blossom && SEASON_PLANTS[season].out?.has('hydrangea')) continue;
       // A bush is a crown or two sunk to their shoulders in the ground; a tree of the village has its foot behind its houses.
       const sunk = blossom ? 0 : t.kind === 'bush' ? 0.5 : 0.16;
-      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : GREENS[t.greens], sunk, blossom ? 0 : leaf(GREENS[t.greens], t.x, t.lateral), blossom ? flower : undefined);
+      const greens = GREENS[t.greens];
+      const own = blossom ? 0 : leaf(greens, t.x, t.lateral);
+      const p = blossom ? flower : tops(t.look, greens === GREENS.wood ? stood(t.x - origin, -FOOT_M, t.lateral, t.height) : own);
+      put(t.x - origin, -FOOT_M, -t.lateral, t.height / (1 - sunk), t.tone, t.look, t.look * 7 % 1 < 0.5, blossom ? BLOSSOM_KIND : greens, sunk, own * LEAF_SHARE, p);
       if (sunk > 0) out[(n - 1) * 16 + 1] = -FOOT_M;
     }
     // The nearest rows first: they hide the most.
@@ -180,7 +191,7 @@ export class RidgeCrowns implements FeatureLayer<FarChunk> {
             // How far it is in the light: by its place under that crest, in clumps of a few crowns, and its own.
             const clump = valueNoise1D(far.seed, SALT_CLUMP + row, (chunk.start + x) / CLUMP_M) - 0.5;
             const tone = Math.min(Math.max(woodedMass(crest - y - 0.62 * height, crest) * Math.min(own.from + own.by * clump, 1.05) + 0.2 * clump + 0.14 * h(4), 0), 1.1);
-            put(chunk.start - origin + x, y, z, height, tone, h(3), h(5) < 0.5, 2 + layer, cut, Math.min(Math.max(along(ridge.slopes), -0.9), 0.9));
+            put(chunk.start - origin + x, y, z, height, tone, h(3), h(5) < 0.5, 2 + layer, cut, Math.min(Math.max(along(ridge.slopes), -0.9), 0.9), tops(h(3), stood(chunk.start - origin + x, y + cut * height, -z, height * (1 - cut))));
           }
         }
       }
