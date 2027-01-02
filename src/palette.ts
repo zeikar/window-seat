@@ -2407,7 +2407,8 @@ export const SNOW_BY_NIGHT = 0xfcd8b8;
 /** Winter (#368, #369): white land and blue shade, warm lamps at night. The land under its snow is earth, straw and dark evergreens. */
 const WINTER: SeasonColours = {
   ground: { gardenSoil: 0x5e4c40, floor: [0x6a6a5c, 0x8a7c68] },
-  leaves: [0xbcb4b8, 0xc4bcc0, 0xb8a488, 0xffffff, 0x3a5a50],
+  // Twigs in three greys; dead silver grass; and what stays dark.
+  leaves: [0xaaa2b2, 0xb0a6ac, 0xa098b0, 0xb89a68, 0x3a5a50],
   hours: {
     day: {
       clear: {
@@ -2416,7 +2417,8 @@ const WINTER: SeasonColours = {
         shadowTint: 0x8ca2ca,
         ambient: 0x1e2026,
         bounce: 0x4c5668,
-        woodLight: [0xa8b4bc, 0x4c5660],
+        woodLight: [0xc8d8e6, 0x62708a],
+        treeBark: [0x4c444c, 0x94827c],
         mountain: 0x7ca6de,
         mountainSunward: 0x7ca6de,
         mountainLit: 0xffffff,
@@ -2438,7 +2440,7 @@ const WINTER: SeasonColours = {
         seaMid: 0x2878b4,
       },
       // Under cloud the land is the lightest thing in sight, and a cool grey in its shade.
-      rainy: { skyAway: [0xe2e8ec, 0xd6dfe5, 0xc6d1da, 0xb8c5d1, 0xabb9c8, 0x9eadbf], skySunward: [0xe8ecee, 0xdce4e8, 0xccd6de, 0xbecad5, 0xb0bdcb, 0xa3b1c2], cloudShade: 0xb4c1ce, cloudDeep: 0xa6b4c4, cloudEdge: 0xbfcad5, cloudLit: 0xcbd5de, cloudTop: 0xe2e8ee, cloudHaze: 0xdfe6ec, hazeAway: 0xb4c2ce, hazeSunward: 0xbccad4, mistAway: 0xd6dfe6, mistSunward: 0xdee5ea, sun: 0xb8c4d6, lampPool: 0.18, shadowTint: 0xc8d2e2, ambient: 0x12161c, bounce: 0x343c48, mountain: 0x9cb0c4, mountainSunward: 0x9cb0c4, mountainLit: 0xd4dee8, ridge: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeSunward: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeLit: [0x688490, 0x7c98a4, 0x94acb8, 0xa4b8c4], fieldSoil: 0x6c5a4a, stubble: 0xb8aa90 },
+      rainy: { skyAway: [0xe2e8ec, 0xd6dfe5, 0xc6d1da, 0xb8c5d1, 0xabb9c8, 0x9eadbf], skySunward: [0xe8ecee, 0xdce4e8, 0xccd6de, 0xbecad5, 0xb0bdcb, 0xa3b1c2], cloudShade: 0xb4c1ce, cloudDeep: 0xa6b4c4, cloudEdge: 0xbfcad5, cloudLit: 0xcbd5de, cloudTop: 0xe2e8ee, cloudHaze: 0xdfe6ec, hazeAway: 0xb4c2ce, hazeSunward: 0xbccad4, mistAway: 0xd6dfe6, mistSunward: 0xdee5ea, sun: 0xb8c4d6, lampPool: 0.18, woodLight: [0xaebccc, 0x58667a], shadowTint: 0xc8d2e2, ambient: 0x12161c, bounce: 0x343c48, mountain: 0x9cb0c4, mountainSunward: 0x9cb0c4, mountainLit: 0xd4dee8, ridge: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeSunward: [0x3c5864, 0x507080, 0x6c8c9c, 0x8ca4b0], ridgeLit: [0x688490, 0x7c98a4, 0x94acb8, 0xa4b8c4], fieldSoil: 0x6c5a4a, stubble: 0xb8aa90 },
     },
     golden: {
       clear: {

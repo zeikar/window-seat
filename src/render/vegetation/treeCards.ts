@@ -1,7 +1,7 @@
 import {
   AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, NormalBlending, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, type Texture, Vector4, ZeroFactor, type IUniform,
 } from 'three';
-import { EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
+import { BARE_TWIGS, EDGE_LIGHT, GARDEN_BEDS, HEDGE_CARDS, HILL_WOODS, MIXED_WOOD, PORTAL_FACE_LATERAL, RIDGE_CROWNS, TRAVEL_SCREEN_X, TREE_CARDS, TREE_WIND, VERGE_SWAY_M, WIND, WOOD_CARDS, WOOD_WALLS, YARD_CROPS } from '../../config';
 import { hash01 } from '../../sim/random';
 import { WET, WOODED_FORM } from '../../materials';
 import type { Season } from '../../sim/season';
@@ -132,18 +132,19 @@ const f = (v: number): string => (Number.isInteger(v) ? v.toFixed(1) : String(v)
 
 /**
  * A picture read by itself: never closer to its edge than half a texel of the coarser level read, so
- * nothing of its neighbour's shows, painted or not (`within`: its least and greatest corners).
+ * nothing of its neighbour's shows, painted or not (`within`: its least and greatest corners). `coarser`: by
+ * how many levels more than it is small; `lod` is the level read.
  */
 const PICTURE_GLSL = /* glsl */ `
-vec4 pictureTexel(sampler2D pictures, vec2 uv, vec4 within, out float lod) {
+vec4 pictureTexel(sampler2D pictures, vec2 uv, vec4 within, float coarser, out float lod) {
   vec2 size = vec2(textureSize(pictures, 0));
   vec2 dx = dFdx(uv * size);
   vec2 dy = dFdy(uv * size);
-  lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0, LEVELS);
+  lod = clamp(0.5 * log2(max(dot(dx, dx), dot(dy, dy))) + coarser, 0.0, LEVELS);
   vec2 inset = 0.5 * exp2(ceil(lod)) / size;
-  // Read plainly, at that same level: one asked for by number costs a software renderer much more.
+  // Read plainly, at that same level: one asked for by number costs a software renderer much more. But a level between is asked for: by a bias each renderer reads another.
   vec2 at = clamp(uv, within.xy + inset, within.zw - inset);
-  vec4 t = texture(pictures, at);
+  vec4 t = coarser > 0.0 ? textureLod(pictures, at, lod) : texture(pictures, at);
   // Past the last level that is painted there is nothing to read.
   return lod > LEVELS - 0.6 ? textureLod(pictures, at, LEVELS) : t;
 }
@@ -319,8 +320,8 @@ void main() {
       vWood[0] = ridgeWood(mix(uGreens[0], uGreens[1], 0.5), uRidge[0], 0.45);
       vWood[1] = ridgeWood(mix(uGreens[4], uGreens[3], clamp(up / (0.5 * b.y), 0.0, 1.0)), uRidge[0], 0.62);
     }
-    // A trunk in the wood's green shade is darker and greener than one in the open.
-    if (int(c.w) == OAK || int(c.w) == SAPLING) vWood[0] = mix(uBark[0], uGreens[0], 0.45);
+    // A trunk in the wood's green shade is darker and greener than one in the open; but not where the wood is bare.
+    if (uLeafTurn[0].w <= 1.0 && (int(c.w) == OAK || int(c.w) == SAPLING)) vWood[0] = mix(uBark[0], uGreens[0], 0.45);
     // What grows low in it goes as dark as its floor does with the hour's light: at dusk it would lie there like frost.
     if (int(c.w) == BRUSH || int(c.w) == SAPLING) tone *= mix(0.5, 1.0, min(2.2 * dot(max(uSunColor, uShadowTint) + uAmbient, vec3(0.2126, 0.7152, 0.0722)), 1.0)); // palette-guard: not a colour
     if (plant >= 0) {
@@ -434,7 +435,13 @@ ${LEAF_GLSL}
 ${SNOW_LEAVES_GLSL}
 void main() {
   float lod;
-  vec4 t = pictureTexel(uTrees, vUv, vWithin, lod);
+  #ifdef TREE_MSAA
+    vec4 t = pictureTexel(uTrees, vUv, vWithin, 0.0, lod);
+  #else
+    // Bare twigs a pixel wide would come and go as they pass, where no edge is smoothed: they are read a little coarser, as the haze they are from afar, and cut a little closer, as there each is painted broader (config.ts, BARE_TWIGS).
+    // At the last level there is no coarser one, and nothing to cut.
+    vec4 t = pictureTexel(uTrees, vUv, vWithin, uSnow > 0.0 ? ${f(BARE_TWIGS.coarser)} : 0.0, lod);
+  #endif
   // Wood or leaves go by the paint that is there, not by how little of it: a picture's rim lies over clear black, and would be bark all round its leaves, a red line on a dark wood.
   float paint = t.b / max(t.a, 0.05);
   // A verge plant (its foot's shade below 0): the picture is laid over clear black, and what is a
@@ -442,6 +449,9 @@ void main() {
   // the darkest, bark against the dark of the next.
   if (vKey.w < WALL_FOOT) t.rgb /= max(t.a, 0.05);
   float a = t.a * (1.0 + 0.25 * lod);
+  #ifndef TREE_MSAA
+    if (uSnow > 0.0) a *= mix(1.0, ${f(BARE_TWIGS.thin)}, clamp(LEVELS - lod, 0.0, 1.0));
+  #endif
   // A mound on a slope is round below, not level, and ends leaf by leaf, the dark between them first; its shade goes round with it,
   // darkest where they end: at dusk it would stand off the dark ground otherwise.
   float up = vHeight.x;
@@ -471,7 +481,9 @@ void main() {
   // The mixed wood's wall holds four crowns side by side (mixedPictures.ts) and the shrubs at their feet: each turns as one, its edge going by the sprays of its leaves.
   if (vHeight.z < 0.0) {
     vec2 at = (vUv - vWithin.xy) / (vWithin.zw - vWithin.xy);
-    color = leafTurned(color, leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), round(-vHeight.z)))));
+    int leaf = leafOf(leafHash(vec2(floor(4.0 * at.x - 0.25 * xy.x) + (at.y - 0.04 * xy.y < 0.42 ? 11.0 : 1.0), round(-vHeight.z))));
+    // In winter they are all bare.
+    color = leafTurned(color, uSnow > 0.0 && leaf > 3 ? 2 : leaf);
   }
   float wood = 1.0 - smoothstep(0.0, 0.05, paint - (vKey.w < 0.0 ? 0.07 : ${f(WOOD_TONE)}));
   bool inside = vKey.w > 0.0 && vKey.w < INSIDE_FOOT;
@@ -512,7 +524,7 @@ export function createTreeCardMaterials(look: Look, atlas: IUniform<Texture | nu
     name: 'painted-trees-depth', uniforms: { ...wind.uniforms, uSunDir: look.uniforms.uSunDir, uEdgeLight: look.uniforms.uEdgeLight, uGustOrigin: gustOrigin, uTrees }, defines: { TREE_DEPTH: '', TREE_GUSTS: '', PLANTS: PLANTS.length, LEVELS: (ATLAS_LEVELS - 1).toFixed(1) }, vertexShader: VERTEX,
     fragmentShader: `uniform sampler2D uTrees; varying vec2 vUv; flat varying vec4 vWithin; flat varying float vNeck; ${PICTURE_GLSL} void main() {
       float lod;
-      if (pictureTexel(uTrees, vUv, vWithin, lod).a < 0.5) {
+      if (pictureTexel(uTrees, vUv, vWithin, 0.0, lod).a < 0.5) {
         // Lying far off over the land a bare trunk's shadow is thinner than a pixel, and the crown's lies by itself: as a painter
         // draws it, the one widens into the other from the foot.
         vec2 at = (vUv - vWithin.xy) / (vWithin.zw - vWithin.xy);

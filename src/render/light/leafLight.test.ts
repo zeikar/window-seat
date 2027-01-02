@@ -124,6 +124,13 @@ describe("the great trees' light along the line", () => {
     for (const s of [nextStop(7, -1), nextStop(7, nextStop(7, -1).stop)]) expect(leafShadeAt(7, s.stop)).toBeNaN();
   });
 
+  it('is faint under a crown closed by snow (#369)', () => {
+    const { leaf, cabin, at } = light();
+    at.update(stop, 0, 0, SUMMER_DAY.cloudShadow, true);
+    expect(leaf.y).toBeCloseTo(LEAF_LIGHT.snowed * LEAF_LIGHT.deep, 6);
+    expect(cabin.y).toBe(leaf.y);
+  });
+
   it('is there only while a sun shines, and as deep in either', () => {
     const { leaf, cabin, at } = light();
     for (const sunny of [SUMMER_DAY, GOLDEN_HOUR]) {

@@ -81,11 +81,18 @@ vec3 leafTurned(vec3 green, int leaf) {
     tint *= 0.25;
     own = ${f(LEAF_STANDS.petals)} * (1.0 + ${f(LEAF_STANDS.aglow)} * dim * (1.0 + uOvercast)) * mix(own, sqrt(own * ${f(LEAF_STANDS.level)} * level), ${f(LEAF_STANDS.lifted)});
   }
+  // Bare twigs are a haze with the light all through it: their shade is lifted so far towards their light as the paint's share is over 1.
+  if (turn.w > 1.0) {
+    own = mix(own, sqrt(own * level * 0.4), turn.w - 1.0); // palette-guard: not a colour
+    // And they keep their grey: an evening's sun would have them brown, and the last of it in the dusk, where they are in the shade's blue.
+    light = mix(uShadowTint * level / max(dot(uShadowTint, LUMA), 1e-4), light, min(2.2 * level, 0.45)); // palette-guard: not a colour
+    tint = mix(1.0, 0.5 * tint, min(2.2 * level, 1.0)); // palette-guard: not a colour
+  }
   vec3 paint = turn.rgb * mix(vec3(level), light, tint); // palette-guard: not a colour
   paint *= own * sqrt(dot(turn.rgb, LUMA) * ${f(1 / LEAF_STANDS.level)}) / max(dot(paint, LUMA), 1e-4);
   // Past white a screen would show white, and no pink.
   if (leaf == 4) paint *= min(0.97 / max(max(paint.r, paint.g), max(paint.b, 1e-4)), 1.0);
-  return mix(green, paint, turn.w * (leaf == 4 ? 1.0 : ${f(LEAF_STANDS.takes)}));
+  return mix(green, paint, turn.w > 1.0 ? 1.0 : turn.w * (leaf == 4 ? 1.0 : ${f(LEAF_STANDS.takes)}));
 }
 `;
 

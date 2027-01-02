@@ -14,6 +14,8 @@ import { made, makeAtOnce } from './streaks';
  * shade round its foot and a speck of light. The bright and the dark are the hour's own sky and land. A runner's
  * wake is a strip of the same two, bright along one side and dark along the other.
  *
+ * In winter a few flakes stick there instead (#369), white and ragged, each of which melts to a small drop: `aLook.w` below 0 says how much of one it still is.
+ *
  * It lies on the outside of the glass: behind the frame, the mullion and the sash bar, which hide it by depth, and
  * under the glass's own tint and reflection.
  */
@@ -125,6 +127,14 @@ void main() {
     color = (color * alpha + light) / max(alpha, 1e-3);
     alpha = clamp(alpha + dot(light, vec3(0.5)), 0.0, 1.0); // palette-guard: not a colour
     color = min(color, vec3(6.0)); // palette-guard: not a colour
+    if (vKind < 0.0) {
+      // A flake: soft lobes round it, white, and under them the drop it melts to.
+      float ice = smoothstep(0.0, 0.7, -vKind);
+      float turn = atan(vUp.y, vUp.x);
+      float flake = 1.0 - smoothstep(0.4, 1.0, d * (1.1 + 0.13 * cos(5.0 * turn + 1.0) + 0.1 * cos(3.0 * turn)));
+      color = mix(color, uGleam, ice);
+      alpha = mix(alpha, 0.92 * flake, ice);
+    }
     alpha *= inside * vEnds.x;
   }
   if (alpha <= 0.004) discard;
@@ -227,7 +237,7 @@ export class GlassDrops {
       const hang = 1 + D.hang * Math.min(Math.max((r - 0.007) / 0.011, 0), 1);
       put(place, n, beads.x[i]!, beads.y[i]!, r, hang);
       put(way, n, down[0], down[1], 0, 0);
-      put(look, n, 1, 0, 0, 0);
+      put(look, n, 1, 0, 0, -beads.ice[i]!);
       n++;
     }
     for (let i = 0; i < runners.r.length; i++) {

@@ -898,7 +898,14 @@ export const RAIN_STREAK = {
   fall: 9,
   blown: 20,
   skyward: 0.4,
+  half: 0,
+  sway: 0,
 } as const;
+/**
+ * The same as snow (#369): flakes, `half` as wide (m, give or take half of it), so the near ones large and soft and the far ones specks. They fall slowly, and the faster the more the train stirs
+ * the air (`stirred`, of its speed past the window), swaying by so much (m); the eye blurs them over a shorter time, so that they stay flakes at speed and drive back without drawing out into lines.
+ */
+export const SNOW_FLAKE = { half: 0.027, sway: 0.16, shutter: 1 / 90, fall: 1.05, stirred: 0.16, blown: 20, skyward: 0.85 } as const;
 
 /**
  * The break in the rain's cloud as the sky has it (#304, render/Sky.ts; where it stands is config.ts's RAIN_GAP), in the view's tangents: `half`: how far to either side of its middle it is
@@ -947,7 +954,7 @@ export const WET = {
  * - `hollow`: how much of the sun's light a hollow is out of; `away`: a roof lies in one all over where it takes less of the sun than this much of what level ground does;
  * - `thrown`: on a roof, how much of the sky's light is the land's own, thrown back at it;
  * - `ink`: how light the outline is along the top of what carries it, of its shade;
- * - `lamps`: how much of a lamp's pool it takes, as light as it is by itself, and half so of the train's windows;
+ * - `lamps`: how much of a lamp's pool it takes, as light as it is by itself, and half so of the train's windows; `gold`: how much greener a warm one's is there, so that it is gold on its blue and no rose, and by what share of that the train's own; `small`: how many times as strong a house's window's and a vending machine's are, and `wider` how many times as far the first reaches, over the garden's wall;
  * - `turn`: it lies on what is turned up by more than this (a normal's y; the step is at their middle); `thin`: not on what bends faster than this (1/m), a wire or a pipe;
  * - `strokes`: its hollows, a painter's strokes: `longM` along the line, `rows` of them to each doubling of the distance out from `nearM`, drawn where their waves pass `from`, under a sun on the horizon and under one `highSun` high (its direction's y), by an edge so `soft`; as `pale` there, and whole in their `heart`, which begins so much farther in; `tone`: how blue, and on a `roof`;
  * - `eave`: how deep it lies on a roof (m), from how far up an edge (0–1, its foot to the snow's top) it covers it, below where it is round and blue, and how much its lip goes up and down;
@@ -967,7 +974,11 @@ export const SNOW_LIES = {
   strokes: { longM: 26, rows: 2.6, nearM: 6, from: [-0.05, 0.3], highSun: 0.5, heart: 0.45, soft: 0.1, pale: 0.4, tone: 0.8, roof: 0.7 },
   away: 0.9,
   ink: 0.62,
-  lamps: 0.2,
+  lamps: 0.3,
+  gold: 0.2,
+  train: 0.4,
+  small: 2.6,
+  wider: 1.7,
   thrown: 0.65,
   eave: { deepM: 0.13, foot: 0.3, round: 0.56, wave: 0.045 },
   tracks: { atM: 0.78, halfM: 0.2, packed: 0.35 },

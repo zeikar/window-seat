@@ -9,7 +9,7 @@ import { depthStep } from './depthSteps';
 import { houseBand, houseCell, housePaint, ROOF_BANDS, WALL_BANDS } from './houseAtlas';
 import { closeOverInto, createHour } from './hours';
 import { HOUSE_LAMPS, HOUSE_PARTS, type HouseWriter } from './houseMesh';
-import { lampOnAt, washingIn } from './surface';
+import { lampOnAt, tenderV, washingIn } from './surface';
 import { createHouseGeometry, fillHouses, MAX_HOUSE_TRIANGLES, MAX_HOUSE_VERTICES } from './villages';
 
 /** The kind of the panes that never light (houseMesh.ts, HOUSE_LAMPS). */
@@ -158,8 +158,8 @@ describe('the houses’ mesh', () => {
           const area = Math.hypot(...cross);
           if (area < 1e-6) continue;
           expect((cross[0]! * n[a * 3]! + cross[1]! * n[a * 3 + 1]! + cross[2]! * n[a * 3 + 2]!) / area).toBeGreaterThan(0.98);
-          // Its three corners in one band's rows, so it never samples a neighbour's; a sheet of washing's row is its v's fraction (#348).
-          const rowOf = (v: number): number => (1 - (washingIn(v, 0, 0) ? v - Math.floor(v) : v)) * KAWARA_ATLAS_HEIGHT;
+          // Its three corners in one band's rows, so it never samples a neighbour's; a sheet of washing's row, and that of a plant in a pot, is its v's fraction (#348, #369).
+          const rowOf = (v: number): number => (1 - (v < 0 ? v - Math.floor(v) : v)) * KAWARA_ATLAS_HEIGHT;
           const rows = [a, b, c].map((i) => rowOf(uv[i * 2 + 1]!));
           expect(bands.some(([r0, r1]) => rows.every((r) => r >= r0 && r <= r1)), `rows ${rows}`).toBe(true);
         }
@@ -267,6 +267,24 @@ describe('the houses’ mesh', () => {
     expect(hung).toBeGreaterThan(30);
     // Not all at one moment.
     expect(moments.size).toBeGreaterThan(10);
+  });
+
+  it('has the leaves and flowers of its potted plants written as such, for winter to take them in, and their pots not (#369)', () => {
+    const plant = (['leaf', 'leafDark', 'flowerPink', 'flowerYellow'] as const).map(housePaint);
+    const is = (i: number, [u, v]: readonly [number, number]): boolean => writer.uv[i * 2] === Math.fround(u) && writer.uv[i * 2 + 1] === Math.fround(v);
+    let potted = 0;
+    for (const houses of HOUSES.values()) {
+      for (const h of houses) {
+        write([{ ...h, lateral: 30 }]);
+        const all = Array.from({ length: writer.vertices }, (_, i) => i);
+        const taken = all.filter((i) => writer.uv[i * 2 + 1]! < tenderV(1));
+        if (taken.length > 0) potted++;
+        for (const i of taken) expect(plant.some(([u, v]) => is(i, [u, tenderV(v)]))).toBe(true);
+        // No flower is left standing; of the leaves' paints other things are painted too.
+        for (const i of all) expect(is(i, plant[2]!) || is(i, plant[3]!)).toBe(false);
+      }
+    }
+    expect(potted).toBeGreaterThan(20);
   });
 
   it('takes in what hangs on a yard’s drying poles, too, each yard’s at its own moment (#348)', () => {

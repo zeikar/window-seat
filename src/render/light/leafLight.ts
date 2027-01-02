@@ -128,8 +128,8 @@ export class LeafLight {
 
   constructor(private readonly seed: number, private readonly leaf: Vector4, private readonly cabin: Vector4) {}
 
-  /** The train at `distance`, `dt` seconds on, at `time` of the ride, under clouds whose shadows are `cloudShadow` deep (Palette.cloudShadow): 0 by night and in rain, when no sun casts any. */
-  update(distance: number, dt: number, time: number, cloudShadow: number): void {
+  /** The train at `distance`, `dt` seconds on, at `time` of the ride, under clouds whose shadows are `cloudShadow` deep (Palette.cloudShadow): 0 by night and in rain, when no sun casts any. `snowed`: its crown is white (the great trees are evergreens). */
+  update(distance: number, dt: number, time: number, cloudShadow: number, snowed = false): void {
     // While no time passes, as in a frozen view, or too little to tell a speed by, it stands.
     if (dt > 1e-4 && Number.isFinite(dt)) {
       this.speed = Number.isFinite(this.distance) ? (distance - this.distance) / dt : 0;
@@ -141,7 +141,7 @@ export class LeafLight {
     const at = sunny > 0 ? leafShadeAt(this.seed, distance) : NaN;
     const none = Number.isNaN(at);
     const phase = ((time * LEAF_LIGHT.swayHz) % 1) * 2 * Math.PI;
-    this.leaf.set(none ? 0 : TRAVEL_SCREEN_X * (at - distance), none ? 0 : LEAF_LIGHT.deep * sunny, 1, phase);
+    this.leaf.set(none ? 0 : TRAVEL_SCREEN_X * (at - distance), none ? 0 : LEAF_LIGHT.deep * (snowed ? LEAF_LIGHT.snowed : 1) * sunny, 1, phase);
     this.cabin.copy(this.leaf);
     this.cabin.z = this.still;
   }

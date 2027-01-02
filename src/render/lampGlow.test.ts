@@ -24,6 +24,8 @@ describe('the lamps’ glow (#139)', () => {
     const look = createLook(GOLDEN_HOUR);
     expect(createGlowMaterial(look, 0, HALO_BLENDING).uniforms.uSnow).toBe((look.uniforms as Record<string, unknown>).uSnow);
     expect(material.vertexShader).toContain('if (uSnow > 0.0 && (shape < 1.5 || (shape > 4.5 && shape < 5.5))) power *=');
+    // And turns a warm one gold there, where the snow's own blue would have it rose (#369).
+    expect(material.vertexShader).toMatch(/if \(uSnow > 0\.0 && \(shape < 1\.5 \|\| \(shape > 4\.5 && shape < 5\.5\)\)\) \{[^}]*vLight\.gb \*= vec2\(/);
   });
 
   it('shows a light on Low’s canvas without a power a channel, within three steps of 255 of what the powers gave', () => {

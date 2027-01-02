@@ -721,7 +721,9 @@ void main() {
     if (wood > 0.0) {
       vec2 rows = vec2(vOnHill.x * ${f(1 / (1.4 * HILL_WOODS.topsM))}, (90.0 - vOnHill.y + wander) * ${f(1 / (HILL_WOODS.topsM * RIDGE_WOODS.down))});
       float lod = max(log2(max(0.7 * fwidth(vOnHill.x), fwidth(vOnHill.y)) * ${f(1 / HILL_WOODS.topsM)} * treetopTexels()), 0.0);
-      vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3, vec3(${f(LEAF_STANDS.near)} * vOnHill.xy, 0.0), vec2(${f(1.4 * HILL_WOODS.topsM * LEAF_STANDS.near)}, ${f(HILL_WOODS.topsM * LEAF_STANDS.near)})) * ${f(HILL_WOODS.shade)};
+      vec3 tops = treetopSlope(rows, 512.0, lod, vKey, 0.45 * level - 0.6, 0.3, vec3(${f(LEAF_STANDS.near)} * vOnHill.xy, 0.0), vec2(${f(1.4 * HILL_WOODS.topsM * LEAF_STANDS.near)}, ${f(HILL_WOODS.topsM * LEAF_STANDS.near)}));
+      // A bare wood shades its floor but a little.
+      tops *= uSnow > 0.0 ? ${f(0.85 + 0.15 * HILL_WOODS.shade)} : ${f(HILL_WOODS.shade)};
       color = wood < 1.0 ? mix(color, tops, wood) : tops;
     }
   }
@@ -729,7 +731,8 @@ void main() {
   // runs out. Its woods have their own (TREETOPS_GLSL), and dressed stone stands upright.
   if (uSnow > 0.0 && vStone < 0.5) {
     float steep = n.y + 1.1 * tuft;
-    float bared = vFace.z < 0.0 ? 0.0 : woods;
+    // Where its woods thin out it lies as it does on the grass: what is seen of them is a shade on it.
+    float bared = vFace.z < 0.0 ? 0.0 : smoothstep(0.5, 1.0, woods);
     float lies = smoothstep(0.34, 0.42, steep) * (1.0 - bared);
     float hollow = 1.0 - smoothstep(0.46, 0.56, steep);
     // What grass it leaves bare is dead.

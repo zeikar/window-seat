@@ -1,5 +1,6 @@
 import { BufferGeometry, DynamicDrawUsage, Group, InstancedMesh, Sphere, Vector3, type ShaderMaterial } from 'three';
 import { BAY, BLOCK, CAMERA_HEIGHT, CROSSING_ROAD_LIFT_M, FIELD_GROVE, HUT, PLATFORM_BACK_LATERAL_M, PLATFORM_EDGE_LATERAL_M, PLATFORM_HEIGHT_M, SEA_LIFT_M, SEASON_FIELDS, SHORE_NEAR_M, STATION_EXIT_OFFSET_M, STATION_HOUSE, VILLAGE_VENDING_DEPTH_M, VILLAGE_VENDING_HEIGHT_M, VILLAGE_VENDING_WIDTH_M } from '../config';
+import { SNOW_LIES } from '../materials';
 import { POLE_FITTINGS, STATION, type LampLight } from '../palette';
 import { hash01 } from '../sim/random';
 import type { Season } from '../sim/season';
@@ -285,6 +286,8 @@ function streetPool(x: number, z: number, rows: readonly VendingRow[]): { x: num
 /** All the lights of a chunk, as they fall in a season: dry paddies mirror none. */
 function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWriter, season: Season): void {
   const { wet: flooded } = SEASON_FIELDS[season];
+  // On snow the small ones would be lost.
+  const [small, wider] = season === 'winter' ? [SNOW_LIES.small, SNOW_LIES.wider] : [1, 1];
   const inWater: { light: LampLight; on: number; x: number; y: number; z: number; w: number }[] = [];
   const streak = (light: LampLight, moment: number, x: number, y: number, z: number, w: number, strength: number): void => {
     // The house's own windows are drawn out each for itself.
@@ -318,7 +321,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
   for (const { x0, x1, z0, z1, on, count } of rows) {
     const x = (x0 + x1) / 2;
     const [w, h] = [(x1 - x0) / 2, (z1 - z0) / 2];
-    if (x >= 0 && x < chunk.length) pools.add(GLOW.pool, 'vending', on, x, OVER_M, (z0 + z1) / 2, VENDING_POOL.reach + w, VENDING_POOL.reach + h, VENDING_POOL.strength * (1 + VENDING_POOL.more * (count - 1)));
+    if (x >= 0 && x < chunk.length) pools.add(GLOW.pool, 'vending', on, x, OVER_M, (z0 + z1) / 2, VENDING_POOL.reach + w, VENDING_POOL.reach + h, small * VENDING_POOL.strength * (1 + VENDING_POOL.more * (count - 1)));
   }
   for (const m of chunk.middle.vendingMachines) {
     const on = vendingMoment(m.x, -m.lateral);
@@ -334,7 +337,7 @@ function writeLights(chunk: ChunkDescription, pools: GlowWriter, halos: GlowWrit
     if (on === null) continue;
     const [sin, cos] = [Math.sin(h.rotation), Math.cos(h.rotation)];
     const out = Math.abs(sin) > 0.7 ? h.halfX : h.halfLateral;
-    pools.add(GLOW.pool, 'window', on, h.x + sin * (out + 0.2), OVER_M, -h.lateral + cos * (out + 0.2), Math.abs(sin) > 0.7 ? 2.6 : 4.2, Math.abs(sin) > 0.7 ? 4.2 : 2.6, 0.4);
+    pools.add(GLOW.pool, 'window', on, h.x + sin * (out + 0.2), OVER_M, -h.lateral + cos * (out + 0.2), (Math.abs(sin) > 0.7 ? 2.6 : 4.2) * wider, (Math.abs(sin) > 0.7 ? 4.2 : 2.6) * wider, 0.4 * small);
     if (cos > 0.5) streak('window', on, h.x, 1.6, -h.lateral + out, 1.1, 0.3);
   }
 

@@ -181,7 +181,10 @@ vec3 snowOnLeaves(vec3 color, float up, float tone, float light) {
   float at = up + 0.5 * (tone - 0.5);
   float w = clamp(0.4 * fwidth(at), ${f((SNOW_LIES.leaves.turn[1] - SNOW_LIES.leaves.turn[0]) / 2)}, 0.45);
   float lies = smoothstep(${f((SNOW_LIES.leaves.turn[0] + SNOW_LIES.leaves.turn[1]) / 2)} - w, ${f((SNOW_LIES.leaves.turn[0] + SNOW_LIES.leaves.turn[1]) / 2)} + w, at);
-  return mix(color, snowIn(smoothstep(0.38, 0.56, light), 0.0, vec3(1.0)), lies); // palette-guard: not a colour
+  // What is painted deep of it, the underside of a heap on a bush, lies in the blue.
+  // The darker the hour the more of its blue is on it, as the sky's light has it on the ground (worldMaterials.ts, vSky), or it would be grey there.
+  vec3 sky = mix(vec3(1.0), uShadowTint / max(dot(uShadowTint, vec3(0.2126, 0.7152, 0.0722)), 1e-4), 0.4 * (1.0 - snowDay())); // palette-guard: not a colour
+  return mix(color, snowIn(smoothstep(0.38, 0.56, light), 1.0 - smoothstep(0.32, 0.48, tone), sky), lies);
 }
 #endif
 `;
