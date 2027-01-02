@@ -208,6 +208,7 @@ test('what hangs in the carriage is the season’s: asked for with the first cho
   const asked: string[] = [];
   page.on('request', (request) => void asked.push(request.url()));
   const seasonal = () => asked.filter((url) => /otherSeasons|seasons-\w+.*woff2/.test(url)).length;
+  await page.setViewportSize(COUNTS_VIEWPORT);
   await page.goto('./?seed=7&freeze=1400&time=night&weather=clear&quality=low&season=passing&seasons=summer,autumn,winter,spring');
   await ready(page);
   await postersPrinted(page);
@@ -232,13 +233,16 @@ test('what hangs in the carriage is the season’s: asked for with the first cho
     const seen: string[] = [];
     let most = 0;
     while (h.distance < tunnel.end - 4.5) {
-      h.simulate(0.1, 0.1, true);
+      // Once all hangs the rest is ridden undrawn.
+      h.simulate(0.1, 0.1, h.year.turning || !seen.at(-1)?.endsWith('all'));
       most = Math.max(most, h.memory.textures);
       const { season, sheets, printed } = hung();
       const now = `${season}, hung: ${sheets}${printed ? ', all' : ''}`;
       if (seen.at(-1) !== now) seen.push(now);
     }
     h.simulate(1e-6, 1e-6, true);
+    // Read back, so that what was drawn here is waited for here: a runner that draws on the CPU would have the next test wait for it.
+    h.frameDigest();
     return { before, ahead, seen, most, after: { ...hung(), textures: h.memory.textures } };
   }, RENDER_WAIT.timeout);
   const { textures } = ride.before;
