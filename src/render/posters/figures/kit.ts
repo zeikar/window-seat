@@ -1,5 +1,5 @@
 import { POSTER_FIGURES } from '../../../palette';
-import type { PrintContext } from '../print';
+import { SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from '../print';
 
 /*
  * The ink and wash the nine drawings are made with, on a sheet of FIGURE_WIDTH by FIGURE_HEIGHT units.
@@ -178,6 +178,18 @@ export interface Straw {
 }
 
 export type Kit = ReturnType<typeof kit>;
+
+/** Draw all of a drawing on a context in the sheet's units, a part a step. */
+export function* drawParts(context: PrintContext, drawing: Drawing): Generator<void, void> {
+  const k = kit(context);
+  context.save();
+  context.scale(SHEET_WIDTH / FIGURE_WIDTH, SHEET_HEIGHT / FIGURE_HEIGHT);
+  for (const part of Object.values(drawing)) {
+    part(k, context);
+    yield;
+  }
+  context.restore();
+}
 
 /** The kit's tools on a context whose units are the picture's. */
 export function kit(g: PrintContext) {

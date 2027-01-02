@@ -28,7 +28,7 @@ export const FRONT_CELLS = {
   petunia: [256, 712, 256, 100, within(1080, 256, PLANT_MARGIN.side)],
   hedge: [256, 812, 256, 212, within(1080, 256, PLANT_MARGIN.hedgeSide)],
   noticeTrains: [0, 1024, 372, 248, 1200],
-  noticeSummer: [0, 1272, 372, 248, 1200],
+  noticeSeason: [0, 1272, 372, 248, 1200],
   bin: [372, 1024, 140, 288, 420],
   clock: [372, 1312, 104, 104, 100],
   sunflower: [372, 1416, 104, 104, 100],

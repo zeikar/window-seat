@@ -120,9 +120,9 @@ export interface DebugHandle {
   readonly bakes: number;
   /** How long the startup bake took (ms): the painting, and the normal and ORM maps (#51). */
   readonly bakeTimes: BakeTimes;
-  /** The carriage's advertisements (render/posters/): whether they hang with their words and figures, at the preset's size, how wide those that hang are (texels), and which hangs where. */
-  readonly posters: { readonly printed: boolean; readonly texels: number; readonly sheets: readonly string[] };
-  /** What is drawn of the platforms (render/fronts/): whether it all is, with its words. */
+  /** The carriage's advertisements (render/posters/): whether the season's hang with their words and figures, at the preset's size, whether the next season's are printed ahead, how wide those that hang are (texels) and of which season, and which hangs where. */
+  readonly posters: { readonly printed: boolean; readonly ready: boolean; readonly texels: number; readonly season: string; readonly sheets: readonly string[] };
+  /** What is drawn of the platforms (render/fronts/): whether it all is, with its words, and the season's own. */
   readonly fronts: { readonly printed: boolean };
   /** The ride: distance along the line (m), current speed (m/s), and whether it is paused. */
   readonly distance: number;
@@ -616,7 +616,7 @@ export function installDebugHandle(
       return bakeTimes();
     },
     get posters() {
-      return { printed: posters?.printed ?? false, texels: posters?.hungTexels ?? 0, sheets: posters?.sheets ?? [] };
+      return { printed: posters?.printed ?? false, ready: posters?.ready ?? false, texels: posters?.hungTexels ?? 0, season: posters?.hungSeason ?? '', sheets: posters?.sheets ?? [] };
     },
     get fronts() {
       return { printed: fronts?.printed ?? false };

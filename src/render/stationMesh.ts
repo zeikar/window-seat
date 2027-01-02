@@ -680,9 +680,9 @@ function plants(w: TrimWriter, p: StationProp, chunk: ChunkDescription): void {
 }
 
 /** What hangs on the platforms' notice boards: a picture a board, but the trains' where a hut's case has them already. */
-const NOTICE_BOARDS = ['noticeTrains', 'noticeSummer'] as const;
+const NOTICE_BOARDS = ['noticeTrains', 'noticeSeason'] as const;
 const noticeOn = (p: StationProp, { start, near }: ChunkDescription): (typeof NOTICE_BOARDS)[number] =>
-  near.stations.some((s) => s.kind === 'hut') ? 'noticeSummer' : kindAt(NOTICE_BOARDS, start + mid(p));
+  near.stations.some((s) => s.kind === 'hut') ? 'noticeSeason' : kindAt(NOTICE_BOARDS, start + mid(p));
 
 /** The pieces an outline hull draws round, but for the pots, which come before them all ({@link StationParts}). */
 const OUTLINED: Partial<Record<StationPropKind, (w: TrimWriter, p: StationProp, chunk: ChunkDescription) => unknown>> = {

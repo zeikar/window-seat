@@ -224,10 +224,11 @@ function neck(k: Kit): void {
   k.ink('1186,756 1192,768 1196,784 1198,804 1206,848', LINE, 1.7);
 }
 
-const YUKATA =
+export const YUKATA =
   '940,1040 950,1018 970,996 984,964 1000,940 1020,918 1040,904 1060,896 1120,884 1132,876 1146,874 1160,862 1180,846 1202,824! 1196,842 1192,866 1192,916 1196,930! 1240,894 ' +
   '1312,848 1344,832 1364,826 1384,826 1404,830 1436,848 1438,864 1442,884 1452,906 1470,920 1492,940 1518,984 1530,1016 1536,1040';
-function yukata(k: Kit, g: PrintContext): void {
+/** Her yukata, with what is dyed on it. */
+export function yukata(k: Kit, g: PrintContext, pattern: (k: Kit, g: PrintContext) => void = glories): void {
   const c = C.cloth;
   k.wash('1202,830 1208,852 1204,862 1192,872 1190,850', c.inner, c.ink);
   k.wash(YUKATA, k.linear(980, 900, 1500, 960, c.lit, c.warm, c.body, c.body, c.body, c.cool), c.ink, 1.8);
@@ -246,7 +247,7 @@ function yukata(k: Kit, g: PrintContext): void {
     k.wash('1450,906 1492,940 1518,984 1530,1016 1532,1030 1518,1030 1504,984 1488,958 1466,934', c.rim);
     k.wash('1352,930 1390,900 1420,898 1390,912;1398,956 1376,976 1350,1030 1342,1030 1352,996;1434,952 1412,970 1382,1004 1376,1030 1390,1030 1420,996', c.cool);
   });
-  glories(k, g);
+  pattern(k, g);
   k.ink('1146,874 1136,892 1128,942 1134,986', c.ink, 1.8);
   k.ink('1196,930 1164,956 1132,986 1094,1030', c.ink, 2);
   k.ink('1452,908 1430,896 1390,892 1360,900 1312,924; 1268,956 1240,976 1216,1000 1184,1030', c.ink, 1.7);
@@ -754,7 +755,7 @@ export const FIREWORKS: Drawing = {
   halo,
   backHair,
   neck,
-  yukata,
+  yukata: (k, g) => yukata(k, g),
   face,
   farEye,
   nearEye,

@@ -27,6 +27,13 @@ interface MachineLook {
   readonly flap: Box;
 }
 
+/** What the blue machine has of its season: the word and the picture on its front, drawn in the box given, and whether its lowest row is sold warm. */
+export interface MachineSeason {
+  readonly word: string;
+  readonly picture: (p: Print, box: Box) => void;
+  readonly warm: boolean;
+}
+
 const B = 'bottle';
 const C = 'can';
 const S = 'slim';
@@ -76,7 +83,7 @@ export const CASE_SIDE = 32;
 const RIM = 5;
 
 /** The machine's front, all of it. */
-export function machine(p: Print, make: MachineMake): void {
+export function machine(p: Print, make: MachineMake, season: MachineSeason = SUMMER_MACHINE): void {
   const look = MACHINES[make];
   const { body, trim } = DRAWN.machines[make];
   const [lit, shade, ink] = body;
@@ -86,9 +93,9 @@ export function machine(p: Print, make: MachineMake): void {
   p.box(-20, 1716, 940, 120, shade);
   p.box(12, 0, 7, 1700, DRAWN.white, make === 'green' ? 0.9 : 0.45);
   head(p, make, look);
-  window(p, look);
+  window(p, look, make === 'blue' && season.warm);
   payment(p, look.payment, make);
-  poster(p, look);
+  poster(p, look, season);
   flap(p, look.flap, make);
   // Its foot: the vent's louvres, and the lock of its door.
   for (let i = 0; i < 5; i++) p.box(make === 'green' ? 70 : 560, 1732 + i * 11, 250, 5, ink, 0.75);
@@ -137,7 +144,7 @@ function head(p: Print, make: MachineMake, { head: [x, y, w, h], name }: Machine
 }
 
 /** The window: rows of drinks on shelves, each row's shadow at its back from the shelf over it, tags and buttons under them, and the glass's light across it all. */
-function window(p: Print, { window: [x, y, w, h], rows }: MachineLook): void {
+function window(p: Print, { window: [x, y, w, h], rows }: MachineLook, warm: boolean): void {
   const { back, shelf, frame } = DRAWN.window;
   const { random } = p;
   p.box(x - 16, y - 16, w + 32, h + 32, frame[0]);
@@ -175,13 +182,15 @@ function window(p: Print, { window: [x, y, w, h], rows }: MachineLook): void {
         p.box(x, board, w, RAIL, shelf[0]);
         p.box(x, board + RAIL - 8, w, 8, shelf[1]);
         const said = i % 2 === 0;
-        if (said) p.box(x + CASE_SIDE, board + 6, w - 2 * CASE_SIDE, 19, DRAWN.tag.cold);
+        const hot = warm && i === rows.length - 1;
+        const strip = hot ? DRAWN.tag.warm : DRAWN.tag.cold;
+        if (said) p.box(x + CASE_SIDE, board + 6, w - 2 * CASE_SIDE, 19, strip);
         p.box(x, board - 3, w, 5, frame[0]);
         const { tag } = DRAWN;
         kinds.forEach((_, k) => {
           const middle = x + CASE_SIDE + pitch * (k + 0.5);
           const wide = Math.min(pitch * 0.84, 92);
-          if (!said) p.box(middle - wide / 2, board + 7, wide, 17, tag.cold);
+          if (!said) p.box(middle - wide / 2, board + 7, wide, 17, strip);
           const price = kinds[k] === 'bottle' ? '160' : kinds[k] === 'flask' || kinds[k] === 'glass' ? '130' : '120';
           p.box(middle - wide / 2, board + 24, wide * 0.56, 34, tag.card);
           p.line(price, middle - wide * 0.22, board + 51, { face: 'gothic', size: 27, weight: 800, ink: tag.ink, align: 'centre', fit: wide * 0.52 });
@@ -191,7 +200,7 @@ function window(p: Print, { window: [x, y, w, h], rows }: MachineLook): void {
           p.box(bx + 5, board + 45, wide * 0.42 - 10, 8, tag.button[1], out ? 0 : 1);
           p.rounded(bx, board + 27, wide * 0.42, 28, 9).stroke(inkOf(tag.button[1]), 4);
         });
-        if (said) for (const share of [0.2, 0.75]) p.line('つめた〜い', x + w * share, board + 22, { face: 'gothic', size: 19, weight: 800, ink: tag.coldInk, tight: 0.5, align: 'centre' });
+        if (said) for (const share of [0.2, 0.75]) p.line(hot ? 'あたたか〜い' : 'つめた〜い', x + w * share, board + 22, { face: 'gothic', size: 19, weight: 800, ink: tag.coldInk, tight: 0.5, align: 'centre' });
         top += row;
       });
       // The glass: two bands of light down across it, hard-edged and thin enough to see through.
@@ -250,10 +259,27 @@ function payment(p: Print, [x, y, w, h]: Box, make: MachineMake): void {
   p.box(ux - 3, uy + uh - 5, uw + 6, 9, steel[0]);
 }
 
+/** A summer's sea, and a beach before it. */
+const SUMMER_MACHINE: MachineSeason = {
+  word: '夏',
+  warm: false,
+  picture: (p, [x, y, w, h]) => {
+    const k = DRAWN.poster;
+    const { c } = p;
+    p.box(x, y + h * 0.56, w, h * 0.5, k.sea);
+    for (let i = 0; i < 9; i++) p.box(x + w * ((i * 0.37) % 0.9), y + h * (0.6 + 0.032 * i), w * 0.14, 5, k.foam, 0.65);
+    c.beginPath();
+    c.moveTo(x, y + h * 0.86);
+    c.bezierCurveTo(x + w * 0.3, y + h * 0.72, x + w * 0.6, y + h * 0.98, x + w, y + h * 0.82);
+    c.lineTo(x + w, y + h);
+    c.lineTo(x, y + h);
+    p.fill(k.foam);
+  },
+};
+
 /** The picture pasted on its front. */
-function poster(p: Print, { poster: [x, y, w, h], picture }: MachineLook): void {
+function poster(p: Print, { poster: [x, y, w, h], picture }: MachineLook, season: MachineSeason): void {
   const k = DRAWN.poster;
-  const { c } = p;
   p.inside(
     () => p.rounded(x, y, w, h, 10),
     () => {
@@ -280,23 +306,15 @@ function poster(p: Print, { poster: [x, y, w, h], picture }: MachineLook): void 
         p.box(cx - s * 0.84, foot - s * 0.09, s * 1.66, s * 0.09, shadeOf(k.sky[1]), 0.6);
       };
       cloud(x + w * 0.68, y + h * 0.56, w * 0.24);
-      if (picture === 'sea') {
-        p.box(x, y + h * 0.56, w, h * 0.5, k.sea);
-        for (let i = 0; i < 9; i++) p.box(x + w * ((i * 0.37) % 0.9), y + h * (0.6 + 0.032 * i), w * 0.14, 5, k.foam, 0.65);
-        c.beginPath();
-        c.moveTo(x, y + h * 0.86);
-        c.bezierCurveTo(x + w * 0.3, y + h * 0.72, x + w * 0.6, y + h * 0.98, x + w, y + h * 0.82);
-        c.lineTo(x + w, y + h);
-        c.lineTo(x, y + h);
-        p.fill(k.foam);
-      } else {
+      if (picture === 'sea') season.picture(p, [x, y, w, h]);
+      else {
         p.ridge([[x - 10, y + h * 0.62], [x + w * 0.2, y + h * 0.4], [x + w * 0.46, y + h * 0.62], [x + w * 0.74, y + h * 0.5], [x + w + 10, y + h * 0.64]], y + h, k.hill[1]);
         p.ridge([[x - 10, y + h * 0.78], [x + w * 0.34, y + h * 0.66], [x + w * 0.7, y + h * 0.8], [x + w + 10, y + h * 0.7]], y + h, k.hill[0]);
         p.box(x, y + h * 0.86, w, h * 0.2, k.lemon[0]);
       }
       // A bottle standing before it, in the light.
       p.at(x + w * 0.2, y + h * 0.95, 0.06, Math.min(w, h) / 270, () => drink(p, 0, 0, 'bottle', picture === 'sea' ? 1 : 0, picture === 'sea' ? 0 : 2));
-      p.line(picture === 'sea' ? '夏' : '泉の水', x + w * (picture === 'sea' ? 0.42 : 0.38), y + h * 0.34, { face: 'mincho', size: h * (picture === 'sea' ? 0.3 : 0.2), ink: k.foam, edge: [k.ink, 5], fit: w * 0.56 });
+      p.line(picture === 'sea' ? season.word : '泉の水', x + w * (picture === 'sea' ? 0.42 : 0.38), y + h * 0.34, { face: 'mincho', size: h * (picture === 'sea' ? 0.3 : 0.2), ink: k.foam, edge: [k.ink, 5], fit: w * 0.56 });
     },
   );
   p.rounded(x, y, w, h, 10).stroke(inkOf(k.sea), 6);

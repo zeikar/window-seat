@@ -1,5 +1,8 @@
-import { FRONT_PAINTERS } from '../src/render/fronts/Fronts';
+import { FRONT_PAINTERS, SEASON_FRONTS } from '../src/render/fronts/Fronts';
+import { SEASON_NOTICES } from '../src/render/fronts/seasonNotices';
 import { FACE_FAMILY, Print, type Face, type PrintContext } from '../src/render/posters/print';
+import * as figures from '../src/render/posters/figures/figures';
+import { seasonSheets } from '../src/render/posters/seasons/table';
 import { SHEETS, type Box, type Sheet } from '../src/render/posters/sheets';
 
 /** A character, or figures set as one: the face it is in, its size, and where its foot stands on the sheet, in the sheet's units. */
@@ -71,8 +74,21 @@ export function typeOf(sheet: Pick<Sheet, 'draw'>, words = true): SetType[] {
 }
 
 /** Every character the advertisements and the drawn fronts (render/fronts/) set in each face, in code point order: what the faces' subsets hold. */
-export function posterCharacters(): Record<Face, string> {
-  const all = [...Object.values(SHEETS), ...Object.values(FRONT_PAINTERS).map((draw) => ({ draw }))].flatMap((sheet) => typeOf(sheet));
+export const posterCharacters = (): Record<Face, string> => charactersIn([...Object.values(SHEETS), ...Object.values(FRONT_PAINTERS).map((draw): Drawn => ({ draw: (p) => draw(p) }))]);
+
+/** What the other three seasons' advertisements and notices (#379) set beyond those: what the seasons' own subsets hold. */
+export function seasonCharacters(): Record<Face, string> {
+  const notices = Object.values(SEASON_NOTICES).flatMap((season) => SEASON_FRONTS.map((name): Drawn => ({ draw: (p) => FRONT_PAINTERS[name](p, season) })));
+  const all = charactersIn([...Object.values(seasonSheets(figures)).flatMap((seasons) => Object.values(seasons)), ...notices]);
+  const summer = posterCharacters();
+  const beyond = (face: Face): string => [...all[face]].filter((character) => !summer[face].includes(character)).join('');
+  return { gothic: beyond('gothic'), mincho: beyond('mincho'), round: beyond('round') };
+}
+
+type Drawn = Pick<Sheet, 'draw'>;
+
+function charactersIn(sheets: readonly Drawn[]): Record<Face, string> {
+  const all = sheets.flatMap((sheet) => typeOf(sheet));
   const of = (face: Face): string => [...new Set(all.filter((set) => set.face === face).flatMap(({ text }) => [...text]))].sort().join('');
   return { gothic: of('gothic'), mincho: of('mincho'), round: of('round') };
 }

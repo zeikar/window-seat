@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
-import { COUNTS_VIEWPORT, SMALL_VIEWPORT, watchProblems } from './views';
+import { COUNTS_VIEWPORT, postersPrinted, SMALL_VIEWPORT, watchProblems } from './views';
 
 // The season as a rider chooses it (#364). `?seasons=` offers it here, as the live page does once more than one is ready.
 
@@ -70,12 +70,12 @@ for (const quality of ['low', 'high'] as const)
     // What each frame has, after all that is done in it: the page's own first, then this.
     const seen = await page.evaluate(
       () =>
-        new Promise<{ season: string; cover: number; drawn: number }[]>((resolve) => {
+        new Promise<{ season: string; hung: string; cover: number; drawn: number }[]>((resolve) => {
           const first = document.getElementById('first')!;
-          const frames: { season: string; cover: number; drawn: number }[] = [];
+          const frames: { season: string; hung: string; cover: number; drawn: number }[] = [];
           const note = (): void => {
-            const { season, frames: drawn } = window.__windowSeat!;
-            frames.push({ season, drawn, cover: 'gone' in first.dataset ? 0 : Number(getComputedStyle(first).opacity) });
+            const { season, posters, fronts, frames: drawn } = window.__windowSeat!;
+            frames.push({ season, hung: posters.printed && fronts.printed ? posters.season : '', drawn, cover: 'gone' in first.dataset ? 0 : Number(getComputedStyle(first).opacity) });
           };
           const look = (): void => {
             note();
@@ -98,6 +98,9 @@ for (const quality of ['low', 'high'] as const)
     expect(new Set(seen.slice(turned).filter(({ cover }) => cover === 1).map(({ drawn }) => drawn)).size).toBeGreaterThan(1);
     expect(seen.slice(0, turned).every(({ season }) => season === 'summer')).toBe(true);
     expect(seen.slice(turned).every(({ season }) => season === 'autumn')).toBe(true);
+    // And so is all that is printed of it, the first time too, when its text and its characters are still to come (#379): the veil
+    // waits for that, though not as long as a software renderer may take over it at High.
+    if (quality === 'low') expect(new Set(seen.slice(turned).filter(({ cover }) => cover < 1).map(({ hung }) => hung))).toEqual(new Set(['autumn']));
     expect(problems).toEqual([]);
   });
 
@@ -199,6 +202,59 @@ for (const quality of ['low', 'high'] as const)
     expect(ride.out).toEqual(Array.from({ length: 2 }, () => ({ season: 'autumn', whole: true })));
     expect(problems).toEqual([]);
   });
+
+test('what hangs in the carriage is the season’s: asked for with the first choice and there as the veil gives way, and hung at once in a tunnel, with no texture more (#379)', async ({ page }) => {
+  const problems = watchProblems(page);
+  const asked: string[] = [];
+  page.on('request', (request) => void asked.push(request.url()));
+  const seasonal = () => asked.filter((url) => /otherSeasons|seasons-\w+.*woff2/.test(url)).length;
+  await page.setViewportSize(COUNTS_VIEWPORT);
+  await page.goto('./?seed=7&freeze=1400&time=night&weather=clear&quality=low&season=passing&seasons=summer,autumn,winter,spring');
+  await ready(page);
+  await postersPrinted(page);
+  const ride = await page.evaluate(async (longest) => {
+    const h = window.__windowSeat!;
+    const until = async (done: () => boolean): Promise<void> => {
+      for (const from = performance.now(); !done(); ) {
+        if (performance.now() - from > longest) throw new Error(`waited in vain: ${done}`);
+        await new Promise((next) => setTimeout(next, 20));
+      }
+    };
+    const hung = () => ({ season: h.season, sheets: h.posters.season, printed: h.posters.printed && h.fronts.printed });
+    const tunnel = h.nextFeature('tunnel', h.distance)!;
+    const before = { ...hung(), textures: h.memory.textures };
+    // The last moments of a night: the day's season is printed, and nothing of it seen or sent.
+    document.getElementById('settings-time-auto')!.click();
+    h.day.restIn(3, 0.01);
+    h.simulate(0.02, 0.02, true);
+    await until(() => h.posters.ready);
+    const ahead = { ...hung(), textures: h.memory.textures };
+    while (h.distance < tunnel.start + 4) h.simulate(0.02, 0.02, h.distance > tunnel.start);
+    const seen: string[] = [];
+    let most = 0;
+    while (h.distance < tunnel.end - 4.5) {
+      // Once all hangs the rest is ridden undrawn.
+      h.simulate(0.1, 0.1, h.year.turning || !seen.at(-1)?.endsWith('all'));
+      most = Math.max(most, h.memory.textures);
+      const { season, sheets, printed } = hung();
+      const now = `${season}, hung: ${sheets}${printed ? ', all' : ''}`;
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    h.simulate(1e-6, 1e-6, true);
+    // Read back, so that what was drawn here is waited for here: a runner that draws on the CPU would have the next test wait for it.
+    h.frameDigest();
+    return { before, ahead, seen, most, after: { ...hung(), textures: h.memory.textures } };
+  }, RENDER_WAIT.timeout);
+  const { textures } = ride.before;
+  expect(ride.before).toEqual({ season: 'summer', sheets: 'summer', printed: true, textures });
+  expect(ride.ahead).toEqual(ride.before);
+  expect(ride.seen).toEqual(['autumn, hung: summer', 'autumn, hung: autumn', 'autumn, hung: autumn, all']);
+  expect(ride.most).toBeLessThanOrEqual(textures + 1);
+  expect(ride.after).toEqual({ season: 'autumn', sheets: 'autumn', printed: true, textures });
+  // The chunk and the three faces' characters, once.
+  expect(seasonal()).toBe(4);
+  expect(problems).toEqual([]);
+});
 
 test('the year going by is offered with all four, goes on from a link’s season, and ends at once with a choice (#370)', async ({ page }) => {
   const problems = watchProblems(page);

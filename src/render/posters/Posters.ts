@@ -1,12 +1,16 @@
 import { TextureSource, type Texture } from 'three';
 import { POSTER_FIRST_TEXELS, POSTER_IDLE } from '../../config';
+import { POSTER } from '../../palette';
+import type { Season } from '../../sim/season';
 import type { DrawnOnce } from '../drawnOnce';
 import { PRESETS, type QualityPreset } from '../quality';
 import { atlasSize, cellOf } from './atlas';
 import type { drawFigure } from './figures/figures';
+import { drawParts } from './figures/kit';
 import { hangPosters } from './hang';
 import { Print, SHEET_HEIGHT, SHEET_WIDTH, type PrintContext } from './print';
-import { hasPicture, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
+import type { SeasonSheets, Version } from './seasons/table';
+import { hasPicture, isSeasonal, SHEET_NAMES, SHEETS, type SheetName } from './sheets';
 
 /*
  * The carriage's advertisements in their one texture. From the first frame the sheets hang there small and
@@ -65,8 +69,11 @@ export const whenIdle: WhenIdle = (work) => {
   } else setTimeout(() => work(() => 0), POSTER_IDLE.elseMs);
 };
 
-/** Print a place's sheet into its cell, step by step: a figure takes too long for one moment. Without `figures` its sheet is left with its ground. */
-export function* printSheet(context: PrintContext, name: SheetName, place: number, texels: number, words: boolean, figures: DrawFigure | null): Generator<void, void> {
+/**
+ * Print a place's sheet into its cell, step by step: a figure takes too long for one moment. Without `figures` its sheet is left with
+ * its ground. `version`: another season's (seasons/table.ts); null where that has not come, which leaves plain paper.
+ */
+export function* printSheet(context: PrintContext, name: SheetName, place: number, texels: number, words: boolean, figures: DrawFigure | null, version?: Version | null): Generator<void, void> {
   const { x, y, width, height, gutter } = cellOf(place, texels);
   const scale = texels / SHEET_WIDTH;
   context.save();
@@ -77,15 +84,26 @@ export function* printSheet(context: PrintContext, name: SheetName, place: numbe
   context.setTransform(scale, 0, 0, scale, x + gutter, y + gutter);
   // Every copy of a sheet is the same one, whatever the line.
   const print = new Print(context, words, SHEET_NAMES.indexOf(name) + 1, texels <= POSTER_FIRST_TEXELS);
-  if (hasPicture(name)) {
-    print.ground(print.down(0, SHEET_HEIGHT, ...SHEETS[name].picture.ground));
-    if (figures) yield* figures(context, name);
-    print.onPaper();
+  if (version === null) print.ground(POSTER.print.paper);
+  else {
+    if (hasPicture(name)) {
+      print.ground(print.down(0, SHEET_HEIGHT, ...(version?.ground ?? SHEETS[name].picture.ground)));
+      if (figures) yield* version?.drawing ? drawParts(context, version.drawing) : figures(context, name);
+      print.onPaper();
+    }
+    (version ?? SHEETS[name]).draw(print);
   }
-  SHEETS[name].draw(print);
   print.finish();
   context.restore();
 }
+
+/** A moment of some length, soon: for what prints under a veil, where no frame is looked at. */
+export const veiled: WhenIdle = (work) => {
+  setTimeout(() => {
+    const until = performance.now() + POSTER_IDLE.veiledMs;
+    work(() => until - performance.now());
+  }, 0);
+};
 
 export interface PostersOptions {
   readonly surface?: PosterSurfaceFactory;
@@ -94,8 +112,38 @@ export interface PostersOptions {
   readonly upload?: PosterUpload;
   /** A new printing hangs, in this texture, the one before it freed: what holds a picture of the carriage is out of date. */
   readonly onHung?: (texture: Texture) => void;
+  /** The season in force as they are hung (#379). */
+  readonly season?: Season;
 }
 
+/** What a printing is of, and with. */
+interface Made {
+  readonly season: Season;
+  readonly texels: number;
+  readonly words: boolean;
+  readonly figures: boolean;
+  /** The season's own sheets have come, or need not. */
+  readonly sheets: boolean;
+}
+
+const same = (a: Made, b: Made): boolean => a.season === b.season && a.texels === b.texels && a.words === b.words && a.figures === b.figures && a.sheets === b.sheets;
+const whole = (made: Made): boolean => made.words && made.figures && made.sheets;
+
+/** A printing under way: its canvas, a sheet of it half done, and how many are whole on it and in the texture that is to hang. */
+interface Printing {
+  readonly made: Made;
+  surface: PosterSurface | null;
+  texture: Texture | null;
+  sheet: ReturnType<typeof printSheet> | null;
+  printed: number;
+  sent: number;
+}
+
+/**
+ * Another season's (#379) are printed like another size, and hang all at once too. Where the season is known to come, {@link prepare}
+ * has them printed ahead, on a canvas alone: no second texture before {@link turn}, which a tunnel's frames then take up a sheet
+ * each ({@link next}), or {@link finish} whole.
+ */
 export class Posters implements DrawnOnce {
   /** The sheet of every place (hang.ts). */
   readonly sheets: readonly SheetName[];
@@ -104,14 +152,22 @@ export class Posters implements DrawnOnce {
   private readonly upload: PosterUpload | undefined;
   private readonly onHung: (texture: Texture) => void;
   private texels: number;
+  private season: Season;
+  /** The season to come, if one is. */
+  private ahead: Season | null = null;
   private words = false;
   private figures: DrawFigure | null = null;
-  /** The faces and the figures have come, or are late or have failed: until then the first small printing does. */
+  /** The other seasons' sheets and the characters their faces lack. */
+  private versions: SeasonSheets | null = null;
+  private seasonWords = false;
+  /** All that the season in force needs has come, or is late or has failed: until then what hangs does. */
   private asked = false;
-  /** The texture being printed; one begun later puts it out of date. */
-  private next: Texture | null = null;
-  private run = 0;
-  private hung: { readonly texels: number; readonly words: boolean; readonly figures: boolean } | null = null;
+  /** The printing under way, or, of the season to come, done and waiting. */
+  private printing: Printing | null = null;
+  /** The printing goes up as {@link next} says, and not in idle time. */
+  private stepped = false;
+  private underVeil = false;
+  private hung: Made | null = null;
 
   constructor(
     /** What hangs. */
@@ -122,21 +178,23 @@ export class Posters implements DrawnOnce {
   ) {
     this.sheets = hangPosters(seed);
     this.texels = PRESETS[preset].posters.texels;
+    this.season = options.season ?? 'summer';
     this.surface = options.surface ?? domPosterSurface;
     this.idle = options.idle ?? whenIdle;
     this.upload = options.upload;
     this.onHung = options.onHung ?? (() => undefined);
     const first = this.surface(...atlasSize(POSTER_FIRST_TEXELS));
     if (!first) return;
-    this.sheets.forEach((name, place) => [...printSheet(first.context, name, place, POSTER_FIRST_TEXELS, false, null)]);
+    const { season } = this;
+    this.sheets.forEach((name, place) => [...printSheet(first.context, name, place, POSTER_FIRST_TEXELS, false, null, this.version(name, season))]);
     texture.image = first.image;
     texture.needsUpdate = true;
-    this.hung = { texels: POSTER_FIRST_TEXELS, words: false, figures: false };
+    this.hung = { season, texels: POSTER_FIRST_TEXELS, words: false, figures: false, sheets: season === 'summer' };
   }
 
-  /** Whether the sheets hang with their words and figures, at the preset's size. */
+  /** Whether the season's sheets hang with their words and figures, at the preset's size. */
   get printed(): boolean {
-    return this.hung !== null && this.hung.words && this.hung.figures && this.hung.texels === this.texels;
+    return this.hung !== null && whole(this.hung) && same(this.hung, this.wanted(this.season));
   }
 
   /** How wide (texels) the sheets that hang were printed. */
@@ -144,83 +202,198 @@ export class Posters implements DrawnOnce {
     return this.hung?.texels ?? 0;
   }
 
+  /** The season of the sheets that hang. */
+  get hungSeason(): Season {
+    return this.hung?.season ?? this.season;
+  }
+
+  /** Whether the season to come is printed, and waits for its turn. */
+  get ready(): boolean {
+    const { printing } = this;
+    return this.ahead !== null && printing?.made.season === this.ahead && this.done(printing);
+  }
+
   /** The faces have come. */
   fontsReady(): void {
     this.words = true;
-    this.come();
+    this.plan();
   }
 
   /** The figures' drawings have come. */
   figuresReady(figures: DrawFigure): void {
     this.figures = figures;
-    this.come();
+    this.plan();
   }
 
-  /** The faces or the figures have failed or are long in coming: until they do the sheets go without them, but at their full size. */
+  /** The other seasons' sheets have come. */
+  seasonsReady(versions: SeasonSheets): void {
+    this.versions = versions;
+    this.plan();
+  }
+
+  /** And the characters that only they set. */
+  seasonFontsReady(): void {
+    this.seasonWords = true;
+    this.plan();
+  }
+
+  /** What the season in force needs has failed or is long in coming: until it does the sheets go without it, but at their full size. */
   late(): void {
-    if (!this.asked) this.printAll();
-  }
-
-  /** One printing for both, unless one of them is late. */
-  private come(): void {
-    if (this.asked || (this.words && this.figures)) this.printAll();
+    this.asked = true;
+    this.plan();
   }
 
   setQuality(preset: QualityPreset): void {
     const { texels } = PRESETS[preset].posters;
     if (texels === this.texels) return;
     this.texels = texels;
-    if (this.asked) this.printAll();
+    this.stepped = false;
+    this.plan();
   }
 
-  /** A new graphics context (drawnOnce.ts): what hangs is sent whole from its canvas, and a printing under way, whose sheets are lost, begun again. */
+  /** Have the sheets of a season to come printed ahead, or of none: nothing of it is seen, nor held on the GPU. Asked every frame, and allocates nothing where it is the same. */
+  prepare(season: Season | null): void {
+    const ahead = season === this.season ? null : season;
+    if (ahead === this.ahead) return;
+    this.ahead = ahead;
+    this.plan();
+  }
+
+  /** Another season is in force: what was printed ahead goes up bit by bit as {@link next} says. What was not is printed now, and hangs when it is. */
+  turn(season: Season): void {
+    if (season === this.season) return;
+    this.season = season;
+    this.ahead = null;
+    this.asked = false;
+    this.plan();
+    this.stepped = this.printing !== null && this.done(this.printing);
+  }
+
+  /** A frame's part of a turn. Whether anything was left of it. */
+  next(): boolean {
+    if (!this.stepped || !this.printing) return false;
+    this.raise(this.printing);
+    return true;
+  }
+
+  /** All of a turn's now, as far as it is printed. */
+  finish(): void {
+    while (this.next());
+  }
+
+  /** Whether all lies under a veil: then the printing takes the time it wants. */
+  hurry(on: boolean): void {
+    this.underVeil = on;
+  }
+
+  /** A new graphics context (drawnOnce.ts): what hangs is sent whole from its canvas, and a printing under way, whose sheets there are lost, goes up again from its own. */
   restore(): void {
-    if (this.next) this.printAll();
+    const { printing } = this;
+    if (!printing?.texture) return;
+    printing.texture.dispose();
+    printing.texture = null;
+    printing.sent = 0;
   }
 
-  private printAll(): void {
-    this.asked = true;
-    const run = ++this.run;
-    this.next?.dispose();
-    this.next = null;
-    const { texels, words, figures } = this;
-    if (this.hung?.texels === texels && this.hung.words === words && this.hung.figures === (figures !== null)) return;
-    let surface: PosterSurface | null = null;
-    let texture = this.texture;
-    let place = 0;
-    let sheet: ReturnType<typeof printSheet> | null = null;
+  /** What a printing of a season can be made with now. */
+  private wanted(season: Season): Made {
+    const own = season === 'summer';
+    return { season, texels: this.texels, words: this.words && (own || this.seasonWords), figures: this.figures !== null, sheets: own || this.versions !== null };
+  }
+
+  private version(name: SheetName, season: Season): Version | null | undefined {
+    return season === 'summer' || !isSeasonal(name) ? undefined : (this.versions?.[name][season] ?? null);
+  }
+
+  /** Print what is wanted next: the season's in force, all in one once all has come, unless some of it is late; then, once that hangs, the season's to come, whole or not at all. */
+  private plan(): void {
+    const now = this.wanted(this.season);
+    if (whole(now)) this.asked = true;
+    let made = this.asked && !(this.hung && same(this.hung, now)) ? now : null;
+    if (!made && this.ahead !== null) {
+      const next = this.wanted(this.ahead);
+      if (whole(next)) made = next;
+    }
+    if (made && this.printing && same(made, this.printing.made)) return;
+    this.printing?.texture?.dispose();
+    this.stepped = false;
+    this.printing = made && { made, surface: null, texture: null, sheet: null, printed: 0, sent: 0 };
+    if (this.printing) this.goOn(this.printing);
+  }
+
+  private done(printing: Printing): boolean {
+    return printing.printed === this.sheets.length;
+  }
+
+  /** Have a printing done and, where its season is in force, hung, in idle moments. */
+  private goOn(printing: Printing): void {
     const work = (left: () => number): void => {
-      if (run !== this.run) return;
-      if (!surface) {
-        surface = this.surface(...atlasSize(texels));
-        if (!surface) return;
-        texture = this.next = this.blank(surface.image);
+      if (printing !== this.printing) return;
+      if (!printing.surface) {
+        printing.surface = this.surface(...atlasSize(printing.made.texels));
+        if (!printing.surface) return;
         // Room for them all is work enough for one moment.
-        return this.idle(work);
+        if (this.hangs(printing)) printing.texture = this.blank(printing.surface.image);
+        return later(work);
       }
       // As many steps as the idle time holds, going by the one before; one at the least.
       let took: number;
       do {
         const from = performance.now();
-        sheet ??= printSheet(surface.context, this.sheets[place]!, place, texels, words, figures);
-        if (sheet.next().done) {
-          if (this.upload) {
-            const { x, y, width, height } = cellOf(place, texels);
-            this.upload.send(texture, surface.context.getImageData(x, y, width, height), x, y, place === this.sheets.length - 1);
-          }
-          sheet = null;
-          place++;
-        } else surface.context.getImageData(0, 0, 1, 1); // a canvas puts its drawing off until it is read, which would leave the last part all of it
+        if (!this.hangs(printing) ? !this.print(printing) : this.stepped || !(printing.texture && printing.sent === printing.printed ? this.print(printing) : this.raise(printing))) return;
         took = performance.now() - from;
-      } while (place < this.sheets.length && left() > took * 1.5);
-      if (place < this.sheets.length) return this.idle(work);
-      this.texture.dispose();
-      this.texture = texture;
-      this.next = null;
-      this.hung = { texels, words, figures: figures !== null };
-      this.onHung(texture);
+      } while (printing === this.printing && left() > took * 1.5);
+      if (printing === this.printing) later(work);
     };
-    this.idle(work);
+    const later = (next: typeof work): void => (this.underVeil ? veiled : this.idle)(next);
+    later(work);
+  }
+
+  /** Whether a printing is of the season in force, and has a place on the wall. */
+  private hangs({ made }: Printing): boolean {
+    return made.season === this.season;
+  }
+
+  /** One step of a printing on its canvas, and a sheet that is whole into the texture there is for it. False where all are. */
+  private print(printing: Printing): boolean {
+    const { made, surface, printed } = printing;
+    if (!surface || this.done(printing)) return false;
+    const name = this.sheets[printed]!;
+    printing.sheet ??= printSheet(surface.context, name, printed, made.texels, made.words, made.figures ? this.figures : null, this.version(name, made.season));
+    if (printing.sheet.next().done) {
+      printing.sheet = null;
+      printing.printed++;
+      if (printing.texture) this.raise(printing);
+    } else surface.context.getImageData(0, 0, 1, 1); // a canvas puts its drawing off until it is read, which would leave the last part all of it
+    return true;
+  }
+
+  /** One step of a printing into the texture that is to hang, room for it first; with the last sheet it hangs. */
+  private raise(printing: Printing): boolean {
+    const { made, surface, sent } = printing;
+    if (!surface) return false;
+    if (!printing.texture) {
+      printing.texture = this.blank(surface.image);
+      return true;
+    }
+    const last = sent === this.sheets.length - 1;
+    if (this.upload) {
+      const { x, y, width, height } = cellOf(sent, made.texels);
+      this.upload.send(printing.texture, surface.context.getImageData(x, y, width, height), x, y, last);
+    }
+    printing.sent++;
+    if (last) this.hang(printing.texture, made);
+    return true;
+  }
+
+  private hang(texture: Texture, made: Made): void {
+    this.texture.dispose();
+    this.texture = texture;
+    this.printing = null;
+    this.stepped = false;
+    this.hung = made;
+    this.onHung(texture);
+    this.plan();
   }
 
   /** A texture like the one that hangs, for another picture. */
