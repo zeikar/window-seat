@@ -10,7 +10,7 @@ A Japanese local train ride in the browser. You sit at the window while rice pad
 
 A ground-level sibling of [Elsewhere](https://github.com/zeikar/elsewhere). Built with Vite, TypeScript and Three.js.
 
-**Status:** Phases 1 (the ride) and 2 (the line) and the look overhaul ([#44](https://github.com/zeikar/window-seat/issues/44)) are complete and live at **<https://zeikar.dev/window-seat/>**, with the passing day and the rain of Phase 3. The seasons and the snow ([#359](https://github.com/zeikar/window-seat/issues/359)) are under way.
+**Status:** Phases 1 (the ride) and 2 (the line) and the look overhaul ([#44](https://github.com/zeikar/window-seat/issues/44)) are complete and live at **<https://zeikar.dev/window-seat/>**, with the passing day, the rain, and the four seasons and the snow ([#359](https://github.com/zeikar/window-seat/issues/359)) of Phase 3.
 
 | | |
 |---|---|

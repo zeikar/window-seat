@@ -360,7 +360,7 @@ test('the time of day is auto, picked in the menu or by T, and kept; ?time= wins
   await page.keyboard.press('t');
   await expect(page.locator('#settings-status')).toHaveText('Time: Day');
   await expect.poll(now, RENDER_WAIT).toEqual({ auto: false, azimuth: day, stored: 'day' });
-  await expect(page.locator('#settings-button')).toHaveAttribute('title', 'Settings · Quality: Low (Q) · Time: Day (T) · Weather: Auto (W)');
+  await expect(page.locator('#settings-button')).toHaveAttribute('title', 'Settings · Quality: Low (Q) · Time: Day (T) · Weather: Auto (W) · Season: Summer');
 
   await wakeControls(page);
   await page.locator('#settings-button').click();
@@ -605,7 +605,7 @@ test.describe('a link to here (#255)', () => {
     await share.evaluate((el) => (el as HTMLElement).click());
     await expect(share).toHaveText('Link copied');
     const link = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain&season=summer`);
+    expect(link.search).toBe(`?seed=7&at=${Math.round(distance)}&time=auto&hour=golden&weather=rain&season=passing&now=summer`);
     expect(errors).toEqual([]);
   });
 
