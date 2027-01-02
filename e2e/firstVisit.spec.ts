@@ -101,8 +101,8 @@ test.describe('on a phone', () => {
     await expect(page.locator('#sound-note')).toBeHidden();
   });
 
-  const menuFits = async (page: Page, seasons = ''): Promise<void> => {
-    await page.goto(`${FROZEN}${seasons}`);
+  const menuFits = async (page: Page, seasons: string): Promise<void> => {
+    await page.goto(`${FROZEN}&seasons=${seasons}`);
     await pictured(page);
     await stopLoop(page);
     const button = page.locator('#settings-button');
@@ -111,7 +111,7 @@ test.describe('on a phone', () => {
     // The link and the picture end it.
     const last = menu.locator('> :last-child');
     await expect(last.locator('#settings-share')).toHaveCount(1);
-    await expect(page.locator('#settings-season-heading')).toHaveCount(seasons ? 1 : 0);
+    await expect(page.locator('#settings-season-heading')).toHaveCount(seasons.includes(',') ? 1 : 0);
     for (const [width, height] of [[1280, 720], [360, 740], [740, 360], [375, 553], [667, 331], [640, 360], [320, 480], [280, 653], [240, 400]] as const) {
       await page.setViewportSize({ width, height });
       const size = `${width}×${height}`;
@@ -146,8 +146,8 @@ test.describe('on a phone', () => {
     }
   };
 
-  test('the settings menu fits small screens and scrolls to both ends', ({ page }) => menuFits(page));
-  test('and so it does with a section more, every season to choose from (#364)', ({ page }) => menuFits(page, '&seasons=summer,autumn,winter,spring'));
+  test('the settings menu fits small screens and scrolls to both ends', ({ page }) => menuFits(page, 'summer'));
+  test('and so it does with a section more, every season to choose from (#364)', ({ page }) => menuFits(page, 'summer,autumn,winter,spring'));
 });
 
 /** Holds the ride's code back until the function it gives is called, with an answer of its own or none. */

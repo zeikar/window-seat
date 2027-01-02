@@ -10,8 +10,8 @@ export type Season = (typeof SEASONS)[number];
 /** What a rider can choose: a season held, or the year going by. */
 export type SeasonChoice = Season | 'passing';
 
-/** The seasons that are offered. Another joins once it is good to look at; until then only the e2e and dev builds reach it. */
-export const SEASONS_READY: readonly Season[] = ['summer'];
+/** The seasons that are offered: all four, once each was good to look at. */
+export const SEASONS_READY: readonly Season[] = SEASONS;
 
 /** The one that comes after, round and round. */
 export const nextSeason = (season: Season): Season => SEASONS[(SEASONS.indexOf(season) + 1) % SEASONS.length]!;
