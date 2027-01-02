@@ -3,7 +3,7 @@ import { FOREST_TREE_TRIANGLES } from './budgets';
 import { RENDER_WAIT } from './timing';
 import { COUNTS_VIEWPORT, postersPrinted, SMALL_VIEWPORT, watchProblems } from './views';
 
-// The season as a rider chooses it (#364). `?seasons=` offers it here, as the live page does once more than one is ready.
+// The season as a rider chooses it (#364). The live page offers all four; `?seasons=` offers those it names.
 
 test.use({ viewport: SMALL_VIEWPORT });
 
@@ -15,7 +15,7 @@ const now = (page: Page) => page.evaluate(() => ({ season: window.__windowSeat!.
 
 test('with one season ready the menu has none to choose, and with two just those', async ({ page }) => {
   const problems = watchProblems(page);
-  await page.goto('./?seed=7&freeze=500');
+  await page.goto('./?seed=7&freeze=500&seasons=summer');
   await ready(page);
   await expect(page.locator('#settings-weather-heading')).toHaveCount(1);
   await expect(page.locator('#settings-season-heading')).toHaveCount(0);
