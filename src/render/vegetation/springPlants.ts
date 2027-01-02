@@ -32,20 +32,17 @@ export function isCherry(t: Readonly<Tree>, chunk: ChunkDescription): boolean {
   return hash01(seed, Math.round((start + t.x) * 10) * 64 + Math.round(t.lateral), SALT_WILD) < share;
 }
 
-/** Petals off the cherries near enough to see them: one card of them to a tree, before it and a little down the wind. */
-export function petalFall(chunk: ChunkDescription): Tree[] {
-  const { toM, highM } = SPRING_BLOSSOM.petals;
-  const out: Tree[] = [];
-  for (const t of [...chunk.middle.trees, ...chunk.middle.stationTrees]) {
-    if (t.lateral > toM || t.shadowOnly || !isCherry(t, chunk)) continue;
-    const height = Math.min(highM, t.height * 0.9);
-    out.push({ kind: 'bush', crop: 'ajisai', x: t.x + t.crown * 0.35, lateral: Math.max(t.lateral - t.crown * 0.6, chunk.middle.stationTrees.includes(t) ? t.lateral : 0), height, crown: (height * YARD_CROPS.ajisai.wide) / 2.12, rotation: 0, tone: 0.5, ...(t.ground ? { ground: t.ground } : {}) });
-  }
-  return out;
+/** What lies at the foot of a tree that sheds: one low card of it, by the name of a plant that is out, a little before the trunk and down the wind. */
+export function lieUnder(t: Readonly<Tree>, crop: 'ajisai' | 'tomato'): Tree {
+  return { kind: 'bush', crop, x: t.x - t.crown * 0.25, lateral: Math.max(t.lateral - t.crown * 0.35, 0), height: SPRING_BLOSSOM.petals.highM, crown: t.crown * 1.15, rotation: 0, tone: 0.5, ...(t.ground ? { ground: t.ground } : {}) };
 }
 
+/** Petals off the cherries near enough to see them, on the ground; those in the air are in falling.ts. */
+export const petalsUnder = (chunk: ChunkDescription): Tree[] =>
+  [...chunk.middle.trees, ...chunk.middle.stationTrees].filter((t) => t.lateral <= SPRING_BLOSSOM.petals.toM && !t.shadowOnly && isCherry(t, chunk)).map((t) => lieUnder(t, 'ajisai'));
+
 /** What stands in spring alone. */
-export const springMore = (chunk: ChunkDescription): Tree[] => [...leveeFlowers(chunk), ...petalFall(chunk)];
+export const springMore = (chunk: ChunkDescription): Tree[] => [...leveeFlowers(chunk), ...petalsUnder(chunk)];
 
 /** The rape in flower along the levees and the banks between the fields, in drifts, wide, low cards of it end to end; and between its drifts some of milk vetch. */
 export function leveeFlowers(chunk: ChunkDescription): Tree[] {

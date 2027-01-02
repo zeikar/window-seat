@@ -3675,15 +3675,20 @@ export const SEASON_LEAVES: Readonly<Record<'summer' | 'autumn' | 'winter' | 'sp
 /**
  * What is in flower in spring (#367; render/vegetation/springPlants.ts). `lots`: the share of the lots of a kind whose broadleaves are cherries, all of a lot's together, and
  * in the woods and groves of single trees; `shrines`: of the trees before a shrine; `orchards`: of the orchards, all of one. `levees`: along which of them rape runs (m out), a card of it `everyM`, in drifts
- * about so long over this share of them, milk vetch over another (`vetch`), and how high their cards are, by the crop whose box each takes (m). `petals`: off the cherries this near, and up to how high (m).
+ * about so long over this share of them, milk vetch over another (`vetch`), and how high their cards are, by the crop whose box each takes (m). `petals`: off the cherries this near, and how high the card of those that lie is (m).
  */
 export const SPRING_BLOSSOM = {
   lots: { hamlet: 0.8, farm: 0.8, verge: 0.85, orchard: 0, forest: 0.12, grove: 0.1 } as Readonly<Partial<Record<string, number>>>,
   shrines: 0.7,
   orchards: 0.3,
   levees: { fromM: 21, toM: 80, everyM: 1.75, driftM: 16, share: 0.42, vetch: 0.44, heightM: { imo: [0.6, 0.8], aubergine: [1.1, 1.3] } },
-  petals: { toM: 55, highM: 5 },
+  petals: { toM: 55, highM: 0.5 },
 } as const;
+/**
+ * What comes down from the trees (#389; render/vegetation/falling.ts), off those no farther out than `toM`: at most so many at a time off one (`most`; `behind` times as many off one by a station, where the train stands) and in one chunk (`pool`),
+ * from no higher than `highM`, each so long (`sizeM`) and falling about so fast (`mps`); on its way the wind takes it about `driftM`, half of it before the place it is given and half past it, and it rocks by `rockM` to each side.
+ */
+export const FALLING = { toM: 55, most: 40, behind: 2.5, pool: 1000, highM: 6.5, sizeM: { spring: 0.25, autumn: 0.34 }, mps: { spring: 0.62, autumn: 0.8 }, driftM: 3, rockM: 0.36 } as const;
 /**
  * An orchard parcel (world/forests.ts) is a square grid of small, round fruit trees (a `bush`'s
  * shape, among its tallest), at least this far apart (m; each parcel's grid stretched to fit it),

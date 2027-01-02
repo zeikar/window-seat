@@ -78,6 +78,8 @@ export const SHADOW_NON_CASTERS: readonly RegExp[] = [
   /^grass$/,
   // Low growth close under the window: its foot is in its own shade as painted.
   /^wayside-/,
+  // Petals and leaves on their way down.
+  /^falling$/,
   /^houses-fittings$/,
   // Light casts none, and a street lamp's post is as thin as a bolt.
   /^lamp-(pools|halos)$/,

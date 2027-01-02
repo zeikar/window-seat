@@ -1,6 +1,7 @@
 import { Vector2, type DataArrayTexture, type IUniform } from 'three';
 import { CHUNK_LENGTH, WIND, WIND_WAVES } from '../../config';
 import { GUST_LAYER } from '../bakeMaps';
+import { FALL_WRAP_S } from './falling';
 
 // The wind over the grass (#64; PLAN §6, "Vegetation"): one shared set of uniforms every grass
 // material reads, advanced once a frame by the engine's dt (the feature layers' ride time,
@@ -32,6 +33,8 @@ export interface WindUniforms {
   uGustOffset: IUniform<Vector2>;
   /** The flutter's phase (rad, in [0, 2π)). */
   uFlutterPhase: IUniform<number>;
+  /** How much of {@link FALL_WRAP_S} has gone by, in [0, 1): what falls from the trees goes by it. */
+  uFall: IUniform<number>;
   /** The square tiles' map texture (render/bakeMaps.ts), whose layer {@link GUST_LAYER} is the gust noise. */
   uGustMaps: IUniform<DataArrayTexture>;
   uGustLayer: IUniform<number>;
@@ -125,6 +128,7 @@ export class Wind {
       uWindGust: { value: WIND.gust },
       uGustOffset: { value: new Vector2() },
       uFlutterPhase: { value: 0 },
+      uFall: { value: 0 },
       uGustMaps: { value: maps },
       uGustLayer: { value: GUST_LAYER },
     };
@@ -137,5 +141,6 @@ export class Wind {
     offset.x = frac(-DIRECTION.x * tiles);
     offset.y = frac(-DIRECTION.y * tiles);
     this.uniforms.uFlutterPhase.value = flutterPhase(time);
+    this.uniforms.uFall.value = frac(time / FALL_WRAP_S);
   }
 }
